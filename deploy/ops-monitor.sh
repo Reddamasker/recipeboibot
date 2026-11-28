@@ -117,7 +117,7 @@ if readiness="$(curl -fsS --max-time 10 "$local_url/readyz")"; then
   '; then :
   else
     case "$?" in
-      3) add_failure "Mini App на iPhone: повторные открытия без подтверждения первого экрана" ;;
+      3) add_failure "Mini App на iPhone: загрузка без подтверждения первого экрана" ;;
       *) add_failure "Готовность платёжного контура не подтверждена" ;;
     esac
   fi

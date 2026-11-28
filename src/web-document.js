@@ -58,10 +58,12 @@ export function buildMiniAppDocument(publicDir, { botPlatform = 'telegram', botU
     .replace('</title>', `</title><script>${source}</script>${sdk}`);
   if (name === 'telegram') {
     const read = url => fs.readFileSync(path.join(publicDir, url.split('?')[0]), 'utf8').replace(/\r\n?/g, '\n');
+    const styles = [];
     html = html.replace(/<link rel="stylesheet" href="(\/[^"<>]+)">/g, (_, url) => {
       const css = read(url).replace(/url\((['"]?)\.\/([^)'"]+)\1\)/g, (_, quote, file) =>
         `url(${quote}${path.posix.join(path.posix.dirname(url), file)}${quote})`);
-      return `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`;
+      styles.push(`<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`);
+      return '';
     });
     const deferred = [];
     html = html.replace(/<script defer src="(\/[^"<>]+)"><\/script>/g, (_, url) => {
@@ -70,7 +72,12 @@ export function buildMiniAppDocument(publicDir, { botPlatform = 'telegram', botU
       deferred.push(`<script>${code}</script>`);
       return '';
     });
-    html = html.replace('</body>', () => deferred.join('\n') + '\n</body>');
+    const entry = read('/telegram-entry.js');
+    hashes.push(hash(entry));
+    html = html.replace('<div id="app" class="app-shell" hidden>', '<div id="app" class="app-shell">')
+      .replace('<main class="splash"><div class="brand-mark">Р</div><p>Открываем рецепты…</p></main>',
+        '<main class="splash" id="telegram-entry" style="padding:24px;font:18px system-ui"><p>Открываем рецепты…</p><button id="telegram-entry-retry" type="button" hidden>Повторить</button></main>')
+      .replace('</body>', () => [`<script>${entry}</script>`, ...styles, ...deferred, '</body>'].join('\n'));
   }
   const bytes = Buffer.from(html);
   return { bytes, gzip: gzipSync(bytes), scriptHashes: hashes.join(' ') };

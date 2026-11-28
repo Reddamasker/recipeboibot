@@ -3541,6 +3541,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
     if (!app || !landing) return;
     landing.hidden = true;
     app.hidden = false;
+    if (document.getElementById('telegram-entry')) return;
     app.innerHTML = '<main class="outside"><div class="brand-mark">!</div><h1>Не удалось открыть ужин</h1><p>Закройте это окно и нажмите кнопку в последнем сообщении бота ещё раз.</p></main>';
   }, 15000);
 })();

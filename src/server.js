@@ -622,7 +622,11 @@ async function handleRequest(request, response) {
         return json(response,200,userAdJourneyReport(userAdJourneyFilters(url.searchParams,'max')));
       }
       if (url.pathname === '/healthz') {
-        if (config.botPlatform === 'telegram' && isIphoneWebView(request) && url.searchParams.get('mini') === 'view-rendered') miniAppHealth.observe('rendered');
+        if (config.botPlatform === 'telegram' && isIphoneWebView(request)) {
+          const stage = url.searchParams.get('mini');
+          if (stage === 'entry-start' || stage === 'native-ready') miniAppHealth.observe('started');
+          if (stage === 'view-rendered') miniAppHealth.observe('rendered');
+        }
         return json(response, 200, { ok: true, service: 'recipeboibot', platform: config.botPlatform });
       }
       if (url.pathname === '/api/owner/import-failures' || url.pathname.startsWith('/api/owner/import-failures/')) {
