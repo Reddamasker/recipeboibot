@@ -21,6 +21,7 @@
   const variant = parseInt(browser[0], 16) < 8 ? 'A' : 'B';
   const title = document.getElementById('lp-title');
   if (variant === 'B') {
+    title.className = 'lp-title-long';
     title.firstChild.textContent = 'Тот самый рецепт — под рукой,';
     title.querySelector('span').textContent = 'когда пора готовить';
     title.nextElementSibling.textContent = 'Перешли боту ссылку на ролик, фото или сообщение с рецептом. Потом найди блюдо по названию и открой карточку с ингредиентами и шагами.';

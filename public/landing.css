@@ -36,6 +36,9 @@ html:has(.landing:not([hidden])){scroll-padding-top:24px}
 .lp-hero-copy{display:flex;flex-direction:column;gap:24px}
 .landing h1{font-size:clamp(46px,4vw,76px);line-height:1.1053}
 .landing h1 span{color:var(--berry)}
+.lp-hero-copy:has(.lp-title-long){container-type:inline-size}
+.landing h1.lp-title-long{font-size:clamp(27px,8.5cqw,52px);line-height:1.09;text-wrap:balance}
+@container (min-width:500px){.landing h1.lp-title-long{font-size:min(6.5cqw,44px)}}
 .lp-hero-copy>p{font-size:18px;line-height:28px;color:var(--muted)}
 .lp-platforms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
 .landing .benefits-cta{display:flex;align-items:center;justify-content:center;gap:8px;padding:16px;min-height:72px;background:var(--lp-telegram);color:white;font-size:14px;font-weight:600;line-height:20px;border-radius:10px;text-align:left}
