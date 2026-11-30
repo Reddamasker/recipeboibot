@@ -35,7 +35,7 @@ export function start(visitId = null) {
   let referer = ''; try { referer = new URL(document.referrer).origin + '/'; } catch {}
   const linkedVisit = /^[a-f0-9]{32}$/.test(visitId || '') ? visitId : null;
   window.ym(id, 'hit', url.href, { title:'Твои рецепты — лендинг', referer,
-    ...(linkedVisit ? { params: { recipe_visit_id: linkedVisit } } : {}) });
+    ...(linkedVisit ? { params: { recipe_visit_id: linkedVisit, ...(window.recipeHeroExperiment ? {hero_20261130:window.recipeHeroExperiment.variant} : {}) } } : {}) });
   if (linkedVisit) {
     let identityStarted = false;
     window.ym(id, 'getClientID', clientId => {

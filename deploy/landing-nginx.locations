@@ -1,6 +1,13 @@
 location = / { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
 location = /index.html { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
 
+location = /_measure/hero-v1 {
+    access_log /var/log/dishfinder-hero-v1.log dishfinder_hero_v1 if=$dishfinder_hero_valid;
+    if ($dishfinder_hero_valid = 0) { return 400; }
+    add_header Cache-Control "no-store";
+    return 204;
+}
+
 location = /_dishfinder_landing/index.html {
     internal;
     alias /var/www/dishfinder-landing/current/public/index.html;

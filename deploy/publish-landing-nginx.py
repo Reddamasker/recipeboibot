@@ -76,6 +76,10 @@ def publish(args):
     assert replacements == 1
     release = BASE / args.release
     release.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(pkg / 'hero-experiment-report.py', release / 'hero-experiment-report.py')
+    event_log = Path('/var/log/dishfinder-hero-v1.log')
+    event_log.touch(mode=0o640, exist_ok=True)
+    event_log.chmod(0o640)
     shutil.copytree(pkg / 'public', release / 'public')
     # scp staging directories may be private. Nginx workers need read/traverse only.
     for node in [BASE, release, *(release / 'public').rglob('*'), release / 'public']:
@@ -89,11 +93,20 @@ def publish(args):
     (release / 'locations.conf').write_text(locations)
     include = f'    include {release}/locations.conf;\n'
     config = re.sub(r'^    include /var/www/dishfinder-landing/[a-zA-Z0-9-]+/locations\.conf;\n', '', config, flags=re.M)
-    candidate = config.replace(block, include + block)
+    measurement = '''# BEGIN dishfinder hero measurement
+log_format dishfinder_hero_v1 '$msec $http_x_hero_exposure';
+map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid {
+    default 0;
+    "~^POST:https://dishfinder[.]ru:(?:view|telegram|max)/[AB]/[0-9a-f]{32}/[0-9a-f]{32}$" 1;
+}
+# END dishfinder hero measurement
+'''
+    config = re.sub(r'^# BEGIN dishfinder hero measurement\n.*?^# END dishfinder hero measurement\n', '', config, flags=re.M | re.S)
+    candidate = measurement + config.replace(block, include + block)
     # Stage the same locations and unchanged application fallback on loopback.
     tail = candidate[candidate.index(include):]
     stage = release / 'stage.conf'
-    stage.write_text(f'pid {release}/stage.pid;\nerror_log stderr;\nevents {{}}\nhttp {{ include /etc/nginx/mime.types; access_log off; server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
+    stage.write_text(f'pid {release}/stage.pid;\nerror_log stderr;\nevents {{}}\nhttp {{ include /etc/nginx/mime.types; access_log off;\n{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
     subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
     proc = subprocess.Popen(['nginx', '-c', str(stage), '-g', 'daemon off;'])
     try:
