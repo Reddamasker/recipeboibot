@@ -2,6 +2,16 @@
   const root = document.getElementById('landing');
   if (!root) return;
   const el = (id) => document.getElementById(id);
+  const picker = el('lp-messenger-picker');
+  if (picker) {
+    root.addEventListener('click', (event) => {
+      if (event.target.closest('[data-messenger-picker]') && !picker.open) picker.showModal();
+    });
+    // The inner panel includes the white padding. Only the backdrop targets the dialog itself.
+    picker.addEventListener('click', (event) => {
+      if (event.target === picker) picker.close();
+    });
+  }
   const menu = el('lp-menu-toggle');
   const navigation = el('lp-navigation');
   if (menu && navigation) {

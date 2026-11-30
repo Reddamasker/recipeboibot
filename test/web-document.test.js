@@ -46,6 +46,18 @@ test('gzip is sent only when the client accepts it', () => {
   assert.equal(acceptsGzip('gzip, deflate, br'), true);
 });
 
+test('all seven generic landing actions open the picker and only its destination links select a platform', () => {
+  const html = fs.readFileSync('public/index.html', 'utf8');
+  const triggers = [...html.matchAll(/<button\b[^>]*data-messenger-picker[^>]*>(.*?)<\/button>/g)];
+  assert.equal(triggers.length, 7);
+  for (const [tag] of triggers) assert.match(tag, /aria-controls="lp-messenger-picker"/);
+  const dialog = html.match(/<dialog id="lp-messenger-picker"[\s\S]*?<\/dialog>/)?.[0];
+  assert.ok(dialog);
+  assert.deepEqual([...dialog.matchAll(/data-landing-platform="([^"]+)"/g)].map(match => match[1]), ['max', 'telegram']);
+  assert.match(dialog, /class="benefits-cta benefits-cta-max"[^>]*href="https:\/\/max\.ru\/id500912857935_bot\?start=collection"/);
+  assert.match(dialog, /class="benefits-cta"[^>]*href="https:\/\/t\.me\/Recipeboibot\?start=collection"/);
+});
+
 test('landing exposes the public offer and entrepreneur details', () => {
   const landing = fs.readFileSync('public/index.html', 'utf8');
   const offer = fs.readFileSync('public/offer.html', 'utf8');

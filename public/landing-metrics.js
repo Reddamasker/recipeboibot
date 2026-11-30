@@ -46,11 +46,11 @@
       const allowed = new Set(['campaign', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'campaign_id', 'adgroup_id', 'phrase_id', 'device', 'yclid']);
       for (const key of [...query.keys()]) if (!allowed.has(key)) query.delete(key);
       const response = await fetch('/api/landing/view', { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json', 'x-landing-request': '1' }, body: JSON.stringify({ visitId, query: query.toString() }), keepalive: true });
-      if (!response.ok) { void import('/landing-metrika.js?v=5').then(module => module.start()).catch(() => {}); return; }
+      if (!response.ok) { void import('/landing-metrika.js?v=6').then(module => module.start()).catch(() => {}); return; }
       const data = await response.json();
       if (!data.links || !/^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=lp_[A-Za-z0-9_-]{24}$/.test(data.links.telegram||'') ||
         !/^https:\/\/max\.ru\/[A-Za-z0-9_]+\?start=[A-Za-z0-9_-]{1,80}$/.test(data.links.max||'')) return;
-      void import('/landing-metrika.js?v=5').then(module => module.start(visitId)).catch(() => {});
+      void import('/landing-metrika.js?v=6').then(module => module.start(visitId)).catch(() => {});
       void import('/landing-heatmap.js?v=1').then(module => module.start(visitId)).catch(() => {});
       const receivedAt=performance.now(),tracked=new Map(),clicked=new Set();
       for (const link of root.querySelectorAll('a[href]')) {
@@ -72,7 +72,7 @@
       },{capture:true});
     } catch {
       // Keep the existing unlinked Metrika view if our own collection is down.
-      void import('/landing-metrika.js?v=5').then(module => module.start()).catch(() => {});
+      void import('/landing-metrika.js?v=6').then(module => module.start()).catch(() => {});
     }
   };
   document.addEventListener('visibilitychange', track);

@@ -1,0 +1,7 @@
+# Encoded parameter names retain the application's original decoding rules.
+# In particular view/recipe, even when empty, must receive the Mini App document.
+error_page 418 = @dishfinder_app_entry;
+if ($request_method !~ ^(GET|HEAD)$) { return 418; }
+if ($args ~ "(?:^|&)(?:view|recipe)(?:=|&|$)") { return 418; }
+if ($args ~ "(?:^|&)[^=&]*%") { return 418; }
+rewrite ^ /_dishfinder_landing/index.html last;

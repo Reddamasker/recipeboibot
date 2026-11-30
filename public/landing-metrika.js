@@ -59,6 +59,29 @@ export function start(visitId = null) {
     });
   }
   const goals = new Set();
+  const picker = root.querySelector?.('#lp-messenger-picker');
+  if (picker) {
+    let openedAt = null;
+    const report = (goal, params) => {
+      if (!disabled && visible()) {
+        try { window.ym(id, 'reachGoal', goal, params); } catch {}
+      }
+    };
+    root.addEventListener('click', event => {
+      if (!event.isTrusted || !visible()) return;
+      if (event.target.closest('[data-messenger-picker]') && picker.open) {
+        openedAt = performance.now();
+        report('landing_picker_open');
+      } else if (openedAt !== null && picker.contains(event.target.closest('a[data-landing-platform]'))) {
+        report('landing_picker_select', { platform: event.target.closest('a').dataset.landingPlatform, elapsed_ms: Math.round(performance.now() - openedAt) });
+        openedAt = null;
+      }
+    });
+    picker.addEventListener('close', () => {
+      if (openedAt !== null) report('landing_picker_dismiss', { elapsed_ms: Math.round(performance.now() - openedAt) });
+      openedAt = null;
+    });
+  }
   root.addEventListener('click', event => {
     if (disabled || !event.isTrusted || !visible() || !(event.target instanceof Element)) return;
     const link = event.target.closest('a[data-landing-platform]'), platform = link?.dataset.landingPlatform;

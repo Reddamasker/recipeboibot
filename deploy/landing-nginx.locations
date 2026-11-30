@@ -1,0 +1,45 @@
+location = / { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
+location = /index.html { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
+
+location = /_dishfinder_landing/index.html {
+    internal;
+    alias /var/www/dishfinder-landing/current/public/index.html;
+    include /var/www/dishfinder-landing/current/headers.conf;
+    add_header Cache-Control "no-store" always;
+    etag off;
+    if_modified_since off;
+    # Keep the existing anonymous HTML-load counter, including its probe exclusions.
+    mirror /_dishfinder_landing/count;
+    mirror_request_body off;
+}
+location = /_dishfinder_landing/count {
+    internal;
+    access_log off;
+    proxy_pass http://127.0.0.1:3087/index.html?;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_set_header Accept-Encoding gzip;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+location @dishfinder_app_entry {
+    proxy_pass http://127.0.0.1:3087;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+location ^~ /assets/landing-20261109/ {
+    root /var/www/dishfinder-landing/current/public;
+    try_files $uri =404;
+}
+location ~ ^/(?:landing-(?:metrika|metricool|heatmap)\.js|brand/(?:max-white|telegram)\.svg)$ {
+    root /var/www/dishfinder-landing/current/public;
+    try_files $uri =404;
+    add_header X-Content-Type-Options nosniff;
+}
