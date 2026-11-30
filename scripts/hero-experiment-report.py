@@ -3,8 +3,11 @@ import gzip
 import re
 import sqlite3
 import time
+import argparse
+import os
+import tempfile
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 CAMPAIGN = 'ya-product-landing-202611'
@@ -34,7 +37,7 @@ def outcomes(db, token, begin, end):
     return bool(rows and not public), bool(public), any(saved and start <= saved <= end for start, saved in public)
 
 
-def main():
+def main(html_path=None):
     cohorts = defaultdict(lambda: defaultdict(list))
     for path in Path('/var/log').glob('dishfinder-hero-v1.log*'):
         if not re.fullmatch(r'dishfinder-hero-v1\.log(?:\.\d+)?(?:\.gz)?', path.name):
@@ -54,12 +57,15 @@ def main():
     except sqlite3.Error:
         max_db = None
     now = time.time()
+    layout_since = datetime.fromisoformat('2026-11-30T20:19:21+03:00').timestamp()
     counts = {a:defaultdict(int) for a in 'AB'}
     for (arm,_), visits in cohorts.items():
         exposures = [ts for events in visits.values() for ts,k in events if k == 'view']
         if not exposures:
             continue
         first = min(exposures)
+        if html_path and first < layout_since:
+            continue
         end = min(now, first + WINDOW)
         clicks, starts, saves = set(), set(), set()
         internal = False
@@ -96,7 +102,42 @@ def main():
     for arm,c in counts.items():
         print(arm, {key:('unavailable' if not max_db and key in ('started','first_save') else c[key])
                     for key in ('shown','clicked_so_far','mature','clicked','started','first_save','missing_visit')})
+    if html_path:
+        def rate(c, key, denominator):
+            return f'{100*c[key]/c[denominator]:.1f}%'.replace('.', ',') if c[denominator] else '—'
+        metrics = [('Увидели первый экран','shown',None),('Перешли в MAX или Telegram','clicked_so_far',None),
+                   ('Текущая доля переходов','clicked_so_far','shown'),('Прошло 7 суток с показа','mature',None),
+                   ('Перешли за 7 суток','clicked',None),('Конверсия за 7 суток','clicked','mature'),
+                   ('Запустили бота за 7 суток','started',None),('Впервые сохранили рецепт за 7 суток','first_save',None),
+                   ('Без связанного посещения','missing_visit',None)]
+        rows = []
+        for label,key,denominator in metrics:
+            cells = []
+            for arm in 'AB':
+                c = counts[arm]
+                if key in ('started','first_save') and not max_db:
+                    value = 'Нет данных'
+                else:
+                    value = rate(c,key,denominator) if denominator else str(c[key])
+                cells.append(f'<td>{value}</td>')
+            rows.append(f'<tr><th scope="row">{label}</th>{"".join(cells)}</tr>')
+        stamp = datetime.fromtimestamp(now, timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M')
+        page = f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A/B первого экрана · Твои рецепты</title><style>
+*{{box-sizing:border-box}}body{{max-width:800px;margin:32px auto;padding:0 16px;color:#302537;background:#faf8fb;font:16px/1.5 system-ui}}a{{color:#923750}}h1{{line-height:1.15}}table{{width:100%;border-collapse:collapse;background:white}}th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:right}}th:first-child{{text-align:left}}tr:nth-child(6){{background:#f5e7ec}}small{{color:#685e70}}
+</style><a href="/dashboard?campaign={CAMPAIGN}">К дашборду кампании</a><h1>A/B первого экрана</h1>
+<p>Кампания Директа 716018649 · 50/50 · Обновлено {stamp} МСК</p>
+<p><b>A</b> — «Все рецепты. В одном месте».<br><b>B</b> — «Тот самый рецепт — под рукой, когда пора готовить».</p>
+<table><thead><tr><th>Показатель</th><th>A</th><th>B</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
+<p>Основное сравнение — конверсия за 7 суток. В знаменателе только браузеры с полным сроком наблюдения. Один браузер считается один раз, даже при переходах в оба мессенджера.</p>
+<small>Включены первые показы с 30 ноября 2026, 20:19:21 МСК, после обновления вёрстки B. Прочерк означает, что знаменатель пока пуст. Отчёт пересчитывается каждые пять минут.</small></html>'''
+        with tempfile.NamedTemporaryFile(dir=html_path.parent,delete=False,mode='w',encoding='utf-8') as f:
+            f.write(page)
+        os.chmod(f.name,0o644)
+        os.replace(f.name,html_path)
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--html',type=Path)
+    main(parser.parse_args().html)

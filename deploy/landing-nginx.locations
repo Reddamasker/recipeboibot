@@ -1,6 +1,38 @@
 location = / { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
 location = /index.html { include /etc/nginx/snippets/dishfinder-landing-entry.conf; }
 
+location = /api/dashboard/hero-ab {
+    auth_request /_dishfinder_landing/dashboard-session;
+    error_page 401 = @dishfinder_dashboard_login;
+    alias /var/www/dishfinder-landing/current/hero-report.html;
+    default_type text/html;
+    charset utf-8;
+    add_header Cache-Control "private, no-store" always;
+    add_header X-Robots-Tag "noindex" always;
+    add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" always;
+}
+location @dishfinder_dashboard_login {
+    add_header Cache-Control "no-store" always;
+    return 302 /dashboard?campaign=ya-product-landing-202611;
+}
+location = /_dishfinder_landing/dashboard-session {
+    internal;
+    proxy_method GET;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Host $host;
+    proxy_pass http://127.0.0.1:3087/api/dashboard/generated-catalog;
+}
+location ~ ^/dashboard(?:/|\.html)?$ {
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Accept-Encoding "";
+    proxy_pass http://127.0.0.1:3087;
+    sub_filter '<div class="top-actions">' '<div class="top-actions"><a href="/api/dashboard/hero-ab">A/B первого экрана</a>';
+}
+
 location = /_measure/hero-v1 {
     access_log /var/log/dishfinder-hero-v1.log dishfinder_hero_v1 if=$dishfinder_hero_valid;
     if ($dishfinder_hero_valid = 0) { return 400; }

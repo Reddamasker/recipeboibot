@@ -77,9 +77,12 @@ def publish(args):
     release = BASE / args.release
     release.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(pkg / 'hero-experiment-report.py', release / 'hero-experiment-report.py')
+    report = release / 'hero-report.html'
+    reporter = release / 'hero-experiment-report.py'
     event_log = Path('/var/log/dishfinder-hero-v1.log')
     event_log.touch(mode=0o640, exist_ok=True)
     event_log.chmod(0o640)
+    subprocess.run(['python3', str(reporter), '--html', str(report)], check=True)
     shutil.copytree(pkg / 'public', release / 'public')
     # scp staging directories may be private. Nginx workers need read/traverse only.
     for node in [BASE, release, *(release / 'public').rglob('*'), release / 'public']:
@@ -119,6 +122,9 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
             except ConnectionRefusedError:
                 time.sleep(0.1)
         check_routes(lambda p, m='GET': request(18967, p, m), document)
+        status, headers, _ = request(18967, '/api/dashboard/hero-ab')
+        assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
+        assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -129,6 +135,8 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         raise RuntimeError('Active site changed during staging')
     backup = release / 'previous-site.conf'
     backup.write_bytes(previous)
+    subprocess.run(['systemctl','is-active','--quiet','cron'],check=True)
+    cron = Path('/etc/cron.d/dishfinder-hero-report')
     try:
         atomic_site(candidate.encode())
         subprocess.run(['nginx', '-t'], check=True)
@@ -140,6 +148,10 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
             time.sleep(0.2)
         else:
             raise RuntimeError('New HTTPS document did not become visible')
+        next_cron = cron.with_name('.dishfinder-hero-report-new')
+        next_cron.write_text(f'*/5 * * * * root /usr/bin/flock -n /run/lock/dishfinder-hero-report.lock /usr/bin/python3 {reporter} --html {report} >/dev/null\n')
+        next_cron.chmod(0o644)
+        os.replace(next_cron, cron)
     except BaseException:
         atomic_site(previous)
         subprocess.run(['nginx', '-t'], check=True)
