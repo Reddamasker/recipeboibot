@@ -12,6 +12,13 @@ from pathlib import Path
 
 CAMPAIGN = 'ya-product-landing-202611'
 WINDOW = 7 * 86400
+STEPS = {
+    'click': 'Перешли в мессенджер', 'start': 'Запустили бота',
+    'screen': 'Увидели экран приложения', 'import': 'Отправили рецепт на импорт',
+    'save': 'Впервые сохранили рецепт', 'read': 'Открыли карточку рецепта',
+    'plan': 'Изменили план питания', 'groceries': 'Изменили список покупок',
+    'paid': 'Оплатили заказ', 'no_action': 'После запуска других действий из таблицы пока не видно',
+}
 
 
 def database(volume):
@@ -24,17 +31,37 @@ def iso(seconds):
 
 
 def outcomes(db, token, begin, end):
-    sql = """SELECT s.started_at, u.telegram_id, (
+    sql = """SELECT s.started_at, u.telegram_id, u.id, (
                SELECT MIN(r.created_at) FROM recipes r WHERE r.user_id=s.user_id AND r.status IN ('ready','archived')
              ) FROM (
               SELECT user_id,started_at FROM tagged_bot_starts WHERE click_token=? AND campaign=?
               UNION SELECT user_id,started_at FROM acquisition_starts WHERE click_token=? AND campaign=?
              ) s JOIN users u ON u.id=s.user_id WHERE s.started_at BETWEEN ? AND ?"""
     rows = list(db.execute(sql, (token, CAMPAIGN, token, CAMPAIGN, begin, end)))
-    public = [(start, saved) for start, uid, saved in rows
+    public = [(start, user_id, saved) for start, uid, user_id, saved in rows
               if not str(uid).startswith('private-test:') and str(uid) not in
               {'6971956699','193553580','max:6971956699','max:464796559','max:115437425'}]
-    return bool(rows and not public), bool(public), any(saved and start <= saved <= end for start, saved in public)
+    actions = set()
+    for start, user_id, saved in public:
+        actions.add('start')
+        if saved and start <= saved <= end:
+            actions.add('save')
+        args = (user_id,start,end)
+        for key,query in (
+            ('import', 'SELECT 1 FROM import_jobs WHERE user_id=? AND created_at BETWEEN ? AND ? LIMIT 1'),
+            ('read', "SELECT 1 FROM recipe_engagement WHERE user_id=? AND created_at BETWEEN ? AND ? AND event='recipe_opened' LIMIT 1"),
+            ('paid', "SELECT 1 FROM payment_orders WHERE user_id=? AND paid_at BETWEEN ? AND ? AND status='paid' AND is_test=0 LIMIT 1"),
+        ):
+            if db.execute(query,args).fetchone():
+                actions.add(key)
+        events = db.execute("""SELECT DISTINCT CASE
+          WHEN event IN ('workspace_view','screen_view') THEN 'screen'
+          WHEN event='workspace_saved' AND json_extract(detail_json,'$.feature')='meal_plan' THEN 'plan'
+          WHEN event='workspace_saved' AND json_extract(detail_json,'$.feature')='groceries' THEN 'groceries'
+          END FROM product_events WHERE user_id=? AND created_at BETWEEN ? AND ?
+          AND event IN ('workspace_view','screen_view','workspace_saved')""",args)
+        actions.update(action for action, in events if action)
+    return bool(rows and not public), actions
 
 
 def main(html_path=None):
@@ -59,6 +86,7 @@ def main(html_path=None):
     now = time.time()
     layout_since = datetime.fromisoformat('2026-11-30T20:19:21+03:00').timestamp()
     counts = {a:defaultdict(int) for a in 'AB'}
+    activity = defaultdict(int)
     for (arm,_), visits in cohorts.items():
         exposures = [ts for events in visits.values() for ts,k in events if k == 'view']
         if not exposures:
@@ -68,6 +96,7 @@ def main(html_path=None):
             continue
         end = min(now, first + WINDOW)
         clicks, starts, saves = set(), set(), set()
+        observed = defaultdict(set)
         internal = False
         missing = False
         for visit, events in visits.items():
@@ -82,14 +111,21 @@ def main(html_path=None):
                 if at and at <= iso(end):
                     clicks.add(platform)
                     if token and db:
-                        excluded,started,saved = outcomes(db,token,at,iso(end))
+                        excluded,actions = outcomes(db,token,at,iso(end))
                         internal |= excluded
-                        if started:
+                        observed[platform].update(actions)
+                        if 'start' in actions:
                             starts.add(platform)
-                        if saved:
+                        if 'save' in actions:
                             saves.add(platform)
         if internal:
             continue
+        for platform in clicks:
+            events = observed[platform]
+            if events == {'start'}:
+                events.add('no_action')
+            for key in events | {'click'}:
+                activity[(arm,platform,key)] += 1
         c = counts[arm]
         c['shown'] += 1
         c['clicked_so_far'] += bool(clicks)
@@ -122,6 +158,13 @@ def main(html_path=None):
                 cells.append(f'<td>{value}</td>')
             rows.append(f'<tr><th scope="row">{label}</th>{"".join(cells)}</tr>')
         stamp = datetime.fromtimestamp(now, timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M')
+        bot_tables = []
+        for platform,title in [('telegram','Telegram'),('max','MAX')]:
+            bot_rows = []
+            for key,label in STEPS.items():
+                values = [str(activity[(arm,platform,key)]) if platform != 'max' or max_db or key=='click' else 'Нет данных' for arm in 'AB']
+                bot_rows.append(f'<tr><th scope="row">{label}</th><td>{values[0]}</td><td>{values[1]}</td></tr>')
+            bot_tables.append(f'<h3>{title}</h3><table><thead><tr><th>Действие</th><th>A</th><th>B</th></tr></thead><tbody>{"".join(bot_rows)}</tbody></table>')
         page = f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A/B первого экрана · Твои рецепты</title><style>
 *{{box-sizing:border-box}}body{{max-width:800px;margin:32px auto;padding:0 16px;color:#302537;background:#faf8fb;font:16px/1.5 system-ui}}a{{color:#923750}}h1{{line-height:1.15}}table{{width:100%;border-collapse:collapse;background:white}}th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:right}}th:first-child{{text-align:left}}tr:nth-child(6){{background:#f5e7ec}}small{{color:#685e70}}
@@ -130,6 +173,9 @@ def main(html_path=None):
 <p><b>A</b> — «Все рецепты. В одном месте».<br><b>B</b> — «Тот самый рецепт — под рукой, когда пора готовить».</p>
 <table><thead><tr><th>Показатель</th><th>A</th><th>B</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p>Основное сравнение — конверсия за 7 суток. В знаменателе только браузеры с полным сроком наблюдения. Один браузер считается один раз, даже при переходах в оба мессенджера.</p>
+<h2>Что делали в ботах после перехода</h2>
+<p>Действия появляются при ближайшем пересчёте. Учитывается период от подтверждённого запуска до конца седьмых суток с первого показа. Каждая строка показывает число браузеров с таким действием в указанном мессенджере. Один браузер может попасть в несколько строк.</p>
+{''.join(bot_tables)}
 <small>Включены первые показы с 30 ноября 2026, 20:19:21 МСК, после обновления вёрстки B. Прочерк означает, что знаменатель пока пуст. Отчёт пересчитывается каждые пять минут.</small></html>'''
         with tempfile.NamedTemporaryFile(dir=html_path.parent,delete=False,mode='w',encoding='utf-8') as f:
             f.write(page)
