@@ -8,7 +8,7 @@ import { collectRouteEvidence, recordRouteEvent } from './public-route-evidence.
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
 const targets = [
-  { name: 'Кнопка «Меню» в Telegram', url: 'https://recipeboibot.89-223-123-75.sslip.io/app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
+  { name: 'Кнопка «Меню» в Telegram', url: 'https://recipe-entry.72-56-97-79.sslip.io:9443/app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
   { name: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', marker: '</html>' },
 ];
 

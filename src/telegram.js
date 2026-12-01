@@ -516,8 +516,9 @@ function usageMessage(userId) {
 }
 
 export function webAppUrl(params = {}) {
-  if (!config.appUrl?.startsWith('https://')) return null;
-  const url = new URL(config.appUrl);
+  const origin = (config.botPlatform === 'telegram' && process.env.TELEGRAM_MINI_APP_ORIGIN) || config.appUrl;
+  if (!origin?.startsWith('https://')) return null;
+  const url = new URL(origin);
   url.pathname = '/app';
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, value);
   return url.toString();
