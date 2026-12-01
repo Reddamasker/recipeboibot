@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { collectRouteEvidence, recordRouteEvent } from './public-route-evidence.mjs';
 
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
@@ -11,14 +12,24 @@ const targets = [
   { name: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', marker: '</html>' },
 ];
 
-async function reachable(target) {
+async function reachable(target, attempt) {
+  const start = new Date();
+  let phase = 'awaiting-response';
+  let status;
+  let detail;
   try {
     const response = await fetch(target.url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
+    status = response.status;
+    phase = 'reading-response';
     const body = await response.text();
-    return response.ok && body.includes(target.marker) && body.includes('</html>');
-  } catch {
-    return false;
+    if (response.ok && body.includes(target.marker) && body.includes('</html>')) return true;
+    detail = response.ok ? 'incomplete-or-unexpected-html' : 'http-status';
+  } catch (error) {
+    detail = error.cause?.code || error.name;
   }
+  recordRouteEvent(directory, { kind: 'failed-request', target: target.name, start: start.toISOString(),
+    attempt, durationMs: Date.now() - start.getTime(), phase, status, detail });
+  return false;
 }
 
 function notifyOwner(message) {
@@ -53,14 +64,22 @@ function save() {
   writeFileSync(statePath + '.tmp', JSON.stringify(state));
   renameSync(statePath + '.tmp', statePath);
 }
+let diagnostic;
 const results = await Promise.all(targets.map(async target => {
-  if (await reachable(target)) return true;
+  if (await reachable(target, 1)) return true;
+  if (target.url === 'https://dishfinder.ru/' && Date.now() - (state.lastDiagnostic || 0) >= 600000) {
+    state.lastDiagnostic = Date.now();
+    diagnostic = collectRouteEvidence(directory).catch(error => {
+      recordRouteEvent(directory, { kind: 'diagnostic-error', detail: error.code || error.name });
+    });
+  }
   await sleep(3000);
-  return reachable(target);
+  return reachable(target, 2);
 }));
 for (const [index, target] of targets.entries()) {
   const down = !results[index];
   if (down !== Boolean(state.down[target.name])) {
+    recordRouteEvent(directory, { kind: down ? 'incident' : 'recovery', target: target.name });
     state.pending.push(new Date().toISOString() + ' — ' + target.name + (down
       ? ' не загружается из сети рабочего компьютера после двух попыток.'
       : ' снова загружается из сети рабочего компьютера.'));
@@ -74,5 +93,6 @@ while (state.pending.length) {
   state.pending.shift();
   save();
 }
+await diagnostic;
 console.log(JSON.stringify({ checkedAt: state.checkedAt, reachable: results }));
 
