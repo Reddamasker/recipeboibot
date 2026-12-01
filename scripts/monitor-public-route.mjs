@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
 const targets = [
-  { name: 'Кнопка «Меню» в Telegram', url: 'https://recipeboibot.89-223-123-75.sslip.io/app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
+  { name: 'Кнопка «Меню» в Telegram', url: 'https://dishfinder.ru:8443/app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
   { name: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', marker: '</html>' },
 ];
 
