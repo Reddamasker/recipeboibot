@@ -1501,8 +1501,8 @@ export async function handleMyChatMember(change) {
   const inviter = upsertTelegramUser(change.from);
   const activation = activateTelegramGroup(inviter.id, chat);
   if (activation.state === 'forbidden') {
-    await leaveRejectedGroup(chat.id, '<b>Групповой доступ пока не подключён</b>\n\nС ним можно добавить «Твои рецепты» в три группы и вместе:\n• искать блюда в коллекции;\n• сохранять рецепты из ссылок, фото и сообщений;\n• быстро решать, что приготовить.\n\n<a href="https://recipes.spas-sky.ru/groups.html">Посмотрите, как работает групповой доступ</a>. А из этой группы я пока выйду.', {
-      reply_markup: { inline_keyboard: [[{ text: 'Посмотреть возможности', url: 'https://recipes.spas-sky.ru/groups.html' }]] }
+    await leaveRejectedGroup(chat.id, '<b>Групповой доступ пока не подключён</b>\n\nС ним можно добавить «Твои рецепты» в три группы и вместе:\n• искать блюда в коллекции;\n• сохранять рецепты из ссылок, фото и сообщений;\n• быстро решать, что приготовить.\n\n<a href="https://dishfinder.ru/groups.html">Посмотрите, как работает групповой доступ</a>. А из этой группы я пока выйду.', {
+      reply_markup: { inline_keyboard: [[{ text: 'Посмотреть возможности', url: 'https://dishfinder.ru/groups.html' }]] }
     });
     return;
   }

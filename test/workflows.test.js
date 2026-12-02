@@ -1045,7 +1045,7 @@ test('group access is denied by default, allows three active groups, and frees a
     await telegramModule.handleMyChatMember(deniedChange);
     assert.deepEqual(calls.map((x) => x.method), ['sendMessage', 'leaveChat']);
     assert.match(calls[0].body.text, /Групповой доступ пока не подключён/);
-    assert.equal(calls[0].body.reply_markup.inline_keyboard[0][0].url, 'https://recipes.spas-sky.ru/groups.html');
+    assert.equal(calls[0].body.reply_markup.inline_keyboard[0][0].url, 'https://dishfinder.ru/groups.html');
     assert.equal(database.getActiveTelegramGroup(-65020), null);
 
     calls.length = 0;
