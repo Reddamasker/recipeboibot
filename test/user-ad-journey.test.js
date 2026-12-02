@@ -62,7 +62,7 @@ test('current saved results, failed import and confirmed non-test payment are di
 
 test('MAX bridge validates version, filter echo, bounds and identity before showing data; failures remain unavailable',async()=>{
   const local=userAdJourneyReport({campaign:'journey-app-only'},{at});const remote=structuredClone(local);remote.platform='max';for(const u of remote.users){u.platform='max';u.accountId='max:100';}
-  const options={remoteEnabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const options={remoteEnabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   let seen;
   const good=await dashboardUserAdJourneys({platform:'max',campaign:'journey-app-only'},{...options,transport:async(url,init)=>{seen={url,init};return new Response(JSON.stringify(remote));}});
   assert.equal(good.status,'ready');assert.match(seen.url,/\/api\/internal\/user-ad-journeys/);assert.equal(seen.init.headers.authorization,'Bearer '+'a'.repeat(43));

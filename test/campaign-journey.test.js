@@ -73,7 +73,7 @@ test('internal users excluded, source/date filters isolate cohorts; zero denomin
 test('remote protocol is strict, missing/old/error MAX is unavailable, never zero',async()=>{
   const f=fixture('qa-bridge');
   db.prepare('UPDATE landing_visits SET max_clicked_at=?,max_click_token=? WHERE id=?').run(at,f.visit.token,f.id);
-  const opts={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const opts={now,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   const filters={campaign:'qa-bridge',from:'2026-11-10',to:'2026-11-10'};
   const valid={...campaignJourneySnapshot([f.visit],now),platform:'max'};
   assert.equal(validateCampaignJourney(valid,[f.visit],'max',now),valid);

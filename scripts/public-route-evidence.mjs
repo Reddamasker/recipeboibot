@@ -41,7 +41,7 @@ foreach ($port in @(443,8443)) {
         [Net.IPAddress]::HostToNetworkOrder([int]$props.GetIPv4Properties().Index))
       $s.Bind([Net.IPEndPoint]::new($addr.Address,0))
     }
-    $connection = $s.BeginConnect([Net.IPAddress]::Parse('89.223.123.75'),$port,$null,$null)
+    $connection = $s.BeginConnect([Net.IPAddress]::Parse('195.58.34.184'),$port,$null,$null)
     if (!$connection.AsyncWaitHandle.WaitOne(3000)) {throw 'tcp timeout'}
     $s.EndConnect($connection)
     $tls = [Net.Security.SslStream]::new([Net.Sockets.NetworkStream]::new($s))
@@ -80,7 +80,7 @@ function probeWindows() {
 
 export async function collectRouteEvidence(directory) {
   const start = new Date().toISOString();
-  const server = '89.223.123.75';
+  const server = '195.58.34.184';
   const cmd = 'export LC_ALL=C; peer=${SSH_CONNECTION%% *}; exec timeout 20 tcpdump -p -s 96 -l -nn -tt -i eth0 "host $peer and (tcp port 443 or tcp port 8443)"';
   const proc = spawn(path.join(process.env.SystemRoot, 'System32/OpenSSH/ssh.exe'),
     ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5', '-i',

@@ -136,7 +136,7 @@ test('upgrade recovers retained suggestions and enabled schedules once, then pre
 
 test('MAX activity adds counters and recalculates return rate; outage and invalid counts stay explicit', async () => {
   const local = funnelReport(), snapshot = maxFunnelSnapshot();
-  const options = { enabled: true, origin: 'https://recipeboibot-max.89-223-123-75.sslip.io', token: 'a'.repeat(43), transport: async () => Response.json(snapshot) };
+  const options = { enabled: true, origin: 'https://recipeboibot-max.195-58-34-184.sslip.io', token: 'a'.repeat(43), transport: async () => Response.json(snapshot) };
   const combined = await mergeMaxFunnelReport(local, options);
   assert.equal(combined.recipeActivity.preparedRecipes, local.recipeActivity.preparedRecipes * 2);
   assert.equal(combined.recipeActivity.returnedRecipeUsers, local.recipeActivity.returnedRecipeUsers * 2);

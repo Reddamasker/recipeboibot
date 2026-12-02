@@ -129,7 +129,7 @@ test('public retries keep exactly one opening and group while new event IDs rema
 test('MAX v2 checks exact group, full group totals, visit membership and privacy without recomputing truncated histories',async()=>{
   const local=report('path-long',{group:'multiple_recipes'}),remote={...local,platform:'max'};
   const scope={campaign:'path-long',platform:'max',group:'multiple_recipes'};
-  const options={remoteEnabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'t'.repeat(43)};
+  const options={remoteEnabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'t'.repeat(43)};
   const transport=payload=>async(url)=>{assert.equal(new URL(url).searchParams.get('group'),'multiple_recipes');return new Response(JSON.stringify(payload));};
   assert.equal(validCatalogDetailReport(remote,scope),true);
   const good=await dashboardCatalogDetails(scope,{...options,transport:transport(remote)});assert.equal(good.status,'ready');assert.equal(good.summary.visits,5);assert.equal(good.totalVisits,1);assert.equal(good.visits[0].events.some(e=>e.event==='catalog_open'),false);

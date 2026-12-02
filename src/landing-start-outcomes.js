@@ -2,7 +2,7 @@ import { db } from './db.js';
 import { config } from './config.js';
 import { taggedStartSnapshot } from './tagged-bot-starts.js';
 
-const originMax = 'https://recipeboibot-max.89-223-123-75.sslip.io';
+const originMax = 'https://recipeboibot-max.195-58-34-184.sslip.io';
 const validTime = x => typeof x === 'string' && new Date(x).toISOString() === x;
 export function validateTaggedSnapshot(data,tokens,platform) {
   if (data?.version !== 1 || data.platform !== platform || !validTime(data.trackingSince) || !Array.isArray(data.rows) || data.rows.length !== tokens.length) throw Error('Invalid start snapshot');

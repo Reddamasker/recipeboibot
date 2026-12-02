@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HOST = 'root@89.223.123.75';
-const ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
+const HOST = 'root@195.58.34.184';
+const ORIGIN = 'https://recipeboibot-test.195-58-34-184.sslip.io';
 const TYPES = new Set(['.html', '.css', '.js', '.json', '.txt', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.woff', '.woff2', '.ttf', '.otf']);
 export const REVIEW_LIMIT = 64 * 1024 * 1024;
 const digest = data => createHash('sha256').update(data).digest('hex');

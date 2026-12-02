@@ -14,7 +14,7 @@ if (['--storage-only', '--monitor-only'].includes(process.argv[3]) && !process.e
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const target = process.env.DEPLOY_TARGET || 'root@89.223.123.75';
+const target = process.env.DEPLOY_TARGET || 'root@195.58.34.184';
 const healthUrl = process.env.DEPLOY_URL || 'https://dishfinder.ru';
 const mode = process.argv[2];
 if (!['--check', '--apply'].includes(mode) || process.argv.length !== 3) {
@@ -35,8 +35,8 @@ try {
     process.exit(0);
   }
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24+ required');
-  if (target !== 'root@89.223.123.75') throw new Error('Unknown deployment target');
-  if (!['https://dishfinder.ru', 'https://recipeboibot.89-223-123-75.sslip.io'].includes(healthUrl)) throw new Error('Unknown health URL');
+  if (target !== 'root@195.58.34.184') throw new Error('Unknown deployment target');
+  if (!['https://dishfinder.ru', 'https://recipeboibot.195-58-34-184.sslip.io'].includes(healthUrl)) throw new Error('Unknown health URL');
   const revision = run('git', ['rev-parse', 'HEAD'], true);
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid Git revision');
   run('ssh', [...sshOptions, target, 'cd /opt/recipeboibot && test -f .env.local && sudo -n docker compose ps && curl -fsS http://127.0.0.1:3087/healthz']);

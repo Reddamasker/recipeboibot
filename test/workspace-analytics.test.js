@@ -157,7 +157,7 @@ test('bounded exact workspace schema rejects unexpected data and impossible coun
 });
 
 test('MAX bridge retains verified workspace metrics and represents old versions as unavailable', async () => {
-  const options = {enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const options = {enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   const snapshot = maxFunnelSnapshot();
   const merge = value => mergeMaxFunnelReport(funnelReport('all'), {...options,transport:async () => Response.json(value)});
   let result = await merge(snapshot);

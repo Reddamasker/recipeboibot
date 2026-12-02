@@ -15,7 +15,7 @@ if (['--storage-only', '--monitor-only'].includes(process.argv[3]) && !process.e
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const MAX_HOST = 'recipeboibot-max.89-223-123-75.sslip.io';
+export const MAX_HOST = 'recipeboibot-max.195-58-34-184.sslip.io';
 export const LOCAL_ENV_KEYS = Object.freeze(['MAX_BOT_TOKEN', 'MAX_WEBHOOK_SECRET']);
 
 export function parseDeployMaxArgs(args) {
@@ -73,7 +73,7 @@ function main() {
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24+ required');
-  const target = 'root@89.223.123.75';
+  const target = 'root@195.58.34.184';
   const options = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
   const identity = process.env.DEPLOY_IDENTITY || path.join(homedir(), '.ssh', 'recipeboibot_ed25519');
   if (existsSync(identity)) options.push('-i', identity);

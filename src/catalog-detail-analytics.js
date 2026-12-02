@@ -274,7 +274,7 @@ export async function dashboardCatalogDetails(input = {}, { transport=fetch, ori
   if(filters.platform===ownPlatform)return catalogDetailReport(filters);
   if(!remoteEnabled||filters.platform!=='max')return unavailable(filters);
   try{
-    if(origin!=='https://recipeboibot-max.89-223-123-75.sslip.io'||!/^[A-Za-z0-9_-]{43,128}$/.test(token))throw new Error('configuration');
+    if(origin!=='https://recipeboibot-max.195-58-34-184.sslip.io'||!/^[A-Za-z0-9_-]{43,128}$/.test(token))throw new Error('configuration');
     const response=await transport(origin+'/api/internal/catalog-visits?'+new URLSearchParams(Object.entries(filters).map(([k,v])=>[k,String(v)])),{
       headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(5000),redirect:'error'});
     if(!response.ok)throw new Error('unavailable');

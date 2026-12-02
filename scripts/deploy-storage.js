@@ -12,7 +12,7 @@ export function deployStorage(contour,mode){
   if(!['production','test','max'].includes(contour)||!['--check','--apply'].includes(mode)||process.argv.length!==4)throw Error('Usage: deploy --check|--apply --storage-only');
   function run(cmd,args,options={}){const r=spawnSync(cmd,args,{cwd:root,encoding:'utf8',maxBuffer:3e6,...options});if(r.status!==0)throw Error(r.stderr||`${cmd} failed: ${r.status}`);return r.stdout;}
   const ssh=['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=6','-i',path.join(os.homedir(),'.ssh','recipeboibot_ed25519')];
-  const target='root@89.223.123.75';
+  const target='root@195.58.34.184';
   const script=fs.readFileSync(path.join(root,'deploy/apply-storage.sh'),'utf8');
   process.stdout.write(run('ssh',[...ssh,target,`bash -s -- '${contour}' --check`],{input:script}));
   if(mode==='--check')return;

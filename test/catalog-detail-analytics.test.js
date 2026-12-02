@@ -186,7 +186,7 @@ test('all filtered totals exceed displayed pages while histories are explicitly 
 test('MAX bridge validates full schema and exact scope, with missing or corrupt data unavailable',async()=>{
   createCampaign('details-empty');
   const empty={...report('details-empty'),platform:'max'};
-  const options={remoteEnabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'t'.repeat(43)};
+  const options={remoteEnabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'t'.repeat(43)};
   const scope={campaign:'details-empty',platform:'max'};
   const transport=payload=>async(url,request)=>{assert.equal(new URL(url).pathname,'/api/internal/catalog-visits');assert.equal(request.redirect,'error');return new Response(JSON.stringify(payload));};
   const good=await dashboardCatalogDetails(scope,{...options,transport:transport(empty)});

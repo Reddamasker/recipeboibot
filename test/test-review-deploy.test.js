@@ -18,7 +18,7 @@ function fixture(t) {
 
 test('review destination cannot escape the isolated test namespace',()=>{
   assert.deepEqual(parseReviewArgs(['--check']),{mode:'--check',slug:'recime-20261109'});
-  assert.equal(reviewUrl('recime-20261109'), 'https://recipeboibot-test.89-223-123-75.sslip.io/review/recime-20261109/index.html?view=collection');
+  assert.equal(reviewUrl('recime-20261109'), 'https://recipeboibot-test.195-58-34-184.sslip.io/review/recime-20261109/index.html?view=collection');
   for(const args of [['--apply','--target','production'],['--apply','--slug','../public'],['--apply','--slug','recime-20261109;restart'],['--apply','--slug'],['--apply','--slug','recime-20261109','extra'],['--restart']]) assert.throws(()=>parseReviewArgs(args));
 });
 

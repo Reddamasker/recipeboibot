@@ -7,7 +7,7 @@ payment_flag=${5:-}
 [[ -z "$payment_flag" || ( "$mode" = --apply && "$payment_flag" = --enable-payments ) ]] || { echo 'Payment activation requires --apply --enable-payments' >&2; exit 2; }
 [[ $# -le 5 ]] || exit 2
 root=/opt/recipeboibot-max
-host=recipeboibot-max.89-223-123-75.sslip.io
+host=recipeboibot-max.195-58-34-184.sslip.io
 container=recipeboibot-max
 image=recipeboibot-max-app
 
@@ -71,7 +71,7 @@ import socket
 with socket.socket() as probe: probe.bind(('127.0.0.1',3089))
 PY
   test -f /opt/recipeboibot/.env.local
-  test -d /var/www/letsencrypt
+  test -d /var/www/html
   echo 'MAX bootstrap prerequisites verified; no server changes made'
 }
 
@@ -247,8 +247,8 @@ if [[ "$mode" = --setup ]]; then
   cat > /etc/nginx/sites-available/recipeboibot-max <<'NGINX'
 server {
     listen 80;
-    server_name recipeboibot-max.89-223-123-75.sslip.io;
-    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; try_files $uri =404; }
+    server_name recipeboibot-max.195-58-34-184.sslip.io;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; try_files $uri =404; }
     location / { return 503; }
 }
 NGINX
@@ -256,7 +256,7 @@ NGINX
   ln -s /etc/nginx/sites-available/recipeboibot-max /etc/nginx/sites-enabled/recipeboibot-max
   nginx -t
   systemctl reload nginx
-  certbot certonly --webroot -w /var/www/letsencrypt --cert-name recipeboibot-max -d "$host" --non-interactive --agree-tos --register-unsafely-without-email
+  certbot certonly --webroot -w /var/www/html --cert-name quail-recipeboibot-max -d "$host" --non-interactive --agree-tos --register-unsafely-without-email
   install -m 644 deploy/nginx-max.conf /etc/nginx/sites-available/recipeboibot-max
   nginx -t
   systemctl reload nginx

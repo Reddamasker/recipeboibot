@@ -105,7 +105,7 @@ test('source dates and internal accounts apply to both new reports', () => {
 });
 test('MAX merges account unions, rates and start dates; legacy or invalid journey is unavailable', async () => {
   const local = funnelReport(), snapshot = maxFunnelSnapshot();
-  const options = { enabled: true, origin: 'https://recipeboibot-max.89-223-123-75.sslip.io', token: 'a'.repeat(43), transport: async () => Response.json(snapshot) };
+  const options = { enabled: true, origin: 'https://recipeboibot-max.195-58-34-184.sslip.io', token: 'a'.repeat(43), transport: async () => Response.json(snapshot) };
   const combined = await mergeMaxFunnelReport(local, options);
   assert.equal(combined.remoteFunnel.status, 'ready');
   assert.equal(combined.recipeActivity.returnedAnyRecipeUsers, local.recipeActivity.returnedAnyRecipeUsers * 2);

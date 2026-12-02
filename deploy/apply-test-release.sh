@@ -63,7 +63,7 @@ docker compose -f compose.test.yaml up -d --no-build app
 for attempt in $(seq 1 30); do
   health=$(docker inspect --format '{{.State.Health.Status}}' recipeboibot-test)
   if [ "$health" = healthy ]; then
-    curl -fsS --max-time 15 https://recipeboibot-test.89-223-123-75.sslip.io/healthz
+    curl -fsS --max-time 15 https://recipeboibot-test.195-58-34-184.sslip.io/healthz
     curl -fsS --max-time 15 http://127.0.0.1:3088/readyz | grep -F '"ok":true' >/dev/null
     if [[ -n "$expected_source" ]]; then
       actual_source=$(docker exec -i recipeboibot-test node --input-type=module < "$source_verifier")

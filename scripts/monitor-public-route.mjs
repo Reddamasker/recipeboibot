@@ -44,7 +44,7 @@ function notifyOwner(message) {
   `;
   const result = spawnSync(path.join(process.env.SystemRoot, 'System32/OpenSSH/ssh.exe'),
     ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=6',
-      '-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@89.223.123.75',
+      '-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@195.58.34.184',
       'docker exec -i recipeboibot node --input-type=module'],
     { input: source, timeout: 25000, stdio: ['pipe', 'ignore', 'ignore'] });
   return result.status === 0;

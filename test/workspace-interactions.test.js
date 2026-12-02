@@ -85,7 +85,7 @@ test('exact bridge schema accepts nullable legacy interactions and rejects inval
     r=>{r.kinds.groceries_preview.visibleTiming.p50=0;},r=>{r.kinds.groceries_share.copied=1.5;},
     r=>{r.kinds.groceries_share.unmatchedOutcomes=1;},r=>{r.trackingSince='unknown';},r=>{delete r.kinds.groceries_share;}
   ]){const value=structuredClone(empty);change(value);assert.equal(validWorkspaceInteractions(value),false);assert.equal(validWorkspaceReport({...summary,interactions:value}),false);}
-  const snapshot=maxFunnelSnapshot(),options={enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const snapshot=maxFunnelSnapshot(),options={enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   const merge=value=>mergeMaxFunnelReport(funnelReport('all'),{...options,transport:async()=>Response.json(value)});
   let merged=await merge(snapshot);assert.equal(merged.remoteFunnel.status,'ready');assert.deepEqual(merged.productAnalytics.platforms.find(p=>p.platform==='max').workspace.interactions,snapshot.all.productAnalytics.platforms[0].workspace.interactions);
   const legacy=structuredClone(snapshot);for(const scope of['all','campaign'])delete legacy[scope].productAnalytics.platforms[0].workspace.interactions;

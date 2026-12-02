@@ -2,7 +2,7 @@
 set -euo pipefail
 
 domain=dishfinder.ru
-ip=89.223.123.75
+ip=195.58.34.184
 config=/root/dishfinder-local.conf
 
 # Wait for delegation and both public addresses before asking Let's Encrypt.
