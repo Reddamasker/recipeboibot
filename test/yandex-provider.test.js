@@ -62,3 +62,19 @@ test('photo pages and video frames use the Yandex-hosted vision model', () => {
   assert.equal(body.model,'gpt://test-folder/qwen3.6-35b-a3b');
   assert.deepEqual(body.messages[1].content[1],{type:'image_url',image_url:{url:'data:image/jpeg;base64,abc'}});
 });
+
+test('a photo recipe missing a transcribed ingredient is retried and rejected', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const data = body.model === config.visionModel
+      ? { transcript: 'Рис, морковь, вода. Варите 20 минут.', ingredients: ['рис', 'морковь', 'вода'], complete: true }
+      : { title: 'Рис', ingredients: [{ name: 'рис', confidence: 1 }], steps: [{ text: 'Варите 20 минут', confidence: 1 }] };
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] });
+  });
+  await assert.rejects(normalizeRecipe({ image: { mime: 'image/png', buffer: Buffer.from('fixture') } }),
+    { code: 'RECIPE_EXTRACTION_INCOMPLETE' });
+  assert.deepEqual(requests.map(request => request.model), [config.visionModel, config.textModel, config.textModel]);
+  assert.ok(requests[1].messages[1].content[0].text.includes('морковь'));
+});
