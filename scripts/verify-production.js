@@ -6,5 +6,6 @@ const recipe = await normalizeRecipe({ userId: null, sourceName: 'Deployment ver
 if (!recipe.ingredients.length || !recipe.steps.length) throw new Error('Production AI extraction incomplete');
 const response = await fetch(`https://api.telegram.org/bot${config.telegramToken}/getChatMenuButton`, { method: 'POST' });
 const payload = await response.json();
-if (!payload.ok || payload.result.web_app?.url?.replace(/\/$/, '') !== 'https://recipes.spas-sky.ru') throw new Error('Telegram menu URL mismatch');
+const menu = payload.ok && payload.result?.web_app?.url ? new URL(payload.result.web_app.url) : null;
+if (menu?.origin !== 'https://dishfinder.ru' || menu.pathname !== '/app') throw new Error('Telegram menu URL mismatch');
 console.log(JSON.stringify({ productionAI: true, recipeTitle: recipe.title, telegramMenuUrl: payload.result.web_app.url }));

@@ -35,8 +35,8 @@ try {
     process.exit(0);
   }
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24+ required');
-  if (!['nikita@72.56.97.79', 'root@89.223.123.75'].includes(target)) throw new Error('Unknown deployment target');
-  if (!['https://recipes.spas-sky.ru', 'https://dishfinder.ru', 'https://recipeboibot.72-56-97-79.sslip.io', 'https://recipeboibot.89-223-123-75.sslip.io'].includes(healthUrl)) throw new Error('Unknown health URL');
+  if (target !== 'root@89.223.123.75') throw new Error('Unknown deployment target');
+  if (!['https://dishfinder.ru', 'https://recipeboibot.89-223-123-75.sslip.io'].includes(healthUrl)) throw new Error('Unknown health URL');
   const revision = run('git', ['rev-parse', 'HEAD'], true);
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid Git revision');
   run('ssh', [...sshOptions, target, 'cd /opt/recipeboibot && test -f .env.local && sudo -n docker compose ps && curl -fsS http://127.0.0.1:3087/healthz']);
@@ -46,8 +46,7 @@ try {
   runReleaseTests(root);
   const temp = mkdtempSync(path.join(tmpdir(), 'recipeboibot-release-'));
   const archive = path.join(temp, 'release.tgz'), script = path.join(temp, 'apply.sh');
-  const remoteHome = target.startsWith('root@') ? '/root' : '/home/nikita';
-  const remoteBase = `${remoteHome}/recipeboibot-release-${revision}`;
+  const remoteBase = `/root/recipeboibot-release-${revision}`;
   run('git', ['archive', '--format=tar.gz', '-o', archive, revision,
     'src', 'public', 'Dockerfile', 'package.json',
     'deploy/enable-persistent-logs.py', 'deploy/ops-monitor.sh', 'deploy/enable-monitor.sh',

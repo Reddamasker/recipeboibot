@@ -280,7 +280,7 @@
 
 ## Что уже работает
 
-Бот `@Recipeboibot`, актуальная база и единственный polling работают на российском Timeweb Cloud `89.223.123.75`. Mini App — https://recipeboibot.89-223-123-75.sslip.io/?view=dinner; `https://dishfinder.ru` тоже обслуживается этим сервером по бесплатному HTTPS. Старый сервер `72.56.97.79` в Амстердаме служит транзитным узлом для OpenAI и Telegram API; его production-контейнер остановлен, но исторические копии данных пока требуют очистки. [Текущий статус](DISHFINDER_DEPLOY.md). Выключение или переустановка рабочего компьютера бота не останавливает. GitHub хранит код и контекст проекта; актуальная пользовательская база и рабочие секреты находятся на российском сервере.
+Основной Telegram-бот, тестовый Telegram-бот и MAX работают на российском Timeweb Cloud `89.223.123.75`. Рабочие базы и ключи находятся там же. Сайт и кнопка меню используют dishfinder.ru. Рецепты обрабатывает Yandex AI Studio, голос распознаёт SpeechKit. Подключение к бывшему серверу для запуска, проверки и публикации не требуется. [Рабочая конфигурация](DISHFINDER_DEPLOY.md).
 
 ## Скачать доступ на новом компьютере
 
@@ -323,7 +323,7 @@ node scripts/preview.js
 Помести ключи в `%USERPROFILE%\.ssh`. Если там уже есть ключи, сохрани переносимый ключ под другим именем (например `recipeboibot_ed25519`) и укажи его в пользовательском SSH config:
 
 ```sshconfig
-Host 72.56.97.79 89.223.123.75
+Host 89.223.123.75
     IdentityFile ~/.ssh/recipeboibot_ed25519
     IdentitiesOnly yes
 ```
@@ -331,7 +331,6 @@ Host 72.56.97.79 89.223.123.75
 Не перезаписывай имеющиеся ключи, config или known_hosts. Запись сервера из архивного known_hosts добавь к существующему файлу. Проверенные fingerprints ED25519:
 
 ```text
-72.56.97.79: SHA256:3AzEe68l3+T4SBdsvWrmtmSwDyPRLST3x2SUFdbaews
 89.223.123.75: SHA256:fR1scKkgrEYFyTYzNG5tIF2JVwiMLtAkuMEliDckz+w
 ```
 
@@ -351,7 +350,7 @@ node scripts/deploy.js --check
 
 Добавь клонированную папку как локальный проект. Начни новый чат с этим сообщением:
 
-> Продолжаем Recipeboibot. Прочитай AGENTS.md, docs/CODEX_HANDOFF.md, docs/NEW_COMPUTER.md и docs/CURRENT_DECISIONS.md. Проверь git status и тесты. Рабочий бот, база и единственный polling работают на российском Timeweb root@89.223.123.75 в /opt/recipeboibot; dishfinder.ru проксирует локальный backend. Старый nikita@72.56.97.79 служит транзитным узлом для OpenAI и Telegram API, его бот остановлен. Исторические данные на старом сервере пока требуют согласованной очистки; подробности в docs/DISHFINDER_DEPLOY.md. Локально используй scripts/preview.js. Не сбрасывай данные пользователя и не запускай второй polling. Региональные ограничения OpenAI и требования к трансграничной передаче остаются отдельным вопросом.
+> Продолжаем Recipeboibot. Прочитай AGENTS.md, docs/CODEX_HANDOFF.md, docs/NEW_COMPUTER.md, docs/CURRENT_DECISIONS.md и текущую конфигурацию в docs/DISHFINDER_DEPLOY.md. Основной бот, тестовый бот и MAX работают на российском сервере root@89.223.123.75, ИИ обслуживает Яндекс. Сайт и меню основного бота открываются на dishfinder.ru. Локально используй scripts/preview.js. Сохраняй пользовательские данные и запускай Telegram polling только в соответствующем серверном контейнере.
 
 Контекст и правила сохранены в репозитории; копировать всю историю или папку `.codex` для этого проекта не требуется. Сам вход в аккаунт не является доказательством переноса локальных чатов. Официальные сведения о локальном состоянии: [Config and state locations](https://learn.chatgpt.com/docs/config-file/config-advanced#config-and-state-locations); установка приложения: [Desktop app](https://learn.chatgpt.com/docs/app).
 

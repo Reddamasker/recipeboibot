@@ -12,7 +12,7 @@ if [ -n "$expected_source" ]; then
   source_verifier="$(dirname "$0")/release-source-hash.js"
 fi
 case "$archive" in
-  "/home/nikita/recipeboibot-release-$revision.tgz"|"/root/recipeboibot-release-$revision.tgz") ;;
+  "/root/recipeboibot-release-$revision.tgz") ;;
   *) echo 'Unexpected release archive' >&2; exit 2;;
 esac
 case "$health_url" in https://*) ;; *) echo 'Invalid health URL' >&2; exit 2;; esac

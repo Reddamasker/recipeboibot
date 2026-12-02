@@ -3,7 +3,7 @@ set -euo pipefail
 
 domain=dishfinder.ru
 ip=89.223.123.75
-config=/root/dishfinder-https.conf
+config=/root/dishfinder-local.conf
 
 # Wait for delegation and both public addresses before asking Let's Encrypt.
 if ! dig +short @1.1.1.1 "$domain" NS | grep -qi '^ns1\.beget\.com\.$'; then
