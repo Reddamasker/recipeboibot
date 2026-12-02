@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -12,7 +13,7 @@ Object.assign(process.env, {
 });
 const { config } = await import('../src/config.js');
 const { yandexChatBody } = await import('../src/yandex-ai.js');
-const { normalizeRecipe, transcribeAudio } = await import('../src/openai.js');
+const { normalizeRecipe, transcribeAudio, transcribeMedia } = await import('../src/openai.js');
 const { generateRecipeImage } = await import('../src/recipe-images.js');
 const { db } = await import('../src/db.js');
 after(() => { db.close(); rmSync(dir,{recursive:true, force:true}); });
@@ -77,4 +78,25 @@ test('a photo recipe missing a transcribed ingredient is retried and rejected', 
     { code: 'RECIPE_EXTRACTION_INCOMPLETE' });
   assert.deepEqual(requests.map(request => request.model), [config.visionModel, config.textModel, config.textModel]);
   assert.ok(requests[1].messages[1].content.some(part => part.text?.includes('морковь')));
+});
+
+test('SpeechKit receives the audio in an MP4 with its index at the end', async t => {
+  if (spawnSync(config.ffmpegPath, ['-version']).error?.code === 'ENOENT') return t.skip('FFmpeg is checked in the release container');
+  const file = path.join(dir,'indexed-at-end.mp4');
+  const generate = spawnSync(config.ffmpegPath, ['-loglevel','error','-f','lavfi','-i','testsrc2=size=320x240:rate=15',
+    '-f','lavfi','-i','sine=frequency=440','-t','2','-c:v','mpeg4','-q:v','3','-c:a','aac',file], { encoding:'utf8' });
+  assert.equal(generate.status,0,generate.stderr);
+  const bytes = readFileSync(file);
+  assert.ok(bytes.indexOf('moov') > 65536 && bytes.indexOf('moov') > bytes.indexOf('mdat'));
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.endsWith('recognizeFileAsync')) {
+      const audio = Buffer.from(JSON.parse(init.body).content,'base64');
+      assert.equal(audio.toString('ascii',0,4),'OggS');
+      assert.ok(audio.length > 2000);
+      return Response.json({ id:'fixture', done:true });
+    }
+    assert.ok(url.endsWith('getRecognition?operation_id=fixture'));
+    return Response.json({ result: { final: { alternatives: [{ text:'готово' }] } } });
+  });
+  assert.equal(await transcribeMedia({userId:null,buffer:bytes,mime:'video/mp4'}),'готово');
 });

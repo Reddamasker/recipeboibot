@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config } from './config.js';
 import { yandexHeaders } from './yandex-ai.js';
@@ -6,10 +9,10 @@ import { yandexHeaders } from './yandex-ai.js';
 const endpoint = 'https://stt.api.cloud.yandex.net/stt/v3';
 export const speechTimeoutMs = 180000;
 
-async function toOpus(buffer, signal) {
+function encodeOpus(inputArgs, buffer, signal) {
   return new Promise((resolve, reject) => {
-    const child = spawn(config.ffmpegPath, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe',
-      '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus',
+    const child = spawn(config.ffmpegPath, ['-nostdin', '-loglevel', 'error', ...inputArgs,
+      '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus',
       '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { windowsHide: true, signal, stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks = [];
     let length = 0;
@@ -26,6 +29,21 @@ async function toOpus(buffer, signal) {
     });
     child.stdin.end(buffer);
   });
+}
+
+async function toOpus(buffer, mime, signal) {
+  const isMp4 = /^(?:audio|video)\/(?:mp4|quicktime|x-m4a)(?:;|$)/i.test(mime) || buffer.toString('ascii', 4, 8) === 'ftyp';
+  if (!isMp4) return encodeOpus(['-protocol_whitelist', 'pipe', '-i', 'pipe:0'], buffer, signal);
+  // MP4 may put the index after the media. The demuxer must be able to seek back.
+  const directory = await mkdtemp(path.join(tmpdir(), 'dishfinder-stt-'));
+  try {
+    const file = path.join(directory, 'audio.mp4');
+    await writeFile(file, buffer, { flag: 'wx', mode: 0o600, signal });
+    return await encodeOpus(['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
+      '-use_absolute_path', '0', '-i', file], undefined, signal);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 export function speechTranscript(body) {
@@ -49,7 +67,7 @@ export async function recognizeSpeech(buffer, mime, language, requestId) {
   let containerAudioType = 'OGG_OPUS';
   if (/^audio\/mpe?g(?:;|$)/i.test(mime)) containerAudioType = 'MP3';
   else if (!/^audio\/ogg(?:;|$)/i.test(mime) || !buffer.subarray(0, 100).includes('OpusHead')) {
-    buffer = await toOpus(buffer, signal);
+    buffer = await toOpus(buffer, mime, signal);
   }
   const headers = yandexHeaders(requestId);
   async function send(url, init) {
