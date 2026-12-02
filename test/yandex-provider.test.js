@@ -69,8 +69,8 @@ test('a photo recipe missing a transcribed ingredient is retried and rejected', 
     const body = JSON.parse(init.body);
     requests.push(body);
     const data = body.model === config.visionModel
-      ? { transcript: 'Рис, морковь, вода. Варите 20 минут.', ingredients: ['рис', 'морковь', 'вода'], complete: true }
-      : { title: 'Рис', ingredients: [{ name: 'рис', confidence: 1 }], steps: [{ text: 'Варите 20 минут', confidence: 1 }] };
+      ? { transcript: 'рис — 100 г\nморковь — 1 шт.\nвода — 250 мл\nВарите 20 минут.' }
+      : { title: 'Рис', ingredients: [{ name: 'рис', confidence: 1 }], steps: [{ text: 'Варите 20 минут', confidence: 1 }], coverageComplete: true, missingParts: [] };
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] });
   });
   await assert.rejects(normalizeRecipe({ image: { mime: 'image/png', buffer: Buffer.from('fixture') } }),
