@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const hostAlias = 'recipeboibot-cloud-release';
-const hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOohYkqEA+Zg3IMo83KbV8+DbPM/gsvTIRxFq2bcejWI';
+const hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfkiw40xdMJH7vS7XiIAHufeDaMGTvm+zi///D6JRP2';
 
 export function deployFromCloud(contour, mode) {
   if (!['--check', '--apply', '--validate'].includes(mode)) {
