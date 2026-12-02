@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { recordAiAttempt, recordProviderRequest } from './db.js';
 import { log } from './log.js';
+import { yandexChatBody, yandexRequest } from './yandex-ai.js';
+import { recognizeSpeech, speechTimeoutMs } from './yandex-speech.js';
 import { openaiFetch } from './openai-fetch.js';
 import { mealRequestSchema, semanticMealCriteria, normalizeMealRequest, normalizeVoiceTranscript } from './meal-request.js';
 import { nutritionSchema, nutritionInstructions, recipeNutrition } from './nutrition.js';
@@ -74,7 +76,7 @@ const multiPhotoRecipeSchema = {
 };
 
 function ensureBudget(inputLength) {
-  if (!config.openaiKey || !config.textModel) throw Object.assign(new Error('Сервис создания рецептов не настроен'), { status: 503 });
+  if (!config.aiKey || !config.textModel) throw Object.assign(new Error('Сервис создания рецептов не настроен'), { status: 503 });
   if (inputLength > config.aiMaxInputChars) throw Object.assign(new Error('Исходный материал слишком большой'), { status: 413 });
 }
 
@@ -89,7 +91,7 @@ const safeProviderMessage = (value) => String(value || '')
 function providerDetails(error, response, payload, clientRequestId) {
   const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
   return {
-    providerStatus: Number.isInteger(response?.status) ? response.status : null,
+    providerStatus: response?.status ?? error?.providerStatus ?? null,
     errorCode: error?.providerCode || payload?.error?.code || (timeout ? 'request_timeout' : response ? 'unknown_provider_error' : 'network_error'),
     errorType: error?.providerType || payload?.error?.type || (timeout ? 'timeout_error' : null),
     errorMessage: safeProviderMessage(error?.providerMessage || payload?.error?.message || error?.message),
@@ -101,13 +103,13 @@ function providerDetails(error, response, payload, clientRequestId) {
 }
 
 function usageDetails(payload) {
-  const inputUnits = payload?.usage?.input_tokens || 0;
-  const outputUnits = payload?.usage?.output_tokens || 0;
+  const inputUnits = payload?.usage?.input_tokens ?? payload?.usage?.prompt_tokens ?? 0;
+  const outputUnits = payload?.usage?.output_tokens ?? payload?.usage?.completion_tokens ?? 0;
   return {
     inputUnits,
     outputUnits,
-    reasoningUnits: payload?.usage?.output_tokens_details?.reasoning_tokens || 0,
-    cachedInputUnits: payload?.usage?.input_tokens_details?.cached_tokens || 0,
+    reasoningUnits: payload?.usage?.output_tokens_details?.reasoning_tokens ?? payload?.usage?.completion_tokens_details?.reasoning_tokens ?? 0,
+    cachedInputUnits: payload?.usage?.input_tokens_details?.cached_tokens ?? payload?.usage?.prompt_tokens_details?.cached_tokens ?? 0,
     totalUnits: payload?.usage?.total_tokens || inputUnits + outputUnits,
     usageComplete: Boolean(payload?.usage)
   };
@@ -131,21 +133,21 @@ export function providerFailureMessage(details, operation = 'recipe_extraction',
       : operation === 'transcription' ? 'Распознавание речи' : 'Создание рецепта';
     return `${subject} не успел${operation === 'recipe_semantic_validation' ? 'а' : 'о'} завершиться${seconds ? ` за ${seconds} секунд` : ''}. Повторите попытку позже.`;
   }
-  if (details.providerStatus === 503 || details.errorCode === 'server_is_overloaded') return `Модель OpenAI временно перегружена${suffix} Повторите попытку позже.`;
-  if (details.providerStatus === 429) return `OpenAI отклонил запрос из-за лимита${suffix} Повторите попытку после снятия ограничения.`;
-  if (details.providerStatus === 401 || details.providerStatus === 403) return `OpenAI отклонил доступ к модели${suffix} Нужна проверка настроек API.`;
-  if (details.providerStatus === 400) return `OpenAI отклонил параметры запроса${suffix}`;
+  if (details.providerStatus === 503 || details.errorCode === 'server_is_overloaded') return `Модель ${config.aiName} временно перегружена${suffix} Повторите попытку позже.`;
+  if (details.providerStatus === 429) return `${config.aiName} отклонил запрос из-за лимита${suffix} Повторите попытку после снятия ограничения.`;
+  if (details.providerStatus === 401 || details.providerStatus === 403) return `${config.aiName} отклонил доступ к модели${suffix} Нужна проверка настроек API.`;
+  if (details.providerStatus === 400) return `${config.aiName} отклонил параметры запроса${suffix}`;
   if (details.errorCode === 'response_incomplete') return `Не удалось завершить формирование ответа${suffix}`;
   if (details.errorCode === 'invalid_structured_output') return `Не удалось получить рецепт в нужном формате${suffix}`;
   if (details.errorCode === 'missing_output') return `Ответ не содержит текста рецепта${suffix}`;
-  if (details.providerStatus && details.providerStatus >= 500) return `OpenAI вернул временную серверную ошибку${suffix} Повторите попытку позже.`;
+  if (details.providerStatus && details.providerStatus >= 500) return `${config.aiName} вернул временную серверную ошибку${suffix} Повторите попытку позже.`;
   return `${operation === 'transcription' ? 'Не удалось распознать речь' : 'Не удалось получить корректный рецепт'}${suffix}`;
 }
 
 async function responsePayload(response) {
   const raw = await response.text();
   try { return raw ? JSON.parse(raw) : {}; }
-  catch { throw taggedError('OpenAI вернул некорректный JSON', { providerCode: 'invalid_response_body' }); }
+  catch { throw taggedError('Сервис вернул некорректный JSON', { providerCode: 'invalid_response_body' }); }
 }
 
 async function requestResponse({ userId, operation, input, schema = recipeSchema, maxOutputTokens = 10000, model = config.textModel, instructions, timeoutMs = 60000, reasoningEffort = null, verbosity = null }) {
@@ -168,28 +170,34 @@ async function requestResponse({ userId, operation, input, schema = recipeSchema
   const clientRequestId = randomUUID();
   let response; let payload;
   try {
-    response = await openaiFetch('https://api.openai.com/v1/responses', { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { authorization: `Bearer ${config.openaiKey}`, 'content-type': 'application/json', 'x-client-request-id': clientRequestId }, body: JSON.stringify(body) });
+    const chat = config.useYandex ? yandexChatBody(body) : null;
+    if (chat) model = chat.model;
+    response = chat ? await yandexRequest('chat/completions', chat, clientRequestId, AbortSignal.timeout(timeoutMs))
+      : await openaiFetch('https://api.openai.com/v1/responses', { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { authorization: `Bearer ${config.aiKey}`, 'content-type': 'application/json', 'x-client-request-id': clientRequestId }, body: JSON.stringify(body) });
     payload = await responsePayload(response);
-    if (!response.ok) throw taggedError(payload.error?.message || `OpenAI HTTP ${response.status}`, { providerCode: payload.error?.code, providerType: payload.error?.type, providerMessage: payload.error?.message });
-    if (payload.error || payload.status === 'failed') throw taggedError(payload.error?.message || 'OpenAI не сформировал ответ', { providerCode: payload.error?.code || 'response_failed', providerType: payload.error?.type, providerMessage: payload.error?.message });
-    if (payload.status === 'incomplete') throw taggedError('OpenAI не завершил ответ', { providerCode: 'response_incomplete', incompleteReason: payload.incomplete_details?.reason });
+    if (!response.ok) throw taggedError(payload.error?.message || `${config.aiName} HTTP ${response.status}`, { providerCode: payload.error?.code, providerType: payload.error?.type, providerMessage: payload.error?.message });
+    if (payload.error || payload.status === 'failed') throw taggedError(payload.error?.message || 'Сервис не сформировал ответ', { providerCode: payload.error?.code || 'response_failed', providerType: payload.error?.type, providerMessage: payload.error?.message });
+    if (payload.status === 'incomplete') throw taggedError('Сервис не завершил ответ', { providerCode: 'response_incomplete', incompleteReason: payload.incomplete_details?.reason });
     if(payload.output?.some(item=>item.content?.some(part=>part.type==='refusal')))throw taggedError('Модель отказалась выполнить запрос',{providerCode:'provider_refusal'});
-    const outputText = payload.output_text || payload.output?.flatMap((item) => item.content || []).find((item) => item.type === 'output_text')?.text;
-    if (!outputText) throw taggedError('OpenAI не вернул текст', { providerCode: 'missing_output' });
+    const choice = payload.choices?.[0];
+    if (choice?.finish_reason === 'length') throw taggedError('Модель достигла ограничения длины', { providerCode: 'response_incomplete', incompleteReason: 'max_tokens' });
+    if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw taggedError('Модель отказалась выполнить запрос', { providerCode: 'provider_refusal' });
+    const outputText = choice?.message?.content || payload.output_text || payload.output?.flatMap((item) => item.content || []).find((item) => item.type === 'output_text')?.text;
+    if (!outputText) throw taggedError('Сервис не вернул текст', { providerCode: 'missing_output' });
     let result;
     try { result = JSON.parse(outputText); }
-    catch { throw taggedError('OpenAI вернул невалидный структурированный ответ', { providerCode: 'invalid_structured_output' }); }
+    catch { throw taggedError('Сервис вернул невалидный структурированный ответ', { providerCode: 'invalid_structured_output' }); }
     if(checksSafety)result=checkedGeneration(result);
     const usage = usageDetails(payload);
     const requestId = response.headers.get('x-request-id') || payload.id || null;
     recordProviderRequest({ userId, operation, model: payload.model || model, ...usage, status: 'ok', providerStatus: response.status, requestId, clientRequestId });
-    log('info', 'openai_response_completed', { operation, model: payload.model || model, ...usage, requestId, clientRequestId });
+    log('info', `${config.aiProvider}_response_completed`, { operation, model: payload.model || model, ...usage, requestId, clientRequestId });
     return result;
   } catch (error) {
     const details = providerDetails(error, response, payload, clientRequestId);
     const usage = usageDetails(payload);
     recordProviderRequest({ userId, operation, model: payload?.model || model, ...usage, status: 'error', ...details });
-    log('error', 'openai_response_failed', { operation, model: payload?.model || model, ...usage, ...details });
+    log('error', `${config.aiProvider}_response_failed`, { operation, model: payload?.model || model, ...usage, ...details });
     if(error.code==='RECIPE_SAFETY_REFUSAL')throw Object.assign(error,details);
     throw Object.assign(new Error(providerFailureMessage(details, operation, timeoutMs)), { status: details.errorCode==='provider_refusal'?422:502, ...details });
   }
@@ -365,7 +373,7 @@ export async function validateRecipeCriteria({ userId, query, mealRequest, reque
   const criteria = semanticMealCriteria(normalized, requestedCategories, query);
   criteria.push(...rejectionCriteria(rejectedRecipes, normalized));
   if (!criteria.length) return candidates.map((recipe) => ({ recipe, accepted: true, preferredScore: 100, failedCriteria: [], evidence: [] }));
-  if (!config.openaiKey || !config.dinnerValidatorModel) throw Object.assign(new Error('Семантический валидатор не настроен'), { status: 503 });
+  if (!config.aiKey || !config.dinnerValidatorModel) throw Object.assign(new Error('Семантический валидатор не настроен'), { status: 503 });
   const validationRequest = {
     userId, operation: 'recipe_semantic_validation', model: config.dinnerValidatorModel,
     schema: recipeCriteriaValidationSchema, maxOutputTokens: Math.min(2600, 300 + candidates.length * criteria.length * 90), timeoutMs: 20000,
@@ -475,7 +483,7 @@ const dinnerIntakeSchema = {
 };
 
 export async function extractDinnerIntake({ userId, transcript, profileOnly = false }) {
-  if (!config.dinnerLlmEnabled || !config.openaiKey || !config.dinnerTextModel) return null;
+  if (!config.dinnerLlmEnabled || !config.aiKey || !config.dinnerTextModel) return null;
   return requestResponse({
     userId, operation: 'dinner_intake', model: config.dinnerTextModel,
     schema: dinnerIntakeSchema, maxOutputTokens: 1200, timeoutMs: 10000,
@@ -486,7 +494,7 @@ export async function extractDinnerIntake({ userId, transcript, profileOnly = fa
 }
 
 export async function rerankDinnerCandidates({ userId, profile, candidates, history, pantry = [] }) {
-  if (!config.dinnerLlmEnabled || !config.openaiKey || !config.dinnerTextModel) return null;
+  if (!config.dinnerLlmEnabled || !config.aiKey || !config.dinnerTextModel) return null;
   return requestResponse({
     userId, operation: 'dinner_reranking', model: config.dinnerTextModel,
     schema: dinnerSchema, maxOutputTokens: 350, timeoutMs: 8000,
@@ -502,28 +510,34 @@ export async function rerankDinnerCandidates({ userId, profile, candidates, hist
 }
 
 async function transcribeFile({ userId, buffer, mime, filename, maxBytes, language, prompt = null }) {
-  if (!config.openaiKey || !config.transcribeModel) throw Object.assign(new Error('ASR не настроен'), { status: 503 });
+  if (!config.aiKey || !config.transcribeModel) throw Object.assign(new Error('ASR не настроен'), { status: 503 });
   if (buffer.length > maxBytes) throw Object.assign(new Error(`Медиафайл слишком большой: максимум ${Math.floor(maxBytes / 1024 / 1024)} МБ.`), { status: 413 });
   recordAiAttempt();
-  const form = new FormData();
-  form.set('model', config.transcribeModel); if (language) form.set('language', language); if (prompt) form.set('prompt', prompt); form.set('file', new Blob([buffer], { type: mime }), filename);
   const clientRequestId = randomUUID();
   let response; let payload;
   try {
-    response = await openaiFetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', signal: AbortSignal.timeout(60000), headers: { authorization: `Bearer ${config.openaiKey}`, 'x-client-request-id': clientRequestId }, body: form });
+    if (config.useYandex) {
+      const result = await recognizeSpeech(buffer, mime, language, clientRequestId);
+      recordProviderRequest({ userId, operation: 'transcription', model: config.transcribeModel,
+        status: 'ok', providerStatus: 200, requestId: result.requestId, clientRequestId, usageComplete: false });
+      return result.text;
+    }
+    const form = new FormData();
+    form.set('model', config.transcribeModel); if (language) form.set('language', language); if (prompt) form.set('prompt', prompt); form.set('file', new Blob([buffer], { type: mime }), filename);
+    response = await openaiFetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', signal: AbortSignal.timeout(60000), headers: { authorization: `Bearer ${config.aiKey}`, 'x-client-request-id': clientRequestId }, body: form });
     payload = await responsePayload(response);
-    if (!response.ok) throw taggedError(payload.error?.message || `OpenAI HTTP ${response.status}`, { providerCode: payload.error?.code, providerType: payload.error?.type, providerMessage: payload.error?.message });
+    if (!response.ok) throw taggedError(payload.error?.message || `${config.aiName} HTTP ${response.status}`, { providerCode: payload.error?.code, providerType: payload.error?.type, providerMessage: payload.error?.message });
     const usage = usageDetails(payload);
     const requestId = response.headers.get('x-request-id') || null;
     recordProviderRequest({ userId, operation: 'transcription', model: config.transcribeModel, ...usage, status: 'ok', providerStatus: response.status, requestId, clientRequestId });
-    log('info', 'openai_transcription_completed', { model: config.transcribeModel, ...usage, requestId, clientRequestId });
+    log('info', `${config.aiProvider}_transcription_completed`, { model: config.transcribeModel, ...usage, requestId, clientRequestId });
     return payload.text;
   } catch (error) {
     const details = providerDetails(error, response, payload, clientRequestId);
     const usage = usageDetails(payload);
     recordProviderRequest({ userId, operation: 'transcription', model: config.transcribeModel, ...usage, status: 'error', ...details });
-    log('warn', 'openai_transcription_failed', { model: config.transcribeModel, mime, filename, bytes: buffer.length, ...usage, ...details });
-    throw Object.assign(new Error(providerFailureMessage(details, 'transcription', 60000)), { status: 502, ...details });
+    log('warn', `${config.aiProvider}_transcription_failed`, { model: config.transcribeModel, mime, filename, bytes: buffer.length, ...usage, ...details });
+    throw Object.assign(new Error(providerFailureMessage(details, 'transcription', config.useYandex ? speechTimeoutMs : 60000)), { status: 502, ...details });
   }
 }
 

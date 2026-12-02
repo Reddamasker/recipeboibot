@@ -144,10 +144,10 @@ assert re.fullmatch(r'[A-Za-z0-9._:-]+',local.get('MAX_BOT_TOKEN','')), 'Missing
 local.setdefault('MAX_WEBHOOK_SECRET',secrets.token_urlsafe(48))
 assert re.fullmatch(r'[A-Za-z0-9_-]{32,256}',local['MAX_WEBHOOK_SECRET']), 'Invalid MAX webhook secret'
 main=read('/opt/recipeboibot/.env.local')
-allowed=['OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_TRANSCRIBE_MODEL','OPENAI_IMAGE_MODEL','DINNER_TEXT_MODEL','DINNER_VALIDATOR_MODEL','DINNER_IMAGES_ENABLED','DINNER_LLM_ENABLED','DINNER_GENERATION_TIMEOUT_MS','AI_MAX_INPUT_CHARS','AI_MAX_DAILY_REQUESTS','MAX_UPLOAD_BYTES','MAX_REMOTE_BYTES']
+allowed=['YANDEX_API_KEY','YANDEX_FOLDER_ID','YANDEX_TEXT_MODEL','YANDEX_VISION_MODEL','YANDEX_IMAGE_MODEL','DINNER_IMAGES_ENABLED','DINNER_LLM_ENABLED','DINNER_GENERATION_TIMEOUT_MS','AI_MAX_INPUT_CHARS','AI_MAX_DAILY_REQUESTS','MAX_UPLOAD_BYTES','MAX_REMOTE_BYTES']
 effective=json.loads(subprocess.check_output(['docker','exec','recipeboibot','node','-e','console.log(JSON.stringify(Object.fromEntries('+json.dumps(allowed)+'.map(k=>[k,process.env[k]]))))'],text=True))
 values={key:effective.get(key) or main.get(key) for key in allowed if effective.get(key) or main.get(key)}
-assert all(values.get(key) for key in ['OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_TRANSCRIBE_MODEL']), 'Missing AI configuration'
+assert all(values.get(key) for key in ['YANDEX_API_KEY','YANDEX_FOLDER_ID']), 'Missing AI configuration'
 values.update(local)
 # Single quoted Compose env_file values preserve literals (including $).
 assert all('\n' not in v and '\r' not in v and "'" not in v for v in values.values()), 'Unsupported environment value encoding'

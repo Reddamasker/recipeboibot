@@ -1,4 +1,4 @@
-﻿name: recipeboibot-test
+name: recipeboibot-test
 
 services:
   app:
@@ -12,15 +12,15 @@ services:
       DATABASE_PATH: /app/data/recipes.sqlite
       TRUST_PROXY: "true"
       APP_URL: https://recipeboibot-test.89-223-123-75.sslip.io
-      TELEGRAM_API_ORIGIN: https://recipeboibot.72-56-97-79.sslip.io/telegram-api
-      OPENAI_HTTPS_PROXY: http://72.56.97.79:3128
+      TELEGRAM_API_ORIGIN: https://api.telegram.org
+      TELEGRAM_MINI_APP_ORIGIN: https://recipeboibot-test.89-223-123-75.sslip.io
+      AI_PROVIDER: yandex
       NODE_OPTIONS: "--dns-result-order=ipv6first --no-network-family-autoselection"
       TEST_CONTOUR: "true"
       TEST_BOT_USERNAME: recipeboi_test_bot
       TEST_PRICE_VARIANTS: "129"
       TELEGRAM_POLLING: "true"
       DINNER_IMAGES_ENABLED: "true"
-      OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
     ports:
       - "127.0.0.1:3088:3087"
     volumes:

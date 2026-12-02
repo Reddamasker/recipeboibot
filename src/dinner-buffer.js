@@ -167,7 +167,7 @@ async function validatedCatalogFill(userId, sessionId, context, key, getContext,
 }
 
 function warmImages(userId, sessionId) {
-  if (!config.dinnerLlmEnabled || !config.dinnerImagesEnabled || !config.openaiKey || !config.imageModel) return;
+  if (!config.dinnerLlmEnabled || !config.dinnerImagesEnabled || !config.aiKey || !config.imageModel) return;
   const acceptedId = acceptedDinnerOptionId(userId, sessionId);
   const options = acceptedId ? [getDinnerOption(userId, acceptedId)].filter(Boolean) : [...currentDinnerOptions(userId, sessionId), ...ready(userId, sessionId)];
   for (const option of options) {
