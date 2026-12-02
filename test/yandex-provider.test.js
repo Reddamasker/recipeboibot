@@ -76,5 +76,5 @@ test('a photo recipe missing a transcribed ingredient is retried and rejected', 
   await assert.rejects(normalizeRecipe({ image: { mime: 'image/png', buffer: Buffer.from('fixture') } }),
     { code: 'RECIPE_EXTRACTION_INCOMPLETE' });
   assert.deepEqual(requests.map(request => request.model), [config.visionModel, config.textModel, config.textModel]);
-  assert.ok(requests[1].messages[1].content[0].text.includes('морковь'));
+  assert.ok(requests[1].messages[1].content.some(part => part.text?.includes('морковь')));
 });
