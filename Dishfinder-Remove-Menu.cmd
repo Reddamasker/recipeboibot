@@ -4,9 +4,11 @@ setlocal EnableExtensions DisableDelayedExpansion
 title Dishfinder - мобильная шапка
 set "DishfinderMenuSelf=%~f0"
 echo Публикация мобильной шапки на dishfinder.ru
-echo Подключаюсь к серверу и проверяю текущую версию...
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $lf=[string][char]10; $data=[IO.File]::ReadAllText($env:DishfinderMenuSelf).Replace(([string][char]13+$lf),$lf); $marker=$lf+':MENU_PYTHON'+$lf; $at=$data.LastIndexOf($marker,[StringComparison]::Ordinal); if($at -lt 0){throw 'Incomplete launcher'}; $raw=[Text.Encoding]::UTF8.GetBytes($data.Substring($at+$marker.Length)); $identity=Join-Path $env:USERPROFILE '.ssh/recipeboibot_ed25519'; $p=New-Object Diagnostics.Process; $p.StartInfo.FileName=Join-Path $env:SystemRoot 'System32/OpenSSH/ssh.exe'; $p.StartInfo.Arguments='-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i '+[char]34+$identity+[char]34+' root@89.223.123.75 python3 -'; $p.StartInfo.UseShellExecute=$false; $p.StartInfo.RedirectStandardInput=$true; [void]$p.Start(); try{$p.StandardInput.BaseStream.Write($raw,0,$raw.Length)}finally{$p.StandardInput.Close()}; $p.WaitForExit(); exit $p.ExitCode"
-if errorlevel 1 goto failed
+echo Проверяю действующий HTTPS-вход и текущую версию. Результат появится здесь и в Dishfinder-Remove-Menu.log.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $lf=[string][char]10; $data=[IO.File]::ReadAllText($env:DishfinderMenuSelf).Replace(([string][char]13+$lf),$lf); $marker=$lf+':MENU_PYTHON'+$lf; $at=$data.LastIndexOf($marker,[StringComparison]::Ordinal); if($at -lt 0){throw 'Incomplete launcher'}; $raw=[Text.Encoding]::UTF8.GetBytes($data.Substring($at+$marker.Length)); $identity=Join-Path $env:USERPROFILE '.ssh/recipeboibot_ed25519'; $p=New-Object Diagnostics.Process; $p.StartInfo.FileName=Join-Path $env:SystemRoot 'System32/OpenSSH/ssh.exe'; $p.StartInfo.Arguments='-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i '+[char]34+$identity+[char]34+' root@89.223.123.75 python3 -'; $p.StartInfo.UseShellExecute=$false; $p.StartInfo.RedirectStandardInput=$true; [void]$p.Start(); try{$p.StandardInput.BaseStream.Write($raw,0,$raw.Length)}finally{$p.StandardInput.Close()}; $p.WaitForExit(); exit $p.ExitCode" > "%~dp0Dishfinder-Remove-Menu.log" 2>&1
+set "MenuPublishCode=%ERRORLEVEL%"
+type "%~dp0Dishfinder-Remove-Menu.log"
+if not "%MenuPublishCode%"=="0" goto failed
 echo.
 echo Готово. Сервер подтвердил, что на dishfinder.ru кнопки «Меню» в шапке нет.
 pause
@@ -14,7 +16,7 @@ exit /b 0
 
 :failed
 echo.
-echo Подтверждения публикации нет. Текст ошибки указан выше.
+echo Публикация не подтверждена. Диагностика сохранена рядом с этим файлом в Dishfinder-Remove-Menu.log.
 pause
 exit /b 1
 
@@ -24,9 +26,13 @@ import argparse
 import base64
 import hashlib
 import http.client
+import ipaddress
+import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import time
 from pathlib import Path
@@ -37,6 +43,80 @@ SITE = Path('/etc/nginx/sites-available/dishfinder.ru')
 BASE = Path('/var/www/dishfinder-landing')
 HOST = 'dishfinder.ru'
 PROBE = 'Dishfinder preview verification'
+HTTPS_PORT = 443
+
+
+def local_https_addresses():
+    # ss reports an address per bound socket. Wildcards may serve different
+    # virtual hosts on loopback and on the machine's interface addresses.
+    result = subprocess.run(['ss', '-H', '-ltn', f'sport = :{HTTPS_PORT}'],
+                            check=True, capture_output=True, text=True)
+    addresses = []
+    wildcard = set()
+    for row in result.stdout.splitlines():
+        host = row.split()[3].rsplit(':', 1)[0].strip('[]')
+        if host in ('*', '0.0.0.0', '::'):
+            if host != '::':
+                wildcard.add(4)
+            if host != '0.0.0.0':
+                wildcard.add(6)
+        else:
+            addresses.append(str(ipaddress.ip_address(host)))
+    if wildcard:
+        interfaces = subprocess.run(['ip', '-j', 'addr', 'show'], check=True, capture_output=True, text=True)
+        for interface in json.loads(interfaces.stdout):
+            for entry in interface.get('addr_info', []):
+                ip = ipaddress.ip_address(entry['local'])
+                if ip.version in wildcard and not ip.is_link_local:
+                    addresses.append(str(ip))
+    return list(dict.fromkeys(addresses))
+
+
+def read_origin(address):
+    connection = http.client.HTTPSConnection(HOST, HTTPS_PORT, timeout=8)
+    try:
+        with socket.create_connection((address, HTTPS_PORT), timeout=5) as tcp:
+            connection.sock = ssl.create_default_context().wrap_socket(tcp, server_hostname=HOST)
+            connection.request('GET', '/', headers={'Host': HOST, 'User-Agent': PROBE})
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError(f'HTTP {response.status}')
+            return response.read()
+    except (OSError, http.client.HTTPException) as error:
+        raise RuntimeError(str(error)) from error
+    finally:
+        connection.close()
+
+
+def select_origin(expected=None):
+    failures = []
+    for address in local_https_addresses():
+        try:
+            body = read_origin(address)
+        except RuntimeError as error:
+            failures.append(f'{address} ({error})')
+            continue
+        matches = body == expected if expected is not None else b'<div id="landing"' in body
+        if matches:
+            print(f'Verified {HOST}:{HTTPS_PORT} on {address}.', flush=True)
+            return address
+        failures.append(f'{address} (different landing document)')
+    details = '; '.join(failures) or f'no listening socket on port {HTTPS_PORT}'
+    raise RuntimeError(f'HTTPS origin for {HOST} unavailable: {details}')
+
+
+def verify_release(address, expected):
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            if read_origin(address) == expected:
+                return
+            detail = 'different landing document'
+        except RuntimeError as error:
+            detail = str(error)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'HTTPS verification on {address} failed: {detail}')
+        time.sleep(0.2)
 
 
 def request(port, path, method='GET'):
@@ -78,7 +158,7 @@ def atomic_site(data):
     os.replace(temp, SITE)
 
 
-def publish(args):
+def publish(args, origin=None):
     previous = SITE.read_bytes()
     config = previous.decode()
     block = '    location / {\n        proxy_pass http://127.0.0.1:3087;'
@@ -152,6 +232,8 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
     print('Isolated Nginx routing, campaign and Mini App checks passed.', flush=True)
     if not args.apply:
         return
+    if origin is None:
+        origin = select_origin()
     if SITE.read_bytes() != previous:
         raise RuntimeError('Active site changed during staging')
     backup = release / 'previous-site.conf'
@@ -162,13 +244,7 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         atomic_site(candidate.encode())
         subprocess.run(['nginx', '-t'], check=True)
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
-        for _ in range(30):
-            body = subprocess.check_output(['curl', '-fsS', '--noproxy', '*', '--resolve', HOST + ':443:127.0.0.1', '-A', PROBE, 'https://' + HOST + '/'])
-            if body == document:
-                break
-            time.sleep(0.2)
-        else:
-            raise RuntimeError('New HTTPS document did not become visible')
+        verify_release(origin, document)
         next_cron = cron.with_name('.dishfinder-hero-report-new')
         next_cron.write_text(f'*/5 * * * * root /usr/bin/flock -n /run/lock/dishfinder-hero-report.lock /usr/bin/python3 {reporter} --html {report} >/dev/null\n')
         next_cron.chmod(0o644)
@@ -192,15 +268,18 @@ import tempfile
 import uuid
 
 ACTIVE_INCLUDE = re.compile(r'^\s*include (/var/www/dishfinder-landing/[a-z0-9-]+)/locations\.conf;\s*$', re.M)
-USER_AGENT = 'Dishfinder preview verification'
 
 
-def read_public_html():
-    return subprocess.check_output([
-        'curl', '--fail', '--silent', '--show-error', '--max-time', '15',
-        '--noproxy', '*', '--resolve', 'dishfinder.ru:443:127.0.0.1',
-        '--user-agent', USER_AGENT, 'https://dishfinder.ru/'
-    ])
+def nginx_diagnostics():
+    print('--- Current server diagnostics (read-only) ---', flush=True)
+    for command in (['systemctl', 'show', '-p', 'ActiveState', '-p', 'SubState', '-p', 'Result', 'nginx'],
+                    ['ss', '-H', '-ltn', '( sport = :443 or sport = :8443 )'], ['nginx', '-t']):
+        print(' '.join(command), flush=True)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+            print((result.stdout + result.stderr).strip() or '(no output)', flush=True)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(str(error), flush=True)
 
 
 def check_header(document, expect_button):
@@ -260,7 +339,8 @@ def remove_mobile_menu():
         if len(directories) != 1:
             raise RuntimeError('Cannot identify a unique active landing release.')
         current = Path(directories[0])
-        live = read_public_html()
+        live = (current / 'public/index.html').read_bytes()
+        origin = select_origin(live)
         if b'id="lp-menu-toggle"' not in live:
             check_header(live, False)
             print('DONE: mobile menu already absent from https://dishfinder.ru/', flush=True)
@@ -271,16 +351,19 @@ def remove_mobile_menu():
             package = Path(tmp)
             updated = prepare_package(current, package, live)
             print('Checking release in isolated Nginx...', flush=True)
-            publish(SimpleNamespace(package=package, release=name+'-check', apply=False))
-            if SITE.read_bytes() != config or read_public_html() != live:
+            publish(SimpleNamespace(package=package, release=name+'-check', apply=False), origin=origin)
+            if SITE.read_bytes() != config or read_origin(origin) != live:
                 raise RuntimeError('Another release was published during checks. Please run again.')
             print('Publishing the checked release...', flush=True)
-            publish(SimpleNamespace(package=package, release=name, apply=True))
-            if read_public_html() != updated:
-                raise RuntimeError('Unexpected HTTPS response after publication. Check the release log.')
+            publish(SimpleNamespace(package=package, release=name, apply=True), origin=origin)
             print('DONE: verified https://dishfinder.ru/ without the mobile menu.', flush=True)
             print('Release: ' + name, flush=True)
 
 
 if __name__ == '__main__':
-    remove_mobile_menu()
+    try:
+        remove_mobile_menu()
+    except (RuntimeError, OSError, subprocess.SubprocessError, AssertionError, ValueError) as error:
+        print(f'Publication could not be confirmed: {error}', flush=True)
+        nginx_diagnostics()
+        raise SystemExit(1)
