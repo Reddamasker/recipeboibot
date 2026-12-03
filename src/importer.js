@@ -203,7 +203,7 @@ export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase
     normalized = youtubeResult?.recipe || await normalize(input);
     if (social || youtube) validateVideoRecipe(normalized);
   } catch (error) {
-    if (!source?.readFrames || error.code !== 'RECIPE_NOT_FOUND') throw error;
+    if (!source?.readFrames || (error.code !== 'RECIPE_NOT_FOUND' && !['response_incomplete', 'request_timeout'].includes(error.errorCode))) throw error;
     const images = await source.readFrames();
     const evidence = await (adapters.inspectFrames || inspectCookingFrames)({ ...input, images });
     normalized = await normalizeVideoRecipe({ ...input, images, text: input.text + '\nНаблюдения из кадров: ' + evidence }, normalize);
