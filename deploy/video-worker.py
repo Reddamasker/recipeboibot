@@ -39,13 +39,13 @@ def ensure(name):
             opts.extend(["-e", key])
             env[key] = value
     network = next(iter(info["NetworkSettings"]["Networks"]))
-    health = """node --input-type=module -e "import http from 'node:http';http.get({socketPath:process.env.DATABASE_PATH+'.video.sock',path:'/healthz'},r=>{if(r.statusCode!==200)process.exitCode=1}).on('error',()=>process.exit(1))" """
+    health = """node --input-type=module -e "import http from 'node:http';http.get({socketPath:process.env.DATABASE_PATH+'.video.sock',path:'/healthz',agent:false},r=>{r.resume();r.on('end',()=>process.exit(r.statusCode===200?0:1))}).on('error',()=>process.exit(1))" """
     docker("run", "-d", "--restart", "unless-stopped", "--name", worker, "--label", "recipe.import-worker="+name,
            "--network", network, "--volumes-from", name, "--mount", "type=bind,src="+str(lock_dir)+",dst=/var/lock/recipe-import,readonly",
            "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--health-cmd", health,
            "--health-interval", "10s", "--health-timeout", "4s", "--health-start-period", "2s", "--health-retries", "3",
            *opts, info["Image"], "node", "src/video-worker-server.js", env=env, stdout=subprocess.DEVNULL)
-    for _ in range(25):
+    for _ in range(45):
         if docker("inspect", "--format", "{{.State.Health.Status}}", worker, capture_output=True, text=True).stdout.strip() == "healthy":
             docker("exec", name, "node", "-e", "require('fs').writeFileSync(process.env.DATABASE_PATH+'.video-worker','enabled')")
             print("Media worker ready for", name)
