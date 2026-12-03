@@ -39,6 +39,7 @@ test('short-link video sends real frames and sound to normalization, never the p
     normalize:async input => {calls++;assert.deepEqual(input.images,[frame]);assert.match(input.text,/Fish, salt/);assert.equal(input.image,undefined);return {title:'Fish',ingredients:[],steps:[]};}
   });
   assert.equal(calls,1); assert.equal(result.source.url,url); assert.equal(result.recipe.title,'Fish');
+  assert.deepEqual(result.source.images,[frame]);
 });
 test('image pins use image recognition; unsupported media and missing recipe have actionable errors', async () => {
   const base={fetchText:async()=>({url,text:makeHtml(pin)})};
@@ -78,6 +79,7 @@ test('a compilation sends only consecutive frames of one preparation to the reci
     }
   });
   assert.ok(outcome.source.warnings.some(w => w.includes('подборке')));
+  assert.deepEqual(outcome.source.images, frames.slice(2, 5));
 });
 
 test('a complete author ingredient list survives cuts between vegetables in one narrated recipe', async () => {
