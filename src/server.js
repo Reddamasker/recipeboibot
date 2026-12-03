@@ -1,5 +1,6 @@
 import { generatedCatalog } from './db.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
+import { importErrorMessage } from './import-error-message.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -495,6 +496,7 @@ async function api(request, response, url) {
         void importYoutubePlaylist(user.id, playlist.url).catch(error => log('error', 'api_playlist_import_failed', { error, userId: user.id }));
         return json(response, 202, { state: 'playlist', accepted: true, limit: 30 });
       }
+      response.importKind = 'url';
       outcome = await importUrl(user.id, value);
     }
     if (input.kind === 'image') {
@@ -508,9 +510,13 @@ async function api(request, response, url) {
         const mime = detectedImageMime(buffer); if (!mime || mime !== file.mime) throw Object.assign(new Error('Содержимое файла не совпадает с форматом изображения'), { status: 415 });
         return { buffer, mime };
       });
+      response.importKind = 'image';
       outcome = await importText(user.id, String(input.caption || ''), { sourceType: 'image', sourceName: 'Фото из Mini App', photos });
     }
-    if (!outcome) outcome = await importText(user.id, String(input.value || ''), { sourceType: 'text', sourceName: 'Текст из Mini App' });
+    if (!outcome) {
+      response.importKind = 'text';
+      outcome = await importText(user.id, String(input.value || ''), { sourceType: 'text', sourceName: 'Текст из Mini App' });
+    }
     return json(response, outcome.state === 'created' ? 201 : outcome.state === 'processing' ? 202 : 200, outcome);
   }
   if (request.method === 'PUT' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
@@ -895,5 +901,9 @@ async function handleRequest(request, response) {
       if (serveStatic(request, response, url.pathname)) return;
       if (!path.extname(url.pathname)) return serveStatic(request, response, '/index.html');
       json(response, 404, { error: 'Не найдено' });
-    } catch (error) { log('error', 'http_error', { error, method: request.method, path: url.pathname }); json(response, error.status || 500, { error: error.status && error.status < 500 ? error.message : 'Сервис временно недоступен', ...(error.status === 402 ? { offerPath: '/?view=offer' } : {}) }); }
+    } catch (error) {
+      log('error', 'http_error', { error, method: request.method, path: url.pathname });
+      const message = response.importKind ? importErrorMessage(error, response.importKind) : error.status && error.status < 500 ? error.message : 'Сервис временно недоступен';
+      json(response, error.status || 500, { error: message, ...(error.status === 402 ? { offerPath: '/?view=offer' } : {}) });
+    }
 }

@@ -1,5 +1,6 @@
 import { productOperation, identifyProductUser, identifyProductStep, recordProduct } from './product-analytics.js';
 import { productError } from './product-analytics.js';
+import { importErrorMessage } from './import-error-message.js';
 import { addPhotoDraft, getPhotoDraft, changePhotoDraft, claimPhotoDraft, finishPhotoDraft } from './photo-drafts.js';
 import { recipePhotos } from './photo-sources.js';
 import { setPhotoImportCount } from './product-context.js';
@@ -606,7 +607,7 @@ function maxPhotoMime(buffer) {
 export async function interpretVoice(message, user, adapters = {}) {
   requireRecipeEntry(user.id);
   const media = message.voice || message.audio;
-  if (!media || (config.botPlatform !== 'max' && !Number.isFinite(media.duration)) || (Number.isFinite(media.duration) && media.duration > 120)) throw new Error('Пришлите голосовое длительностью до 2 минут.');
+  if (!media || (config.botPlatform !== 'max' && !Number.isFinite(media.duration)) || (Number.isFinite(media.duration) && media.duration > 120)) throw Object.assign(new Error('Пришлите голосовое длительностью до 2 минут.'), { code: 'VOICE_TOO_LONG' });
   const download = adapters.download || downloadTelegramFile;
   const transcribe = adapters.transcribe || transcribeAudio;
   const { buffer, path = 'voice.ogg' } = await download(media.file_id, config.maxUploadBytes);
@@ -616,7 +617,7 @@ export async function interpretVoice(message, user, adapters = {}) {
   const originalName = path.split('/').at(-1) || `voice.${extension}`;
   const filename = originalName.replace(/\.[^.]+$/, '') + `.${extension}`;
   const text = String(await transcribe({ userId: user.id, buffer, mime, filename })).trim();
-  if (text.length < 3) throw new Error('Не удалось уверенно расслышать запрос. Скажите ещё раз или напишите текстом.');
+  if (text.length < 3) throw Object.assign(new Error('Не удалось уверенно расслышать запрос. Скажите ещё раз или напишите текстом.'), { code: 'VOICE_UNCLEAR' });
   return { text, sourceKey: `${config.botPlatform}-voice:${media.file_unique_id || media.file_id}` };
 }
 
@@ -1038,13 +1039,13 @@ async function saveContent(message, user, content, options = {}) {
           ...(outcome.processing ? [`Уже обрабатывалось: <b>${outcome.processing}</b>.`] : []),
           ...(failed ? [`Не удалось распознать: <b>${failed}</b>.`] : []),
           ...(outcome.truncated ? ['Обработаны первые 30 роликов из плейлиста.'] : []),
-          ...outcome.failed.slice(0, 5).map(item => `Не обработано: ${escapeHtml(item.title)} — ${escapeHtml(item.message)}`)
+          ...outcome.failed.slice(0, 5).map(item => `${escapeHtml(item.title)} — ${escapeHtml(importErrorMessage(item))}`)
         ];
         const url = !options.groupMode && webAppUrl({ view: 'collection' });
         await send(chatId, lines.join('\n'), url ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {});
       } catch (error) {
         log('error', 'telegram_playlist_import_failed', { error, userId: user.id });
-        try { await send(chatId, `Не получилось обработать плейлист: ${escapeHtml(error.message || 'источник временно недоступен')}`); }
+        try { await send(chatId, escapeHtml(importErrorMessage(error))); }
         catch (sendError) { log('error', 'telegram_playlist_error_message_failed', { error: sendError, userId: user.id }); }
       }
     })();
@@ -1123,7 +1124,7 @@ export async function handlePhotoDraftCallback(callback) {
     }
   } catch (error) {
     productError(error.status || 500);
-    await send(chat.id, `Не получилось собрать рецепт: ${escapeHtml(error.message)}\n\nФото остались в наборе. Можно добавить недостающие части, убрать последнее фото или повторить сборку.`);
+    await send(chat.id, `${escapeHtml(importErrorMessage(error, 'image'))}\n\nФото остались в наборе. Можно добавить недостающие части или повторить сборку.`);
   } finally { finishPhotoDraft(draft, success); }
   if (!success) await sendPhotoDraft(chat.id, getPhotoDraft(user.id, chat.id, callback.from.id));
   return true;
@@ -1435,7 +1436,7 @@ export async function handleMessage(message, updateId = null) {
     } catch (error) {
       log('error', 'telegram_voice_failed', { error, userId: user.id });
       if (error.status === 402) { await sendTestOffer(chatId, user.id, true); return; }
-      await send(chatId, escapeHtml(error.message || 'Не удалось обработать голосовое. Пришлите его ещё раз или напишите текстом.'));
+      await send(chatId, escapeHtml(importErrorMessage(error, 'audio')));
       return;
     }
   }
@@ -1456,7 +1457,7 @@ export async function handleMessage(message, updateId = null) {
   if (intent === 'search') { await sendSearchResults(chatId, user, content.text, { sourceType: content.sourceType }); return; }
   if (intent === 'save') {
     try { if (await saveContent(message, user, content) && savingRecipe && pending && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending); }
-    catch (error) { productError(error.status || 500); log('error', 'telegram_import_failed', { error, userId: user.id }); await send(chatId, `Не получилось сохранить: ${escapeHtml(error.message)}\n\nМожно прислать текст или скриншот рецепта.`); }
+    catch (error) { productError(error.status || 500); log('error', 'telegram_import_failed', { error, userId: user.id }); await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text'))); }
     return;
   }
   if (!config.legacyRecipeFlowsEnabled) { await sendChatGenerationDisabled(chatId, user.id); return; }
@@ -1540,7 +1541,7 @@ async function handleGroupMessage(message) {
       content = { ...(await interpretVoice(message, owner)), sourceType: 'audio', url: null };
     } catch (error) {
       log('error', 'telegram_group_voice_failed', { error, userId: owner.id, chatId });
-      await send(chatId, escapeHtml(error.message || 'Не удалось обработать голосовое. Пришлите его ещё раз или напишите текстом.'));
+      await send(chatId, escapeHtml(importErrorMessage(error, 'audio')));
       return;
     }
   }
@@ -1548,7 +1549,7 @@ async function handleGroupMessage(message) {
   if (intent === 'search') { await sendSearchResults(chatId, owner, content.text, { groupMode: true, sourceType: content.sourceType }); return; }
   if (intent === 'save') {
     try { await saveContent(message, owner, content, { groupMode: true }); }
-    catch (error) { log('error', 'telegram_group_import_failed', { error, userId: owner.id, chatId }); await send(chatId, `Не получилось сохранить: ${escapeHtml(error.message)}\n\nМожно прислать текст или скриншот рецепта.`); }
+    catch (error) { log('error', 'telegram_group_import_failed', { error, userId: owner.id, chatId }); await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text'))); }
     return;
   }
   await send(chatId, 'Не понял цель. Для поиска напишите <code>/find запрос</code>, для сохранения — <code>/save рецепт</code>.');

@@ -1259,7 +1259,7 @@ async function submitImport(event) {
     if (!form.isConnected) return;
     if (error.status === 402) { closeOverlay(); await refresh(); openOffer(); return; }
     const message = form.querySelector('#import-error');
-    message.textContent = error.invalidField ? error.message : `Не удалось сохранить рецепт. ${error instanceof TypeError ? 'Проверьте соединение.' : error.message} Данные остались в форме. Нажмите «Повторить сохранение».`;
+    message.textContent = error.invalidField ? error.message : `${error instanceof TypeError ? 'Проверьте соединение и повторите сохранение.' : error.message} Данные остались в форме.`;
     message.hidden = false;
     if (error.invalidField) {
       field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', message.id);
