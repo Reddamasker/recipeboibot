@@ -65,15 +65,16 @@ export async function extractPinterestRecipe(input, adapters = {}) {
   if (data.imageUrl) {
     try { if (allowedImage(new URL(data.imageUrl))) source.thumbnailUrl = data.imageUrl; } catch { /* Optional cover. */ }
   }
-  let images = [], image, transcript = '';
+  let images = [], image, overview, transcript = '';
   if (data.video) {
     let media;
-    try { media = await (adapters.download || downloadRecipeVideo)(identity); }
+    try { media = await (adapters.download || downloadRecipeVideo)(identity, { sceneOverview: true }); }
     catch (error) {
       if (error.code?.startsWith('YOUTUBE_')) throw fail(error.message.replaceAll('YouTube', 'Pinterest'), error.code.replace('YOUTUBE_', 'PINTEREST_'));
       throw unavailable();
     }
     images = media.images;
+    overview = media.overview;
     if (media.audio) {
       try { transcript = String(await (adapters.transcribe || transcribeMedia)({ userId: adapters.userId || null, ...media.audio })).trim(); }
       catch { source.warnings.push('Звук не удалось распознать; использованы описание и кадры видео.'); }
@@ -93,7 +94,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
   try {
     const input = { userId: adapters.userId || null, text, image, images, sourceName: 'Pinterest' };
     if (images.length > 8) {
-      const scene = await (adapters.findScene || findCookingScene)(input);
+      const scene = await (adapters.findScene || findCookingScene)({ ...input, overview });
       if (scene.montage) {
         if (!Number.isInteger(scene.first) || !Number.isInteger(scene.last) || scene.first < 1 ||
             scene.last <= scene.first || scene.last > images.length) throw fail('Не удалось выделить один рецепт из подборки.', 'PINTEREST_RECIPE_NOT_FOUND');

@@ -8,7 +8,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-recovery-'));
 process.env.DATABASE_PATH = path.join(dir, 'test.sqlite');
 const { socialVideo, extractSocialVideoSource } = await import('../src/social-video.js');
 const { importUrl } = await import('../src/importer.js');
-const { normalizeVideoRecipe } = await import('../src/openai.js');
+const { normalizeVideoRecipe, retryableVideoResponse } = await import('../src/openai.js');
 const { db, upsertTelegramUser } = await import('../src/db.js');
 const user = upsertTelegramUser({ id: 910026, first_name: 'Test' });
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -70,4 +70,11 @@ test('long video moves from a timed-out visual request to separate evidence in t
   }, async (_input, part) => { evidence.push(part); return part; });
   assert.equal(result.title, recipe.title);
   assert.deepEqual(evidence, ['ingredients', 'steps']);
+});
+
+test('video recovery distinguishes empty or interrupted provider output from content rejection', () => {
+  for (const errorCode of ['request_timeout', 'response_incomplete', 'missing_output', 'invalid_structured_output'])
+    assert.equal(retryableVideoResponse({ errorCode }), true);
+  assert.equal(retryableVideoResponse({ code: 'RECIPE_NOT_FOUND' }), false);
+  assert.equal(retryableVideoResponse({ providerStatus: 401 }), false);
 });
