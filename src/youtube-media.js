@@ -146,12 +146,19 @@ export async function downloadRecipeVideo(video, adapters = {}) {
       mime: 'image/jpeg', buffer: await fs.readFile(path.join(directory, name)), seconds: Math.min(plan.duration, (index + 0.5) * plan.interval)
     })));
     if (!images.length) throw error('Не удалось прочитать кадры видео.', 'YOUTUBE_MEDIA_NO_VIDEO');
-    let overview;
+    let overview, detailImages;
     if (adapters.sceneOverview && images.length > 8) {
       const file = path.join(directory, 'overview.jpg');
       await execute(config.ffmpegPath, ['-nostdin', '-v', 'error', '-threads', '1', '-i', path.join(directory, 'frame-%02d.jpg'),
         '-filter_threads', '1', '-vf', 'scale=256:320:force_original_aspect_ratio=decrease,pad=256:320:(ow-iw)/2:(oh-ih)/2,tile=4x4', '-frames:v', '1', '-threads', '1', file], { timeoutMs: 20000 });
       overview = await fs.readFile(file);
+      const interval = plan.interval / 4;
+      await execute(config.ffmpegPath, ['-nostdin', '-v', 'error', '-threads', '1', '-i', mediaPath, '-an', '-filter_threads', '1',
+        '-vf', 'fps=1/' + interval + ',scale=512:512:force_original_aspect_ratio=decrease', '-frames:v', '64', '-threads', '1', path.join(directory, 'detail-%02d.jpg')], { timeoutMs: 30000 });
+      const names = (await fs.readdir(directory)).filter(name => /^detail-\d+\.jpg$/.test(name)).sort();
+      detailImages = await Promise.all(names.map(async (name, i) => ({
+        buffer: await fs.readFile(path.join(directory, name)), mime: 'image/jpeg', seconds: (i + 0.5) * interval
+      })));
     }
     let audio = null;
     if (plan.hasAudio) {
@@ -159,7 +166,7 @@ export async function downloadRecipeVideo(video, adapters = {}) {
       await execute(config.ffmpegPath, ['-nostdin', '-v', 'error', '-i', mediaPath, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', audioPath], { timeoutMs: 45000 });
       audio = { buffer: await fs.readFile(audioPath), mime: 'audio/mpeg', filename: 'audio.mp3' };
     }
-    return { images, overview, audio, duration: plan.duration, info: {
+    return { images, overview, detailImages, frameInterval: plan.interval, audio, duration: plan.duration, info: {
       title: String(info.title || '').slice(0, 500), description: String(info.description || '').slice(0, 8000),
       uploader: String(info.uploader || info.channel || '').slice(0, 150)
     } };

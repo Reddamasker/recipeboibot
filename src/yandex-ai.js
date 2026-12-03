@@ -20,7 +20,7 @@ export function yandexRequest(path, body, requestId, signal) {
   });
 }
 
-export function yandexChatBody({ instructions, input, model, text, max_output_tokens }) {
+export function yandexChatBody({ instructions, input, model, text, max_output_tokens, reasoning }) {
   const hasImages = input.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'input_image'));
   const messages = input.map(({ role, content }) => ({
     role, content: typeof content === 'string' ? content : content.map(part =>
@@ -34,6 +34,7 @@ export function yandexChatBody({ instructions, input, model, text, max_output_to
     messages: [{ role: 'system', content: instructions }, ...messages],
     response_format: { type: 'json_schema', json_schema: { name, schema, strict } },
     ...(['recipe_photo_transcription', 'recipe_extraction', 'video_recipe_evidence'].includes(name) ? { temperature: 0 } : {}),
+    ...(hasImages && reasoning?.effort === 'none' ? { reasoning_effort: 'none' } : {}),
     max_tokens: max_output_tokens
   };
 }

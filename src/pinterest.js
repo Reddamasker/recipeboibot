@@ -65,7 +65,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
   if (data.imageUrl) {
     try { if (allowedImage(new URL(data.imageUrl))) source.thumbnailUrl = data.imageUrl; } catch { /* Optional cover. */ }
   }
-  let images = [], image, overview, transcript = '';
+  let images = [], image, overview, detailImages, frameInterval, transcript = '';
   if (data.video) {
     let media;
     try { media = await (adapters.download || downloadRecipeVideo)(identity, { sceneOverview: true }); }
@@ -74,7 +74,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
       throw unavailable();
     }
     images = media.images;
-    overview = media.overview;
+    ({ overview, detailImages, frameInterval } = media);
     if (media.audio) {
       try { transcript = String(await (adapters.transcribe || transcribeMedia)({ userId: adapters.userId || null, ...media.audio })).trim(); }
       catch { source.warnings.push('Звук не удалось распознать; использованы описание и кадры видео.'); }
@@ -97,8 +97,9 @@ export async function extractPinterestRecipe(input, adapters = {}) {
       const scene = await (adapters.findScene || findCookingScene)({ ...input, overview });
       if (scene.montage) {
         if (!Number.isInteger(scene.first) || !Number.isInteger(scene.last) || scene.first < 1 ||
-            scene.last <= scene.first || scene.last > images.length) throw fail('Не удалось выделить один рецепт из подборки.', 'PINTEREST_RECIPE_NOT_FOUND');
-        input.images = images.slice(scene.first - 1, scene.last);
+            scene.last < scene.first || scene.last > images.length) throw fail('Не удалось выделить один рецепт из подборки.', 'PINTEREST_RECIPE_NOT_FOUND');
+        const detail = detailImages?.filter(frame => frame.seconds >= (scene.first - 1) * frameInterval && frame.seconds < scene.last * frameInterval);
+        input.images = detail?.length ? detail : images.slice(scene.first - 1, scene.last);
         input.text = 'Выбран один фрагмент подборки: ' + scene.dish + '. Извлеки действия и ингредиенты только из приложенных кадров этого фрагмента. Не дополняй состав по внешнему виду или по другим рецептам.';
         source.warnings.push('В подборке несколько рецептов. Сохранён один фрагмент.');
       }
