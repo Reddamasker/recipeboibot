@@ -79,3 +79,18 @@ test('a compilation sends only consecutive frames of one preparation to the reci
   });
   assert.ok(outcome.source.warnings.some(w => w.includes('подборке')));
 });
+
+test('a complete author ingredient list survives cuts between vegetables in one narrated recipe', async () => {
+  const description = 'Ингредиенты: капуста белокочанная 1/3 шт, капуста пекинская 1/2 шт, капуста цветная 1/3 шт, укроп, шпинат и сметана.';
+  const frames = Array.from({ length: 10 }, (_, index) => ({ index }));
+  await extractPinterestRecipe(url, {
+    fetchText: async () => ({ url, text: makeHtml({ ...pin, description, videos: {} }) }),
+    download: async () => ({ images: frames }),
+    findScene: async () => assert.fail('keep the entire authored recipe'),
+    normalize: async input => {
+      assert.ok(input.text.includes(description));
+      assert.ok(input.images.includes(frames.at(-1)));
+      return { title: 'Три капусты' };
+    }
+  });
+});
