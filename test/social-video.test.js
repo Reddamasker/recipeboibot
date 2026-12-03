@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { socialVideo, extractSocialVideoSource, downloadPublicVideo } from '../src/social-video.js';
+
+test('Instagram download failure recovers only the original author caption', async () => {
+  const url = 'https://www.instagram.com/reel/DemGkymMlOX/';
+  const source = await extractSocialVideoSource(url, {
+    download: async () => { throw Object.assign(new Error('download failed'), { code: 'SOCIAL_VIDEO_UNAVAILABLE' }); },
+    fetchText: async (target, limit, { allowUrl }) => {
+      assert.equal(target, url + 'embed/captioned/');
+      assert.ok(allowUrl(new URL(target)));
+      assert.equal(allowUrl(new URL('https://www.instagram.com/accounts/login/')), false);
+      return { text: '<div class="Caption"><a>chef</a><br />Курица 600 г, два перца, соль. Нарежьте филе, смешайте с перцем и запеките до готовности.</div><div>Чужой рецепт</div>' };
+    }
+  });
+  assert.equal(source.sourceName, 'Instagram · chef');
+  assert.match(source.text, /Курица 600 г/);
+  assert.doesNotMatch(source.text, /Чужой рецепт/);
+});
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

@@ -185,10 +185,12 @@ export function parseYoutubeCaptions(body) {
   return lines.map(line => line.replace(/\s+/g, ' ').trim()).filter((line, i, all) => line && line !== all[i - 1]).join('\n').slice(0, 14000);
 }
 
-function captionUrl(track) {
+const embedOrigin = 'https://www.youtube-nocookie.com';
+
+function captionUrl(track, origin) {
   try {
-    const url = new URL(track.baseUrl);
-    if (url.protocol !== 'https:' || !['www.youtube.com', 'youtube.com'].includes(url.hostname) || url.pathname !== '/api/timedtext' || url.username || url.password || url.port) return null;
+    const url = new URL(track.baseUrl, origin);
+    if (![origin, 'https://www.youtube.com', 'https://youtube.com'].includes(url.origin) || url.pathname !== '/api/timedtext' || url.username || url.password) return null;
     return url.toString();
   } catch { return null; }
 }
@@ -196,8 +198,17 @@ function captionUrl(track) {
 export async function extractYoutubeSource(input, fetchText = safeFetchText, postJson = safePostJson) {
   const video = youtubeVideo(input);
   if (!video) throw sourceError('Это не ссылка YouTube.');
-  const page = await fetchText(`${video.url}&hl=ru`, 3 * 1024 * 1024);
-  let player = parseYoutubePlayer(page.text);
+  const request = { context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } }, videoId: video.id };
+  let page, player, origin = 'https://www.youtube.com';
+  try {
+    page = await fetchText(`${video.url}&hl=ru`, 3 * 1024 * 1024);
+  } catch (error) {
+    if (!['ECONNRESET', 'ETIMEDOUT', 'ABORT_ERR', 'ENETUNREACH', 'EHOSTUNREACH'].includes(error.code)) throw error;
+    origin = embedOrigin;
+    player = await postJson(`${origin}/youtubei/v1/player`, request, 2 * 1024 * 1024);
+    if (player?.playabilityStatus?.status !== 'OK') throw sourceError('YouTube не подтвердил доступность публичного ролика.', 'YOUTUBE_ACCESS_REQUIRED');
+  }
+  if (page) player = parseYoutubePlayer(page.text);
   if (player.playabilityStatus?.status && player.playabilityStatus.status !== 'OK') {
     throw sourceError('YouTube сообщил, что ролик недоступен без дополнительных условий доступа.', 'YOUTUBE_ACCESS_REQUIRED');
   }
@@ -205,13 +216,11 @@ export async function extractYoutubeSource(input, fetchText = safeFetchText, pos
   // Refresh subtitle URLs through the same public player interface used by
   // youtube-transcript-api. The key comes from this public page, not user credentials.
   // No login cookies, media streams, external proxy, or protected-content bypass.
-  const publicPageKey = page.text.match(/"INNERTUBE_API_KEY":\s*"([a-zA-Z0-9_-]+)"/)?.[1];
+  const publicPageKey = page?.text.match(/"INNERTUBE_API_KEY":\s*"([a-zA-Z0-9_-]+)"/)?.[1];
   if (publicPageKey) {
     let refreshed;
     try {
-      refreshed = await postJson(`https://www.youtube.com/youtubei/v1/player?key=${publicPageKey}`, {
-        context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } }, videoId: video.id
-      }, 2 * 1024 * 1024);
+      refreshed = await postJson(`https://www.youtube.com/youtubei/v1/player?key=${publicPageKey}`, request, 2 * 1024 * 1024);
     } catch { /* Retain the page's original public data if metadata refresh fails. */ }
     if (refreshed?.playabilityStatus?.status && refreshed.playabilityStatus.status !== 'OK') {
       throw sourceError('YouTube запросил дополнительные условия доступа к ролику. Автоматический вход и обход ограничений не выполняются.', 'YOUTUBE_ACCESS_REQUIRED');
@@ -221,12 +230,12 @@ export async function extractYoutubeSource(input, fetchText = safeFetchText, pos
   const details = player.videoDetails;
   const description = String(details.shortDescription || '').slice(0, 8000);
   const tracks = (player.captions?.playerCaptionsTracklistRenderer?.captionTracks || [])
-    .filter(track => captionUrl(track))
+    .filter(track => captionUrl(track, origin))
     .sort((a, b) => trackPriority(a) - trackPriority(b));
   let transcript = '';
   if (tracks.length) {
     try {
-      const captions = await fetchText(captionUrl(tracks[0]), 512 * 1024);
+      const captions = await fetchText(captionUrl(tracks[0], origin), 512 * 1024);
       transcript = parseYoutubeCaptions(captions.text);
     } catch { /* An accessible description can still be useful; no retries or bypasses. */ }
   }

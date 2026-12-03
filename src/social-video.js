@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './config.js';
 import { transcribeMedia } from './openai.js';
+import { safeFetchText } from './security.js';
 
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 90000;
@@ -157,7 +158,24 @@ export async function extractSocialVideoSource(input, adapters = {}) {
   if (!video) throw sourceError('Это не ссылка Instagram, TikTok, VK Video или клипа Одноклассников.', 'UNSUPPORTED_SOCIAL_VIDEO');
   const download = adapters.download || downloadPublicVideo;
   const transcribe = adapters.transcribe || transcribeMedia;
-  const media = await download(video.url);
+  let media;
+  try {
+    media = await download(video.url);
+  } catch (error) {
+    if (video.platform !== 'instagram' || !['SOCIAL_VIDEO_UNAVAILABLE', 'SOCIAL_VIDEO_TIMEOUT'].includes(error.code)) throw error;
+    const embed = video.url + 'embed/captioned/';
+    const page = await (adapters.fetchText || safeFetchText)(embed, 2 * 1024 * 1024, { allowUrl: url => url.href === embed });
+    const block = page.text.match(/<div\b[^>]*\bclass=["']Caption["'][^>]*>([\s\S]*?)<\/div>/i)?.[1];
+    if (!block) throw error;
+    const author = block.match(/<a\b[^>]*>\s*([\w.]{1,30})\s*<\/a>/i)?.[1];
+    const caption = block.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim().slice(0, 12000);
+    if (caption.length < 80) throw error;
+    return {
+      url: video.url, sourceName: author ? `Instagram · ${author}` : 'Instagram', thumbnailUrl: null,
+      warnings: ['Рецепт извлечён из подписи автора к ролику Instagram.'],
+      text: `Подпись автора:\n${caption}\n\nИспользуй только указанные ингредиенты и действия. Если в подписи несколько отдельных блюд, извлеки первый полный рецепт. Не объединяй ингредиенты и шаги разных блюд.`
+    };
+  }
   const transcript = String(await transcribe({ userId: adapters.userId || null, buffer: media.buffer, mime: media.mime, filename: media.filename })).trim();
   const description = String(media.info?.description || '').trim();
   if (transcript.length < 20 && description.length < 40) throw sourceError('В ролике не удалось получить речь или текст рецепта.', 'SOCIAL_VIDEO_TEXT_UNAVAILABLE');
