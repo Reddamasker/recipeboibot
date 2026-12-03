@@ -63,3 +63,19 @@ test('Pinterest downloader pins its extractor and identity and removes temporary
     await fsp.writeFile(path.join(dir,'frame-01.jpg'),'frame');return '';
   }});assert.equal(result.images.length,1);assert.equal(result.audio,null);await assert.rejects(fsp.access(dir));
 });
+
+test('a compilation sends only consecutive frames of one preparation to the recipe model', async () => {
+  const frames = Array.from({ length: 10 }, (_, index) => ({ index }));
+  const outcome = await extractPinterestRecipe(url, {
+    fetchText: async () => ({ url, text: makeHtml({ ...pin, videos: {} }) }),
+    download: async () => ({ images: frames }),
+    findScene: async () => ({ montage: true, first: 3, last: 5, dish: 'Карамельные листья' }),
+    normalize: async input => {
+      assert.deepEqual(input.images, frames.slice(2, 5));
+      assert.ok(input.text.includes('Карамельные листья'));
+      assert.ok(!input.text.includes(pin.description));
+      return { title: 'Карамельные листья' };
+    }
+  });
+  assert.ok(outcome.source.warnings.some(w => w.includes('подборке')));
+});
