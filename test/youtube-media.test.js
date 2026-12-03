@@ -164,3 +164,18 @@ test('normalization sends timestamped high-detail frames and tags an empty recip
   try { await assert.rejects(normalizeRecipe({ text: 'Source', images: [frame] }), e => e.code === 'RECIPE_NOT_FOUND'); }
   finally { globalThis.fetch = originalFetch; }
 });
+
+test('YouTube retries a timed-out provider reading in the same submission using the fetched description', async () => {
+  let calls = 0;
+  const { recipe } = await extractYoutubeRecipe(url, {
+    extractText: async () => ({ text: 'Ingredients and method in the author description', sourceName: 'YouTube' }),
+    extractMedia: async () => assert.fail('description already fetched'),
+    normalize: async input => {
+      if (++calls === 1) throw Object.assign(new Error('timeout'), { errorCode: 'request_timeout' });
+      assert.equal(input.compactVideo, true);
+      return { title: 'Медовик' };
+    }
+  });
+  assert.equal(recipe.title, 'Медовик');
+  assert.equal(calls, 2);
+});
