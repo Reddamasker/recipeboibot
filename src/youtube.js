@@ -186,6 +186,14 @@ export function parseYoutubeCaptions(body) {
 }
 
 const embedOrigin = 'https://www.youtube-nocookie.com';
+const playerRequest = id => ({ context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } }, videoId: id });
+
+export async function fetchPublicEmbedPlayer(video, postJson = safePostJson) {
+  const player = await postJson(`${embedOrigin}/youtubei/v1/player`, playerRequest(video.id), 2 * 1024 * 1024);
+  if (player?.playabilityStatus?.status !== 'OK') throw sourceError('YouTube не подтвердил доступность публичного ролика.', 'YOUTUBE_ACCESS_REQUIRED');
+  if (player.videoDetails?.videoId !== video.id) throw sourceError('Не удалось подтвердить данные выбранного ролика.');
+  return player;
+}
 
 function captionUrl(track, origin) {
   try {
@@ -198,15 +206,13 @@ function captionUrl(track, origin) {
 export async function extractYoutubeSource(input, fetchText = safeFetchText, postJson = safePostJson) {
   const video = youtubeVideo(input);
   if (!video) throw sourceError('Это не ссылка YouTube.');
-  const request = { context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } }, videoId: video.id };
   let page, player, origin = 'https://www.youtube.com';
   try {
     page = await fetchText(`${video.url}&hl=ru`, 3 * 1024 * 1024);
   } catch (error) {
     if (!['ECONNRESET', 'ETIMEDOUT', 'ABORT_ERR', 'ENETUNREACH', 'EHOSTUNREACH'].includes(error.code)) throw error;
     origin = embedOrigin;
-    player = await postJson(`${origin}/youtubei/v1/player`, request, 2 * 1024 * 1024);
-    if (player?.playabilityStatus?.status !== 'OK') throw sourceError('YouTube не подтвердил доступность публичного ролика.', 'YOUTUBE_ACCESS_REQUIRED');
+    player = await fetchPublicEmbedPlayer(video, postJson);
   }
   if (page) player = parseYoutubePlayer(page.text);
   if (player.playabilityStatus?.status && player.playabilityStatus.status !== 'OK') {
@@ -220,7 +226,7 @@ export async function extractYoutubeSource(input, fetchText = safeFetchText, pos
   if (publicPageKey) {
     let refreshed;
     try {
-      refreshed = await postJson(`https://www.youtube.com/youtubei/v1/player?key=${publicPageKey}`, request, 2 * 1024 * 1024);
+      refreshed = await postJson(`https://www.youtube.com/youtubei/v1/player?key=${publicPageKey}`, playerRequest(video.id), 2 * 1024 * 1024);
     } catch { /* Retain the page's original public data if metadata refresh fails. */ }
     if (refreshed?.playabilityStatus?.status && refreshed.playabilityStatus.status !== 'OK') {
       throw sourceError('YouTube запросил дополнительные условия доступа к ролику. Автоматический вход и обход ограничений не выполняются.', 'YOUTUBE_ACCESS_REQUIRED');
@@ -250,6 +256,7 @@ export async function extractYoutubeSource(input, fetchText = safeFetchText, pos
   else warnings.push(`Использованы ${tracks[0].kind === 'asr' ? 'автоматические ' : ''}субтитры YouTube (${tracks[0].languageCode || 'язык не указан'}). Видеокадры не анализировались; проверьте количества.`);
   return {
     url: video.url, sourceName: `YouTube · ${String(details.author || 'автор').slice(0, 150)}`, warnings,
+    ...(origin === embedOrigin ? { useEmbedMedia: true } : {}),
     text: `Название: ${String(details.title || '').slice(0, 300)}\nОписание автора:\n${description}\n\nСубтитры:\n${transcript || '[недоступны]'}\n\nИзвлекай только явно указанный рецепт. Название переведи на русский. Название и хештеги сами по себе не являются рецептом. Недостающие шаги не придумывай. Не склеивай разные варианты приготовления в последовательные обязательные шаги. Если варианты или порядок нельзя уверенно различить, явно укажи неоднозначность в шаге и предупреждении. Температуры без указанной шкалы не включай как инструкцию по нагреву: вынеси исходные числа в предупреждение и попроси проверить шкалу в ролике.`
   };
 }

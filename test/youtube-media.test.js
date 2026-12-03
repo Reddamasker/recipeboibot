@@ -68,6 +68,33 @@ test('failed download removes temporary files and rejects a different video ID',
   assert.equal(calls, 0);
 });
 
+test('public embed media accepts a bounded portrait MP4 and restricts every download redirect', async () => {
+  const file = Buffer.from('public video');
+  const mediaUrl = 'https://rr1.googlevideo.com/videoplayback?id=example';
+  const result = await downloadYoutubeMedia(url, {
+    useEmbedMedia: true,
+    embedPlayer: async video => ({
+      videoDetails: { videoId: video.id, title: 'Паста', lengthSeconds: '32' },
+      streamingData: { formats: [{ width: 360, height: 640, mimeType: 'video/mp4', contentLength: String(file.length), url: mediaUrl }] }
+    }),
+    fetchBuffer: async (target, maxBytes, { allowUrl, range }) => {
+      assert.equal(target, mediaUrl);
+      assert.equal(maxBytes, file.length);
+      assert.deepEqual(range, { start: 0, end: file.length - 1, total: file.length });
+      assert.ok(allowUrl(new URL(target)));
+      assert.equal(allowUrl(new URL('https://googlevideo.com.example/videoplayback')), false);
+      return { buffer: file };
+    },
+    run: async (_bin, args) => {
+      if (args.includes('-show_format')) return JSON.stringify(probe(32, false));
+      await fs.writeFile(args.at(-1).replace('%02d', '01'), 'frame');
+      return '';
+    }
+  });
+  assert.equal(result.images.length, 1);
+  assert.equal(result.info.title, 'Паста');
+});
+
 test('media extraction preserves frame order and combines audio; silent video avoids transcription', async () => {
   let calls = 0;
   const transcribe = async input => { calls++; assert.equal(input.userId, 'owner'); assert.equal(input.mime, 'audio/mpeg'); return 'Mix feta and salmon, bake, then stir in pasta.'; };

@@ -14,7 +14,9 @@ export async function extractYoutubeRecipe(input, { userId = null, extractText =
   }
   log('info', 'youtube_video_fallback', { userId, reason: source ? 'recipe_not_found_in_text' : 'text_unavailable' });
   onPhase('fetching');
-  source = await extractMedia(input, { userId });
+  const textSource = source;
+  source = await extractMedia(input, { userId, useEmbedMedia: textSource?.useEmbedMedia });
+  if (textSource) source = { ...source, text: `${source.text}\n\nТекст из публичного плеера:\n${textSource.text}` };
   onPhase('normalizing');
   try { return { source, recipe: await normalize({ userId, text: source.text, images: source.images, sourceName: source.sourceName }) }; }
   catch (error) {

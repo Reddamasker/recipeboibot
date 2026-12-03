@@ -62,7 +62,7 @@ export async function assertSafeRemoteUrl(input) {
   return url;
 }
 
-async function pinnedRequest(url, maxBytes, body = null, binary = false) {
+async function pinnedRequest(url, maxBytes, body = null, binary = false, range = null) {
   const addresses = await dns.lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true });
   if (!addresses.length || addresses.some(({ address }) => isPrivateIp(address))) throw Object.assign(new Error('Сетевой адрес запрещён'), { status: 400 });
   return new Promise((resolve, reject) => {
@@ -70,13 +70,14 @@ async function pinnedRequest(url, maxBytes, body = null, binary = false) {
       agent: false, signal: AbortSignal.timeout(12000),
       method: body === null ? 'GET' : 'POST',
       lookup: (_hostname, options, callback) => options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family),
-      headers: { 'user-agent': 'Recipeboibot/0.1', accept: 'text/html,text/plain,application/json', 'accept-encoding': 'identity', ...(body === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }) }
+      headers: { 'user-agent': 'Recipeboibot/0.1', accept: 'text/html,text/plain,application/json', 'accept-encoding': 'identity', ...(range ? { range: `bytes=${range.start}-${range.end}` } : {}), ...(body === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }) }
     }, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
         response.destroy(); resolve({ redirect: response.headers.location }); return;
       }
       const contentType = response.headers['content-type'] || '';
-      if (response.statusCode !== 200 || (!binary && !/(text\/|html|json|xml)/i.test(contentType))) {
+      const validStatus = range ? response.statusCode === 206 && response.headers['content-range'] === `bytes ${range.start}-${range.end}/${range.total}` : response.statusCode === 200;
+      if (!validStatus || (!binary && !/(text\/|html|json|xml)/i.test(contentType))) {
         response.destroy(); reject(Object.assign(new Error('Источник недоступен. Пришлите текст или скриншот рецепта.'), { code: 'SOURCE_UNAVAILABLE', status: 422 })); return;
       }
       const chunks = []; let size = 0;
@@ -116,12 +117,12 @@ export async function safeFetchText(input, maxBytes, { allowUrl = () => true } =
 
 // Download incoming MAX media without bot credentials, with DNS pinning and
 // public-address validation again on every redirect.
-export async function safeFetchBuffer(input, maxBytes, { allowUrl = () => true } = {}) {
+export async function safeFetchBuffer(input, maxBytes, { allowUrl = () => true, range = null } = {}) {
   let url = await assertSafeRemoteUrl(input);
   for (let i = 0; i <= 3; i++) {
     if (!allowUrl(url)) throw Object.assign(new Error('Неподдерживаемый адрес вложения.'), { status: 422, code: 'SOURCE_UNAVAILABLE' });
     if (url.protocol !== 'https:') throw Object.assign(new Error('Вложение требует HTTPS'), { status: 400 });
-    const result = await pinnedRequest(url, maxBytes, null, true);
+    const result = await pinnedRequest(url, maxBytes, null, true, range);
     if (!result.redirect) return { ...result, path: url.pathname };
     url = await assertSafeRemoteUrl(new URL(result.redirect, url).toString());
   }

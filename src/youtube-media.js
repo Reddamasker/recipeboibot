@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config } from './config.js';
-import { youtubeVideo } from './youtube.js';
+import { fetchPublicEmbedPlayer, youtubeVideo } from './youtube.js';
+import { safeFetchBuffer } from './security.js';
 
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_DURATION = 600;
@@ -50,6 +51,7 @@ function run(binary, args, { directory, timeoutMs = 90000 } = {}) {
       cleanup();
       if (failure) return reject(failure);
       if (/larger than max-filesize|File is larger/i.test(stderr)) return reject(error('Видео слишком большое для обработки: максимум 24 МБ.', 'YOUTUBE_MEDIA_TOO_LARGE', 413));
+      if (code !== 0 && /ECONNRESET|unexpected_eof_while_reading|connection reset|timed out/i.test(stderr)) return reject(error('Соединение с источником ролика прервалось.', 'YOUTUBE_MEDIA_NETWORK', 502));
       if (code !== 0) return reject(error(/login|private|cookies|members-only|authentication|sign in/i.test(stderr)
         ? 'YouTube не разрешил скачать видео без входа. Пришлите текст или скриншот рецепта.'
         : 'Не удалось получить или обработать публичное видео YouTube. Попробуйте позже или пришлите текст либо скриншот рецепта.', 'YOUTUBE_MEDIA_UNAVAILABLE'));
@@ -72,6 +74,31 @@ export async function downloadYoutubeMedia(input, adapters = {}) {
   return downloadRecipeVideo(video, adapters);
 }
 
+async function downloadEmbedFile(video, directory, adapters) {
+  const player = await (adapters.embedPlayer || fetchPublicEmbedPlayer)(video);
+  const details = player.videoDetails;
+  const seconds = Number(details.lengthSeconds);
+  if (details.isLiveContent || !(seconds > 0 && seconds <= MAX_DURATION)) throw error('Поддерживаются записи до 10 минут.', 'YOUTUBE_MEDIA_UNSUPPORTED');
+  const formats = [...(player.streamingData?.formats || []), ...(player.streamingData?.adaptiveFormats || [])];
+  const format = formats.find(item => item.url && item.mimeType?.startsWith('video/mp4') &&
+    Math.min(item.width, item.height) <= 480 && Number(item.contentLength) > 0 && Number(item.contentLength) <= MAX_BYTES);
+  if (!format) throw error('YouTube не отдал файл подходящего размера.', 'YOUTUBE_MEDIA_UNAVAILABLE');
+  const allowUrl = url => url.protocol === 'https:' && url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback' && !url.port && !url.username && !url.password;
+  const total = Number(format.contentLength);
+  const chunkSize = 1024 * 1024;
+  const filePath = path.join(directory, 'embed.mp4');
+  const deadline = Date.now() + 90000;
+  for (let start = 0; start < total; start += chunkSize) {
+    if (Date.now() >= deadline) throw error('Истекло время загрузки ролика.', 'YOUTUBE_MEDIA_TIMEOUT', 504);
+    const end = Math.min(start + chunkSize, total) - 1;
+    const count = end - start + 1;
+    const file = await (adapters.fetchBuffer || safeFetchBuffer)(format.url, count, { allowUrl, range: { start, end, total } });
+    if (file.buffer.length !== count) throw error('YouTube отдал неполный файл ролика.', 'YOUTUBE_MEDIA_UNAVAILABLE');
+    await fs.appendFile(filePath, file.buffer);
+  }
+  return JSON.stringify({ id: details.videoId, title: details.title, description: details.shortDescription, uploader: details.author, embedFile: true });
+}
+
 // Shared processing accepts only canonical identities, never an arbitrary media URL.
 export async function downloadRecipeVideo(video, adapters = {}) {
   const pinterest = /^\d+$/.test(video?.id || '') && video.url === `https://www.pinterest.com/pin/${video.id}/`;
@@ -79,7 +106,7 @@ export async function downloadRecipeVideo(video, adapters = {}) {
   const execute = adapters.run || run;
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'recipe-youtube-'));
   try {
-    const output = await execute(config.ytDlpPath, [
+    const output = adapters.useEmbedMedia && !pinterest ? await downloadEmbedFile(video, directory, adapters) : await execute(config.ytDlpPath, [
       '--no-playlist', '--no-progress', '--no-warnings', '--no-cache-dir', '--no-part',
       '--js-runtimes', `node:${process.execPath}`,
       '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1', '--extractor-retries', '1',
@@ -87,14 +114,17 @@ export async function downloadRecipeVideo(video, adapters = {}) {
       ...(pinterest ? ['--use-extractors', 'Pinterest'] : []),
       '--format', 'bestvideo[height<=480]+worstaudio/best[height<=480]/bestvideo[height<=480]',
       '--merge-output-format', 'mkv', '--output', path.join(directory, 'media.%(ext)s'), '--print-json', video.url
-    ], { directory });
+    ], { directory }).catch(failure => {
+      if (pinterest || !['YOUTUBE_MEDIA_NETWORK', 'YOUTUBE_MEDIA_TIMEOUT'].includes(failure.code)) throw failure;
+      return downloadEmbedFile(video, directory, adapters);
+    });
     const line = output.trim().split(/\r?\n/).filter(Boolean).at(-1);
     if (!line) throw error('Разбор поддерживает публичные записи YouTube до 10 минут; трансляции не обрабатываются.', 'YOUTUBE_MEDIA_UNSUPPORTED');
     let info;
     try { info = JSON.parse(line); } catch { throw error('Не удалось прочитать данные видео.', 'YOUTUBE_MEDIA_METADATA_INVALID'); }
     if (info.id !== video.id) throw error('Не удалось подтвердить исходное видео.', 'YOUTUBE_MEDIA_ID_MISMATCH');
     const names = await fs.readdir(directory);
-    const mediaName = names.find(name => /^media\.(?:mkv|mp4|webm)$/.test(name));
+    const mediaName = info.embedFile === true && names.includes('embed.mp4') ? 'embed.mp4' : names.find(name => /^media\.(?:mkv|mp4|webm)$/.test(name));
     if (!mediaName) throw error('YouTube не отдал файл видео.', 'YOUTUBE_MEDIA_UNAVAILABLE');
     if (await directoryBytes(directory) > MAX_BYTES) throw error('Видео слишком большое для обработки: максимум 24 МБ.', 'YOUTUBE_MEDIA_TOO_LARGE', 413);
     const mediaPath = path.join(directory, mediaName);
@@ -124,7 +154,7 @@ export async function downloadRecipeVideo(video, adapters = {}) {
 export async function extractYoutubeMediaSource(input, adapters = {}) {
   const video = youtubeVideo(input);
   if (!video) throw error('Нужна ссылка на отдельный ролик YouTube.', 'INVALID_YOUTUBE_URL');
-  const media = await (adapters.download || downloadYoutubeMedia)(video.url);
+  const media = await (adapters.download || downloadYoutubeMedia)(video.url, { useEmbedMedia: adapters.useEmbedMedia });
   let transcript = '', audioFailed = false;
   if (media.audio) {
     const transcribe = adapters.transcribe || (await import('./openai.js')).transcribeMedia;
