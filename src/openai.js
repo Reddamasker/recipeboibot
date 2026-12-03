@@ -240,17 +240,23 @@ async function readRecipePages(userId, pages) {
 }
 
 export async function normalizeVideoRecipe(input, normalize = normalizeRecipe, read = readVideoRecipeEvidence) {
-  try {
-    return await normalize(input);
-  } catch (error) {
-    if (error.errorCode !== 'response_incomplete') throw error;
-  }
   const frames = input.images || [];
   const compact = { ...input, images: frames.filter((_, i) => frames.length <= 6 || i % Math.ceil(frames.length / 5) === 0 || i === frames.length - 1) };
+  // Long sequences can exhaust the visual model before it emits a complete recipe.
+  // Reserve the detailed frames for evidence reading and keep the first request short.
+  const first = frames.length > 8 ? { ...compact, compactVideo: true } : input;
+  const limited = error => ['response_incomplete', 'request_timeout'].includes(error.errorCode);
   try {
-    return await normalize({ ...compact, compactVideo: true });
+    return await normalize(first);
   } catch (error) {
-    if (error.errorCode !== 'response_incomplete') throw error;
+    if (!limited(error)) throw error;
+  }
+  if (first === input) {
+    try {
+      return await normalize({ ...compact, compactVideo: true });
+    } catch (error) {
+      if (!limited(error)) throw error;
+    }
   }
   const ingredients = await read(compact, 'ingredients');
   const steps = await read(compact, 'steps');

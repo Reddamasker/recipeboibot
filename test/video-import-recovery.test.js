@@ -51,3 +51,16 @@ test('exhausted video output splits ingredient and step evidence without downloa
   assert.ok(attempts[1].compactVideo);
   assert.equal(attempts[2].text, 'ingredients\nsteps');
 });
+
+test('long video moves from a timed-out visual request to separate evidence in the same submission', async () => {
+  const images = Array.from({ length: 16 }, (_, seconds) => ({ seconds }));
+  const evidence = [];
+  const result = await normalizeVideoRecipe({ images }, async input => {
+    if (!input.images) return recipe;
+    assert.ok(input.images.length <= 6);
+    assert.deepEqual([input.images[0], input.images.at(-1)], [images[0], images.at(-1)]);
+    throw Object.assign(new Error(), { errorCode: 'request_timeout' });
+  }, async (_input, part) => { evidence.push(part); return part; });
+  assert.equal(result.title, recipe.title);
+  assert.deepEqual(evidence, ['ingredients', 'steps']);
+});
