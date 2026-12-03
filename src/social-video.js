@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { config } from './config.js';
 import { transcribeMedia } from './openai.js';
 import { safeFetchText } from './security.js';
@@ -39,6 +40,8 @@ export function socialVideo(input) {
   }
   url.protocol = 'https:';
   if (platform === 'ok') {
+    const native = url.pathname.match(/^\/video\/([1-9]\d{0,19})\/?$/);
+    if (native) return { platform, id: native[1], url: 'https://ok.ru/video/' + native[1], sourceKey: 'ok:video:' + native[1], label: labels.ok, nativeVideo: true };
     // OK clips use the VK owner/clip identity. Resolve it without downloading
     // OK's multi-megabyte feed or confusing the clip ID with an OK video ID.
     const match = url.pathname.match(/^\/clip\/(-?[1-9]\d{0,19})\/([1-9]\d{0,19})\/?$/);
@@ -104,10 +107,18 @@ async function runDownloader(url, directory) {
     child.on('error', error => finish(error.code === 'ENOENT'
       ? sourceError('Загрузчик видео не установлен на сервере.', 'VIDEO_DOWNLOADER_MISSING', 503)
       : sourceError('Не удалось запустить загрузчик видео.', 'VIDEO_DOWNLOADER_FAILED', 502)));
-    timeout = setTimeout(() => { child.kill('SIGKILL'); finish(sourceError('Загрузка ролика заняла слишком много времени.', 'SOCIAL_VIDEO_TIMEOUT', 504)); }, DOWNLOAD_TIMEOUT_MS);
+    const started = Date.now();
+    let lastSize = 0, lastProgress = started;
+    timeout = setTimeout(() => { child.kill('SIGKILL'); finish(sourceError('Загрузка ролика заняла слишком много времени.', 'SOCIAL_VIDEO_TIMEOUT', 504)); }, 3 * DOWNLOAD_TIMEOUT_MS);
     sizeGuard = setInterval(async () => {
       try {
-        if (await directoryBytes(directory) > MAX_MEDIA_BYTES) {
+        const size = await directoryBytes(directory);
+        if (size > lastSize) lastProgress = Date.now();
+        lastSize = size;
+        if (Date.now() - lastProgress >= DOWNLOAD_TIMEOUT_MS) {
+          child.kill('SIGKILL'); finish(sourceError('Загрузка остановилась.', 'SOCIAL_VIDEO_TIMEOUT', 504)); return;
+        }
+        if (size > MAX_MEDIA_BYTES) {
           tooLarge = true; child.kill('SIGKILL');
         }
       } catch { /* The temporary directory may be removed after process exit. */ }
@@ -153,10 +164,38 @@ export async function downloadPublicVideo(input, adapters = {}) {
   }
 }
 
+async function framesFromMedia(media) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'recipe-frames-'));
+  const run = promisify(execFile);
+  try {
+    const file = path.join(dir, 'input');
+    await fs.writeFile(file, media.buffer);
+    const probe = await run(config.ffprobePath, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 15000 });
+    const seconds = Number(probe.stdout.trim());
+    if (!(seconds > 0 && seconds <= 600)) throw sourceError('Поддерживается видео до 10 минут.', 'SOCIAL_VIDEO_DURATION');
+    const interval = seconds / 8;
+    await run(config.ffmpegPath, ['-nostdin', '-v', 'error', '-threads', '1', '-i', file, '-an', '-filter_threads', '1', '-vf', 'fps=1/' + interval + ',scale=640:640:force_original_aspect_ratio=decrease', '-frames:v', '8', '-threads', '1', path.join(dir, 'frame-%02d.jpg')], { timeout: 60000 });
+    const files = (await fs.readdir(dir)).filter(n => n.startsWith('frame-')).sort();
+    if (!files.length) throw sourceError('Не удалось прочитать кадры.', 'SOCIAL_VIDEO_NO_FRAMES');
+    return Promise.all(files.map(async (n, i) => ({ mime: 'image/jpeg', buffer: await fs.readFile(path.join(dir, n)), seconds: interval * (i + 0.5) })));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
+
 export async function extractSocialVideoSource(input, adapters = {}) {
   const video = socialVideo(input);
   if (!video) throw sourceError('Это не ссылка Instagram, TikTok, VK Video или клипа Одноклассников.', 'UNSUPPORTED_SOCIAL_VIDEO');
   const download = adapters.download || downloadPublicVideo;
+  if (video.nativeVideo) {
+    let page;
+    try { page = await (adapters.fetchText || safeFetchText)(video.url, 3 * 1024 * 1024, { allowUrl: url => url.href === video.url }); }
+    catch { /* The public video download can still provide the source. */ }
+    const caption = page?.text.match(/<meta\s+property="og:description"\s+content="([^"]*)"/i)?.[1]
+      ?.replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 12000);
+    if (caption?.trim().length >= 80) return {
+      url: video.url, sourceName: video.label, warnings: ['Использовано описание автора видео.'], text: caption,
+      readFrames: async () => framesFromMedia(await download(video.url))
+    };
+  }
   const transcribe = adapters.transcribe || transcribeMedia;
   let media;
   try {
@@ -176,15 +215,18 @@ export async function extractSocialVideoSource(input, adapters = {}) {
       text: `Подпись автора:\n${caption}\n\nИспользуй только указанные ингредиенты и действия. Если в подписи несколько отдельных блюд, извлеки первый полный рецепт. Не объединяй ингредиенты и шаги разных блюд.`
     };
   }
-  const transcript = String(await transcribe({ userId: adapters.userId || null, buffer: media.buffer, mime: media.mime, filename: media.filename })).trim();
+  let transcript = '';
+  try { transcript = String(await transcribe({ userId: adapters.userId || null, buffer: media.buffer, mime: media.mime, filename: media.filename })).trim(); }
+  catch (error) { if (!adapters.visualFallback) throw error; }
   const description = String(media.info?.description || '').trim();
-  if (transcript.length < 20 && description.length < 40) throw sourceError('В ролике не удалось получить речь или текст рецепта.', 'SOCIAL_VIDEO_TEXT_UNAVAILABLE');
+  if (!adapters.visualFallback && transcript.length < 20 && description.length < 40) throw sourceError('В ролике не удалось получить речь или текст рецепта.', 'SOCIAL_VIDEO_TEXT_UNAVAILABLE');
   const author = media.info?.uploader ? ` · ${media.info.uploader}` : '';
   return {
+    ...(adapters.visualFallback ? { readFrames: () => framesFromMedia(media) } : {}),
     url: media.info?.webpageUrl || video.url,
     sourceName: `${video.label}${author}`.slice(0, 250),
     thumbnailUrl: media.info?.thumbnailUrl || null,
-    warnings: ['Использованы описание и автоматическая расшифровка звука ролика. Видеокадры не анализировались; проверьте количества и последовательность.'],
+    warnings: [transcript ? 'Использованы описание и автоматическая расшифровка звука ролика. Видеокадры не анализировались; проверьте количества и последовательность.' : 'Доступно только описание автора.'],
     text: `Название ролика: ${media.info?.title || '[не указано]'}\nОписание автора:\n${description || '[отсутствует]'}\n\nРасшифровка звука:\n${transcript || '[речь не распознана]'}\n\nИзвлекай только явно указанный рецепт. Не додумывай ингредиенты, количества и шаги. Если описание и речь расходятся, укажи неоднозначность в предупреждении.`
   };
 }

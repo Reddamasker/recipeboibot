@@ -40,6 +40,8 @@ rollback() {
   tar -xzf "$backup"
   docker tag "$previous" recipeboibot-test-app:latest
   docker compose -f compose.test.yaml up -d --no-build app
+  if [ -f deploy/video-worker.py ] && docker exec recipeboibot-test test -f /app/src/video-worker-server.js; then python3 deploy/video-worker.py recipeboibot-test
+  elif [ "$(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' recipeboibot-test-media 2>/dev/null)" = recipeboibot-test ]; then docker rm -f recipeboibot-test-media; fi
   if [[ $(docker inspect --format '{{.State.Health.Status}}' recipeboibot-test) = healthy ]]; then
     bash deploy/retention.sh test --apply || echo 'Rollback restored runtime; retention needs retry' >&2
   else
@@ -69,6 +71,7 @@ for attempt in $(seq 1 30); do
       actual_source=$(docker exec -i recipeboibot-test node --input-type=module < "$source_verifier")
       [[ "$actual_source" == "$expected_source" ]]
     fi
+    python3 deploy/video-worker.py recipeboibot-test
     printf '%s\n' "$release" > DEPLOYED_ARCHIVE_SHA256
     trap - ERR HUP INT TERM
     bash deploy/retention.sh test --apply || { echo 'Runtime published, but retention failed; see backups/retention-error' >&2; exit 1; }

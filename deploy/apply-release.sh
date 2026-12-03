@@ -38,6 +38,8 @@ rollback() {
   sudo -n tar -xzf "$backup" -C /opt/recipeboibot
   sudo -n docker tag "$previous" recipeboibot-recipeboibot:latest
   sudo -n docker compose up -d --no-deps --no-build recipeboibot
+  if [ -f deploy/video-worker.py ] && docker exec recipeboibot test -f /app/src/video-worker-server.js; then python3 deploy/video-worker.py recipeboibot
+  elif [ "$(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' recipeboibot-media 2>/dev/null)" = recipeboibot ]; then docker rm -f recipeboibot-media; fi
   if [ "$(sudo -n docker inspect --format '{{.State.Health.Status}}' recipeboibot)" = healthy ]; then
     sudo -n bash deploy/retention.sh production --apply || echo 'Rollback restored runtime; retention needs retry' >&2
   else
@@ -64,6 +66,7 @@ while [ "$i" -lt 30 ]; do
       actual_source=$(sudo -n docker exec -i recipeboibot node --input-type=module < "$source_verifier") || rollback
       [ "$actual_source" = "$expected_source" ] || rollback
     fi
+    sudo -n python3 deploy/video-worker.py recipeboibot || rollback
     sudo -n sh deploy/enable-monitor.sh || rollback
     printf '%s\n' "$revision" | sudo -n tee /opt/recipeboibot/DEPLOYED_REVISION >/dev/null
     trap - HUP INT TERM

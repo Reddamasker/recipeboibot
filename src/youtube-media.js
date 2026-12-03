@@ -92,8 +92,16 @@ async function downloadEmbedFile(video, directory, adapters) {
     if (Date.now() >= deadline) throw error('Истекло время загрузки ролика.', 'YOUTUBE_MEDIA_TIMEOUT', 504);
     const end = Math.min(start + chunkSize, total) - 1;
     const count = end - start + 1;
-    const file = await (adapters.fetchBuffer || safeFetchBuffer)(format.url, count, { allowUrl, range: { start, end, total } });
-    if (file.buffer.length !== count) throw error('YouTube отдал неполный файл ролика.', 'YOUTUBE_MEDIA_UNAVAILABLE');
+    let file;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        file = await (adapters.fetchBuffer || safeFetchBuffer)(format.url, count, { allowUrl, range: { start, end, total } });
+        if (file.buffer.length !== count) throw error('YouTube отдал неполную часть файла.', 'YOUTUBE_MEDIA_PARTIAL');
+        break;
+      } catch (failure) {
+        if (attempt === 2 || Date.now() >= deadline || !['SOURCE_UNAVAILABLE', 'YOUTUBE_MEDIA_PARTIAL', 'ABORT_ERR', 'ECONNRESET', 'ETIMEDOUT'].includes(failure.code)) throw failure;
+      }
+    }
     await fs.appendFile(filePath, file.buffer);
   }
   return JSON.stringify({ id: details.videoId, title: details.title, description: details.shortDescription, uploader: details.author, embedFile: true });

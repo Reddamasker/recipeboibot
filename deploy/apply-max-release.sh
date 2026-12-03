@@ -186,6 +186,8 @@ rollback() {
     docker tag "$previous" "$image:latest"
     export RELEASE_REVISION=$(cat DEPLOYED_REVISION)
     docker compose -f compose.max.yaml up -d --no-build app
+  if [ -f deploy/video-worker.py ] && docker exec recipeboibot-max test -f /app/src/video-worker-server.js; then python3 deploy/video-worker.py recipeboibot-max
+  elif [ "$(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' recipeboibot-max-media 2>/dev/null)" = recipeboibot-max ]; then docker rm -f recipeboibot-max-media; fi
     if [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") = healthy ]]; then
       bash deploy/retention.sh max --apply || echo 'Rollback restored runtime; retention needs retry' >&2
     else
@@ -335,6 +337,7 @@ docker exec -e EXPECTED_REVISION="$revision" "$container" node -e 'if(process.en
 runtime_tree=$(runtime_hash)
 [[ "$runtime_tree" = "$expected_tree" ]]
 docker exec "$container" node --input-type=module -e 'import {DatabaseSync} from "node:sqlite";const db=new DatabaseSync("/app/data/recipes.sqlite",{readOnly:true});if(db.prepare("PRAGMA integrity_check").get().integrity_check!=="ok"||db.prepare("PRAGMA foreign_key_check").all().length)process.exit(1);db.close();'
+python3 deploy/video-worker.py recipeboibot-max
 printf '%s\n' "$revision" > DEPLOYED_REVISION
 printf '%s\n' "$release" > DEPLOYED_ARCHIVE_SHA256
 printf '%s\n' "$expected_tree" > DEPLOYED_SOURCE_SHA256

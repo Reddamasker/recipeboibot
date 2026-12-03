@@ -49,7 +49,7 @@ try {
   const remoteBase = `/root/recipeboibot-release-${revision}`;
   run('git', ['archive', '--format=tar.gz', '-o', archive, revision,
     'src', 'public', 'Dockerfile', 'package.json',
-    'deploy/enable-persistent-logs.py', 'deploy/ops-monitor.sh', 'deploy/enable-monitor.sh',
+    'deploy/video-worker.py', 'deploy/enable-persistent-logs.py', 'deploy/ops-monitor.sh', 'deploy/enable-monitor.sh',
     'deploy/storage.py', 'deploy/apply-storage.sh', 'deploy/retention.sh', 'deploy/backup.sh',
     'deploy/recipeboibot-retention.service', 'deploy/recipeboibot-retention.timer',
     'deploy/recipeboibot-monitor.service', 'deploy/recipeboibot-monitor.timer']);
