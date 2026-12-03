@@ -274,6 +274,7 @@ for (const [file, contour] of [['apply-release.sh','production'], ['apply-test-r
         export ROLLBACK_EVENTS=${quote(events)}
         record() { printf '%s\\n' "$*" >> "$ROLLBACK_EVENTS"; }
         sudo() { shift; "$@"; }
+        sleep() { :; }
         tar() { record restore; }
         rm() { record remove-source; }
         replace_source_directories() { record replace-source; }

@@ -40,7 +40,17 @@ rollback() {
   sudo -n docker compose up -d --no-deps --no-build recipeboibot
   if [ -f deploy/video-worker.py ] && docker exec recipeboibot test -f /app/src/video-worker-server.js; then python3 deploy/video-worker.py recipeboibot
   elif [ "$(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' recipeboibot-media 2>/dev/null)" = recipeboibot ]; then docker rm -f recipeboibot-media; fi
-  if [ "$(sudo -n docker inspect --format '{{.State.Health.Status}}' recipeboibot)" = healthy ]; then
+  restored=false
+  restore_attempt=0
+  while [ "$restore_attempt" -lt 30 ]; do
+    if [ "$(sudo -n docker inspect --format '{{.State.Health.Status}}' recipeboibot)" = healthy ]; then
+      restored=true
+      break
+    fi
+    restore_attempt=$((restore_attempt + 1))
+    sleep 2
+  done
+  if [ "$restored" = true ]; then
     sudo -n bash deploy/retention.sh production --apply || echo 'Rollback restored runtime; retention needs retry' >&2
   else
     echo 'Retention deferred until restored runtime is healthy' >&2
@@ -60,8 +70,15 @@ i=0
 while [ "$i" -lt 30 ]; do
   status=$(sudo -n docker inspect --format '{{.State.Health.Status}}' recipeboibot)
   if [ "$status" = healthy ]; then
-    curl -fsS "$health_url/healthz" || rollback
-    curl -fsS "$health_url/readyz" | grep -F '"ok":true' >/dev/null || rollback
+    # Docker health only proves that HTTP is up; Telegram polling can still be starting.
+    readiness_ok=false
+    if readiness=$(curl --fail-with-body -sS --max-time 10 "$health_url/readyz"); then readiness_ok=true; fi
+    if [ "$readiness_ok" != true ] || ! curl -fsS --max-time 10 "$health_url/healthz" || ! printf '%s\n' "$readiness" | grep -F '"ok":true' >/dev/null; then
+      printf '\nWaiting for application readiness: %s\n' "$readiness" >&2
+      i=$((i + 1))
+      sleep 2
+      continue
+    fi
     if [ -n "$expected_source" ]; then
       actual_source=$(sudo -n docker exec -i recipeboibot node --input-type=module < "$source_verifier") || rollback
       [ "$actual_source" = "$expected_source" ] || rollback
