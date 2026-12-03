@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 // never in product analytics. Ingredient/step/serving data is never modified.
 export const WORKSPACE_ACTIONS = Object.freeze([
   'collections.create', 'collections.rename', 'collections.delete', 'collections.setRecipes', 'collections.saveCatalog',
-  'collections.updateCard', 'collections.setPhoto', 'collections.removePhoto',
+  'collections.updateCard', 'collections.setPhoto', 'collections.removePhoto', 'collections.archiveRecipe',
   'plan.add', 'plan.update', 'plan.delete', 'plan.apply',
   'groceries.addManual', 'groceries.updateManual', 'groceries.fromRecipe', 'groceries.fromPlan',
   'groceries.setChecked', 'groceries.removeItem', 'groceries.removeSource', 'groceries.clearChecked'
@@ -15,7 +15,7 @@ const limit = { collections: 100, members: 1000, plan: 2000, manual: 500, source
 const fields = {
   'collections.create': ['name', 'recipeIds'], 'collections.rename': ['collectionId', 'name'],
   'collections.delete': ['collectionId'], 'collections.setRecipes': ['collectionId', 'recipeIds'],
-  'collections.saveCatalog': ['catalogId'],
+  'collections.saveCatalog': ['catalogId'], 'collections.archiveRecipe': ['recipeId'],
   'collections.updateCard': ['recipeId', 'pinned', 'cooked', 'rating', 'notes', 'tags'],
   'collections.setPhoto': ['recipeId', 'mime', 'value'], 'collections.removePhoto': ['recipeId'],
   'plan.add': planFields, 'plan.update': ['entryId', ...planFields],
@@ -117,7 +117,7 @@ function recipeIngredients(recipe, servings) {
   });
 }
 
-export function createRecipeWorkspace(db, { getRecipe = null, saveCatalogRecipe = null, cardStore = null, now = () => new Date().toISOString(), newId = randomUUID } = {}) {
+export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, saveCatalogRecipe = null, cardStore = null, now = () => new Date().toISOString(), newId = randomUUID } = {}) {
   db.exec(`CREATE TABLE IF NOT EXISTS recipe_workspaces (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     version INTEGER NOT NULL DEFAULT 0 CHECK(version>=0), data_json TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -305,6 +305,19 @@ export function createRecipeWorkspace(db, { getRecipe = null, saveCatalogRecipe 
   }
   function execute(state, userId, input, timestamp) {
     const action = input.action;
+    if (action === 'collections.archiveRecipe') {
+      const id = identifier(input.recipeId, 'рецепт');
+      if (!archiveRecipe) throw fail('Удаление рецепта недоступно.', 422, 'ARCHIVE_UNAVAILABLE');
+      if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND user_id=? AND status!='archived'").get(id, userId)
+        || !archiveRecipe(userId, id)) throw fail('Рецепт не найден в вашей коллекции.', 404, 'RECIPE_NOT_FOUND');
+      for (const book of state.collections) {
+        if (book.recipeIds.includes(id)) {
+          book.recipeIds = book.recipeIds.filter(recipeId => recipeId !== id);
+          book.updatedAt = timestamp;
+        }
+      }
+      return { changed: true, count: 1 };
+    }
     if (own(input, 'restoreExcluded') && typeof input.restoreExcluded !== 'boolean') throw fail('Проверьте восстановление исключённых продуктов.');
     if (['collections.updateCard', 'collections.setPhoto', 'collections.removePhoto'].includes(action)) {
       personalRecipe(userId, input.recipeId);

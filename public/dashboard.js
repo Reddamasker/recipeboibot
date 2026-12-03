@@ -270,7 +270,7 @@ function renderProductAnalytics(data) {
     const workspaceLabels={collections:'Подборки',meal_plan:'Меню питания',groceries:'Покупки'};
     const workspaceActionLabels={
       'collections.saveCatalog':'Сохранить из каталога','collections.create':'Создать подборку','collections.rename':'Переименовать подборку','collections.delete':'Удалить подборку','collections.setRecipes':'Изменить состав подборки',
-      'collections.updateCard':'Изменить личную карточку','collections.setPhoto':'Добавить личное фото','collections.removePhoto':'Убрать личное фото','collections.askRecipe':'Получить ответ о рецепте',
+      'collections.updateCard':'Изменить личную карточку','collections.setPhoto':'Добавить личное фото','collections.removePhoto':'Убрать личное фото','collections.askRecipe':'Получить ответ о рецепте','collections.archiveRecipe':'Удалить рецепт из коллекции',
       'plan.add':'Добавить запись в меню','plan.update':'Изменить запись в меню','plan.delete':'Удалить запись из меню','plan.apply':'Применить план',
       'groceries.addManual':'Добавить свой продукт','groceries.updateManual':'Изменить свой продукт','groceries.fromRecipe':'Добавить покупки из рецепта','groceries.fromPlan':'Добавить покупки из меню',
       'groceries.setChecked':'Изменить отметку покупки','groceries.removeItem':'Удалить позицию','groceries.removeSource':'Убрать источник покупок','groceries.clearChecked':'Убрать отмеченное'

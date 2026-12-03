@@ -8,7 +8,7 @@ export const workspaceInteractionOutcomes = Object.freeze({
 });
 export const workspaceActions = Object.freeze({
   collections: Object.freeze(['collections.create', 'collections.rename', 'collections.delete', 'collections.setRecipes', 'collections.saveCatalog',
-    'collections.updateCard', 'collections.setPhoto', 'collections.removePhoto', 'collections.askRecipe']),
+    'collections.updateCard', 'collections.setPhoto', 'collections.removePhoto', 'collections.askRecipe', 'collections.archiveRecipe']),
   meal_plan: Object.freeze(['plan.add', 'plan.update', 'plan.delete', 'plan.apply']),
   groceries: Object.freeze(['groceries.addManual', 'groceries.updateManual', 'groceries.fromRecipe', 'groceries.fromPlan',
     'groceries.setChecked', 'groceries.removeItem', 'groceries.removeSource', 'groceries.clearChecked'])
@@ -195,7 +195,7 @@ export function validWorkspaceReport(value) {
       // Accept exact previous schemas; unavailable actions stay absent rather
       // than turning an older contour's missing data into fabricated zeros.
       || !(exact(r.actions, workspaceActions[feature]) || feature === 'collections'
-        && [4, 5].some(count => exact(r.actions, workspaceActions.collections.slice(0, count))))) return false;
+        && [4, 5, 9].some(count => exact(r.actions, workspaceActions.collections.slice(0, count))))) return false;
     for (const action of Object.values(r.actions)) {
       if (!exact(action, actionCounters) || !actionCounters.every(key => count(action[key]))
         || action.visibleConfirmed > Math.min(action.started, action.clientSucceeded, action.serverConfirmed)) return false;

@@ -51,6 +51,27 @@ test.after(async () => {
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true });
 });
 
+test('archive removes only the owned recipe and its memberships and replays once', async () => {
+  const owner = account(), stranger = account(), target = recipe(owner.user), other = recipe(owner.user);
+  const book = await request(owner, command(0, 'collections.create', { name: 'Ужины', recipeIds: [target.id, other.id] }));
+  const archive = command(book.version, 'collections.archiveRecipe', { recipeId: target.id });
+  await request(stranger, { ...archive, expectedVersion: 0 }, 404);
+  assert.equal(getRecipe(owner.user.id, target.id).status, 'ready');
+  const removed = await request(owner, archive);
+  assert.deepEqual(removed.collections[0].recipeIds, [other.id]);
+  assert.equal(getRecipe(owner.user.id, target.id).status, 'archived');
+  const recipeUrl = base + '/api/recipes/' + target.id;
+  assert.equal((await fetch(recipeUrl, { headers: { authorization: owner.authorization } })).status, 404);
+  await request(owner, command(removed.version, 'collections.archiveRecipe', { recipeId: target.id }), 404);
+  const replay = await request(owner, archive);
+  assert.equal(replay.operation.replayed, true);
+  assert.equal(replay.version, removed.version);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM product_events WHERE user_id=? AND event='workspace_saved' AND flow_id=?").get(owner.user.id, archive.operationId).n, 1);
+  const draft = createRecipe(owner.user.id, { status: 'draft', title: 'Черновик' });
+  await request(owner, command(removed.version, 'collections.archiveRecipe', { recipeId: draft.id }));
+  assert.equal(getRecipe(owner.user.id, draft.id).status, 'archived');
+});
+
 test('workspace HTTP requires signed identity and preserves account isolation', async () => {
   await request(null, null, 401);
   const a = account(), b = account(), saved = recipe(a.user);
