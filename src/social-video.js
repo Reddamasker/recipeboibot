@@ -186,11 +186,17 @@ export async function extractSocialVideoSource(input, adapters = {}) {
   if (!video) throw sourceError('Это не ссылка Instagram, TikTok, VK Video или клипа Одноклассников.', 'UNSUPPORTED_SOCIAL_VIDEO');
   const download = adapters.download || downloadPublicVideo;
   if (video.nativeVideo) {
-    let page;
-    try { page = await (adapters.fetchText || safeFetchText)(video.url, 3 * 1024 * 1024, { allowUrl: url => url.href === video.url }); }
-    catch { /* The public video download can still provide the source. */ }
-    const caption = page?.text.match(/<meta\s+property="og:description"\s+content="([^"]*)"/i)?.[1]
-      ?.replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 12000);
+    let caption;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const page = await (adapters.fetchText || safeFetchText)(video.url, 96 * 1024, { allowUrl: url => url.href === video.url, prefixOnly: true });
+        caption = page.text.match(/<meta\s+(?:property="og:description"|name="description")\s+content="([^"]*)"/i)?.[1]
+          ?.replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 12000);
+        if (caption?.trim().length >= 80) break;
+      } catch (error) {
+        if (error.status === 400) throw error;
+      }
+    }
     if (caption?.trim().length >= 80) return {
       url: video.url, sourceName: video.label, warnings: ['Использовано описание автора видео.'], text: caption,
       readFrames: async () => framesFromMedia(await download(video.url))

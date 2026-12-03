@@ -62,7 +62,7 @@ export async function assertSafeRemoteUrl(input) {
   return url;
 }
 
-async function pinnedRequest(url, maxBytes, body = null, binary = false, range = null) {
+async function pinnedRequest(url, maxBytes, body = null, binary = false, range = null, prefixOnly = false) {
   const addresses = await dns.lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true });
   if (!addresses.length || addresses.some(({ address }) => isPrivateIp(address))) throw Object.assign(new Error('Сетевой адрес запрещён'), { status: 400 });
   return new Promise((resolve, reject) => {
@@ -82,6 +82,12 @@ async function pinnedRequest(url, maxBytes, body = null, binary = false, range =
       }
       const chunks = []; let size = 0;
       response.on('data', (chunk) => {
+        if (prefixOnly && size + chunk.length >= maxBytes) {
+          chunks.push(chunk.subarray(0, maxBytes - size));
+          resolve({ url: url.toString(), contentType, text: Buffer.concat(chunks).toString('utf8') });
+          response.destroy();
+          return;
+        }
         size += chunk.length;
         if (size > maxBytes) { request.destroy(); reject(Object.assign(new Error('Страница слишком большая'), { status: 413 })); return; }
         chunks.push(chunk);
@@ -104,11 +110,11 @@ export async function safePostJson(input, payload, maxBytes) {
   return JSON.parse(result.text);
 }
 
-export async function safeFetchText(input, maxBytes, { allowUrl = () => true } = {}) {
+export async function safeFetchText(input, maxBytes, { allowUrl = () => true, prefixOnly = false } = {}) {
   let url = await assertSafeRemoteUrl(input);
   for (let i = 0; i <= 3; i++) {
     if (!allowUrl(url)) throw Object.assign(new Error('Источник переадресовал на неподдерживаемый адрес.'), { status: 422, code: 'SOURCE_UNAVAILABLE' });
-    const result = await pinnedRequest(url, maxBytes);
+    const result = await pinnedRequest(url, maxBytes, null, false, null, prefixOnly);
     if (!result.redirect) return result;
     url = await assertSafeRemoteUrl(new URL(result.redirect, url).toString());
   }

@@ -18,7 +18,14 @@ test('OK native video keeps its own identity and reads the author description', 
   const url = 'https://ok.ru/video/17068200628613';
   assert.equal(socialVideo(url).sourceKey, 'ok:video:17068200628613');
   const description = 'Картофель 500 г. Оливковое масло 2 ст. л. Соль и перец по вкусу. Очистить картофель, нарезать и обжарить.';
-  const source = await extractSocialVideoSource(url, { fetchText: async () => ({ text: '<meta property="og:description" content="' + description + '">' }), download: assert.fail });
+  let requests = 0;
+  const source = await extractSocialVideoSource(url, { fetchText: async (_url, limit, options) => {
+    assert.equal(options.prefixOnly, true);
+    assert.ok(limit <= 100000);
+    if (++requests === 1) throw new Error('Temporary interruption');
+    return { text: '<meta name="description" content="' + description + '">' };
+  }, download: assert.fail });
+  assert.equal(requests, 2);
   assert.equal(source.text, description);
 });
 
