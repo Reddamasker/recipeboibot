@@ -99,7 +99,8 @@ test('workspace aggregates match the same account and operation, deduplicate ret
       'collections.updateCard':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0},
       'collections.setPhoto':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0},
       'collections.removePhoto':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0},
-      'collections.askRecipe':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0}
+      'collections.askRecipe':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0},
+      'collections.archiveRecipe':{started:0,cancelled:0,errors:0,clientSucceeded:0,serverConfirmed:0,visibleConfirmed:0}
     }
   });
   assert.equal(r.workspace.features.meal_plan.serverConfirmed, 0);
@@ -169,16 +170,19 @@ test('MAX bridge retains verified workspace metrics and represents old versions 
   assert.equal(result.remoteFunnel.status, 'ready');
   assert.equal(result.productAnalytics.platforms.find(p => p.platform === 'max').workspace, null);
   const olderWorkspace = structuredClone(snapshot);
-  for (const scope of ['campaign', 'all']) for (const action of ['collections.saveCatalog','collections.updateCard','collections.setPhoto','collections.removePhoto','collections.askRecipe'])
+  for (const scope of ['campaign', 'all']) for (const action of ['collections.saveCatalog','collections.updateCard','collections.setPhoto','collections.removePhoto','collections.askRecipe','collections.archiveRecipe'])
     delete olderWorkspace[scope].productAnalytics.platforms[0].workspace.features.collections.actions[action];
   result = await merge(olderWorkspace);
   assert.equal(result.remoteFunnel.status, 'ready');
   assert.equal(Object.hasOwn(result.productAnalytics.platforms.find(p => p.platform === 'max').workspace.features.collections.actions, 'collections.saveCatalog'), false,
     'older workspace keeps unavailable catalog action absent rather than inventing zeros');
   const catalogWorkspace = structuredClone(snapshot);
-  for (const scope of ['campaign', 'all']) for (const action of ['collections.updateCard','collections.setPhoto','collections.removePhoto','collections.askRecipe'])
+  for (const scope of ['campaign', 'all']) for (const action of ['collections.updateCard','collections.setPhoto','collections.removePhoto','collections.askRecipe','collections.archiveRecipe'])
     delete catalogWorkspace[scope].productAnalytics.platforms[0].workspace.features.collections.actions[action];
   assert.equal((await merge(catalogWorkspace)).remoteFunnel.status, 'ready');
+  const beforeArchive = structuredClone(snapshot);
+  for (const scope of ['campaign', 'all']) delete beforeArchive[scope].productAnalytics.platforms[0].workspace.features.collections.actions['collections.archiveRecipe'];
+  assert.equal((await merge(beforeArchive)).remoteFunnel.status, 'ready');
   const invalid = structuredClone(snapshot);
   invalid.all.productAnalytics.platforms[0].workspace.features.groceries.actions['groceries.addManual'].started = 1;
   assert.equal((await merge(invalid)).remoteFunnel.status, 'error');

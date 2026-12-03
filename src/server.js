@@ -76,6 +76,7 @@ const recipeCards = createRecipeCardStore(db, {
   answer: input => answerRecipeQuestion({ ...input, profile: getFoodProfile(input.userId) })
 });
 const recipeWorkspace = createRecipeWorkspace(db, {
+  archiveRecipe,
   cardStore: recipeCards,
   saveCatalogRecipe: saveCatalogRecipeForUser,
   getRecipe(userId, id, { readOnly = false } = {}) {
@@ -470,7 +471,7 @@ async function api(request, response, url) {
   }
   if (request.method === 'GET' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
     const found=getRecipe(user.id,decodeURIComponent(url.pathname.split('/').at(-1)));
-    if(!found)return json(response,404,{error:'Рецепт не найден'});
+    if(!found||found.status==='archived')return json(response,404,{error:'Рецепт не найден'});
     assertFirstRecipeReadable(user.id,{recipeId:found.id});
     const recipe = isPublicCatalogRecipe(user.id,found.id) ? found : await ensureNutrition(user.id, found);
     if(recipe)response.once('finish',()=>markFirstRecipeReadForWelcome(user.id,recipe.id));
@@ -479,7 +480,7 @@ async function api(request, response, url) {
   if (request.method === 'POST' && /^\/api\/recipes\/[^/]+\/share$/.test(url.pathname)) {
     const id = decodeURIComponent(url.pathname.split('/').at(-2));
     const recipe = getRecipe(user.id, id);
-    if (!recipe) return json(response, 404, { error: 'Рецепт не найден' });
+    if (!recipe || recipe.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
     if(!isPublicCatalogRecipe(user.id,id))await ensureNutrition(user.id, recipe);
     const token = createRecipeShare(user.id, id);
@@ -521,7 +522,7 @@ async function api(request, response, url) {
   }
   if (request.method === 'PUT' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
     const id = decodeURIComponent(url.pathname.split('/').at(-1)), existing = getRecipe(user.id, id);
-    if (!existing) return json(response, 404, { error: 'Рецепт не найден' });
+    if (!existing || existing.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
     const input = cleanRecipeInput(await bodyJson(request), existing);
     const changed = input.servings !== existing.servings || JSON.stringify(input.ingredients) !== JSON.stringify(existing.ingredients) || JSON.stringify(input.steps) !== JSON.stringify(existing.steps);

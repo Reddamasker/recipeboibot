@@ -60,6 +60,7 @@ function contentHarness() {
   vm.runInContext(groceriesView, sandbox, { filename: 'groceries-view.js' });
   for (const code of [
     section(shell, '  function recipeChecklist(', '  function planForm('),
+    section(shell, '  function archiveRecipeDialog(', '  function removeGrocerySource('),
     section(shell, '  function groceryInteraction(', '  function shoppingChoices('),
     section(shell, '  function removeGrocerySource(', '  function itemChoices('),
     section(shell, '  function books(', '  function recipesPage('),
@@ -92,6 +93,21 @@ test('search inside one selected collection does not return recipes from other c
   h.ui.query = 'морковь';
   assert.match(h.libraryItems(), /data-recipe-id="soup"/);
   assert.doesNotMatch(h.libraryItems(), /data-recipe-id="pasta"/);
+});
+
+test('recipe actions offer a named confirmation for deleting a saved recipe or draft', () => {
+  const h = contentHarness();
+  for (const recipe of [h.state.recipes[0], h.state.recipes[2]]) {
+    h.recipeChoices(recipe);
+    const remove = h.choices.at(-1).items.find(item => item.label === 'Удалить рецепт');
+    assert.ok(remove && !remove.disabled);
+    remove.run();
+    const form = h.forms.at(-1);
+    assert.equal(form.action, 'collections.archiveRecipe');
+    assert.ok(form.body.includes(recipe.title));
+    assert.equal(form.submit, 'Удалить рецепт');
+    assert.deepEqual(plain(form.read()), { recipeId: recipe.id });
+  }
 });
 
 test('creating the first collection from a recipe preselects that recipe and submits actual checkbox choices', () => {
