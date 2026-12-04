@@ -61,7 +61,7 @@ const contours = [['recipeboibot-test', 'recipeboi_test_bot'], ['recipeboibot', 
 try {
   for (const [container, bot] of mode === '--both' ? contours : [contours[mode === '--test' ? 0 : 1]]) {
     const source = `const checkFeedback = ${checkFeedback.toString()}; await checkFeedback(${JSON.stringify(bot)});`;
-    const result = spawnSync('ssh', [...options, 'root@195.58.34.184', `docker exec -i -w /app ${container} node --input-type=module`], {
+    const result = spawnSync('ssh', [...options, 'root@45.130.43.174', `docker exec -i -w /app ${container} node --input-type=module`], {
       input: Buffer.from(source, 'utf8'), encoding: 'utf8', timeout: 60000, maxBuffer: 1024 * 1024
     });
     if (result.error) throw result.error;
