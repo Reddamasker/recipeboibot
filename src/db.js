@@ -555,6 +555,27 @@ export function createRecipe(userId, input) {
 }
 
 export function getRecipe(userId, id) { return parseRecipe(db.prepare('SELECT * FROM recipes WHERE id=? AND user_id=?').get(id, userId)); }
+
+export function finishUrlImport(userId, prepared, jobId, existingId = null) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    let recipe = existingId ? getRecipe(userId, existingId) : createRecipe(userId, prepared);
+    if (recipe?.sourceType === 'url' && recipe.status === 'ready' && prepared.cover && !recipe.thumbnailUrl?.endsWith('/recipe-images/' + recipe.id)) {
+      const { mime, base64 } = prepared.cover;
+      const bytes = Buffer.from(base64, 'base64');
+      if (!validRecipeImage({ mime, bytes })) throw new Error('Некорректная обложка ролика');
+      const url = `${config.appUrl}/recipe-images/${recipe.id}`;
+      db.prepare('INSERT INTO recipe_images(recipe_id,mime,bytes) VALUES(?,?,?) ON CONFLICT(recipe_id) DO NOTHING').run(recipe.id, mime, bytes);
+      db.prepare('UPDATE recipes SET thumbnail_url=? WHERE id=? AND user_id=?').run(url, recipe.id, userId);
+      if (existingId) db.prepare('UPDATE import_jobs SET thumbnail_url=? WHERE user_id=? AND recipe_id=?').run(url, userId, existingId);
+      recipe = getRecipe(userId, recipe.id);
+    }
+    if (jobId) updateJob(jobId, 'ready', { recipeId: recipe.id, thumbnailUrl: recipe.thumbnailUrl });
+    db.exec('COMMIT');
+    return recipe;
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
 export function getRecipeImage(id) {
   return db.prepare("SELECT i.mime,i.bytes FROM recipe_images i JOIN recipes r ON r.id=i.recipe_id WHERE r.id=? AND r.status!='archived'").get(id);
 }

@@ -15,12 +15,16 @@ for (const platform of ['telegram','max']) test(`${platform}: OK clip failures, 
       const {productOperation}=await import('./src/product-analytics.js');
       const user=upsertTelegramUser({id:'${platform==='max'?'max:':''}9011',first_name:'Fixture'});
       const url='https://ok.ru/clip?clip_id=456241789&owner_id=-211246947&ref=ok';
-      let extracts=0,normalizes=0,fail=true;
+      let extracts=0,normalizes=0,coverReads=0,fail=true;
       const adapters={extractSocial:async (input,options)=>{
+        if(options.coverOnly){
+          coverReads++;
+          return {thumbnailUrl:'https://example.test/ok-cover.jpg'};
+        }
         extracts++;assert.equal(input,'https://ok.ru/clip?owner_id=-211246947&clip_id=456241789');assert.equal(options.userId,user.id);
         if(fail)throw Object.assign(new Error('Публичное видео недоступно'),{status:422,code:'SOCIAL_VIDEO_UNAVAILABLE'});
         return {url:input,sourceName:'Одноклассники · Автор',text:'Яйца 4 шт. Мука 80 г. Взбить яйца с сахаром, добавить муку, выпекать десять минут. Охладить с кремом один час.',warnings:[]};
-      },normalize:async input=>{
+      },fetchCover:async()=>({buffer:(await import('node:fs')).readFileSync('public/assets/dinner/pollock-marinade.jpg')}),normalize:async input=>{
         normalizes++;assert.match(input.text,/Яйца 4 шт/);assert.equal(input.sourceName,'Одноклассники · Автор');
         return {title:'Молочный ломтик',ingredients:[{name:'яйцо',quantity:4,unit:'шт'}],steps:[{text:'Выпечь бисквит и охладить с кремом.'}],warnings:[]};
       }};
@@ -34,7 +38,7 @@ for (const platform of ['telegram','max']) test(`${platform}: OK clip failures, 
       for(const variant of ['https://m.ok.ru/clip/-211246947/456241789?ref=test','https://vk.com/clip-211246947_456241789']){
         const duplicate=await run(variant);assert.equal(duplicate.state,'existing');assert.equal(duplicate.recipe.id,saved.recipe.id);
       }
-      assert.equal(extracts,2);assert.equal(normalizes,1);
+      assert.equal(extracts,2);assert.equal(normalizes,1);assert.equal(coverReads,1);
       assert.equal(db.prepare('SELECT COUNT(*) n FROM import_jobs WHERE user_id=?').get(user.id).n,1);
       assert.equal(db.prepare('SELECT status FROM import_jobs WHERE user_id=?').get(user.id).status,'ready');
       assert.equal(db.prepare('SELECT COUNT(*) n FROM recipes WHERE user_id=?').get(user.id).n,1);
