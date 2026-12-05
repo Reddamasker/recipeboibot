@@ -10,8 +10,13 @@ export const nutritionSchema = { type: 'object', additionalProperties: false, pr
 export const nutritionInstructions = `КБЖУ обязательно: nutrition содержит calories (ккал), protein, fat, carbs (г). Если все четыре значения есть в источнике, сохрани их с source=recipe и исходной basis=serving|total|100g. Не смешивай разные базы. Иначе рассчитай все четыре по фактическим количествам ингредиентов, включая масло, соусы и гарнир; source=calculated, basis=serving. Никогда не подставляй нули вместо неизвестного. servings — число порций (совпадает с servings рецепта, когда оно известно), weightGrams — масса всего готового блюда, если необходима для пересчёта с 100 г. Если количества или число порций не указаны, оцени их по составу и шагам и перечисли допущения в assumptions; исходные ингредиенты не меняй. Для создания новых рецептов числа nutrition должны соответствовать составу; числовые mealRequest.nutritionLimits обязательны и относятся к одной порции. Оценка не является точным лабораторным измерением.`;
 const keys = ['calories', 'protein', 'fat', 'carbs'];
 const clean = value => String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
+export function waterOrSaltOnly(recipe) {
+  return recipe.ingredients?.length > 0 && recipe.ingredients.every(item =>
+    /^(?:вода|соль)$/iu.test(String(item.name || item.raw || item).trim()));
+}
 export function normalizeNutrition(value, recipe = {}) {
   if (!value || typeof value !== 'object' || keys.some(k => !Number.isFinite(value[k]) || value[k] < 0)) return null;
+  if (keys.every(key => value[key] === 0) && !waterOrSaltOnly(recipe)) return null;
   const servings = Number.isInteger(recipe.servings) && recipe.servings > 0 ? recipe.servings : value.servings;
   if (!Number.isInteger(servings) || servings < 1 || servings > 100) return null;
   const basis = value.basis || 'serving';

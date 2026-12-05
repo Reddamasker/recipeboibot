@@ -14,7 +14,7 @@ const { SEED_RECIPES } = await import('../src/dinner.js');
 const { startTrial } = await import('../src/subscriptions.js');
 const { resolveRecipeRequest } = await import('../src/suggestions.js');
 const { parseMealRequest, mergeMealRequests, normalizeMealRequest } = await import('../src/meal-request.js');
-const { normalizeRecipe } = await import('../src/openai.js');
+const { normalizeRecipe, completeImportedRecipe } = await import('../src/openai.js');
 const n = { calories: 800, protein: 60, fat: 20, carbs: 90, basis: 'total', source: 'recipe', servings: 2, assumptions: [] };
 let serial = 88500;
 const user = () => { const owner = db.upsertTelegramUser({ id: serial++, first_name: 'КБЖУ' }); startTrial(owner.id); return owner; };
@@ -117,4 +117,20 @@ test('import asks provider for mandatory source nutrition and converts returned 
   };
   try { const recipe = await normalizeRecipe({ userId: user().id, text: 'Суп, КБЖУ всего блюда', sourceName: 'Текст' }); assert.equal(recipe.nutrition.calories, 400); assert.equal(recipe.nutrition.source, 'recipe'); }
   finally { globalThis.fetch = original; }
+});
+
+test('import supplements only missing amounts, preserves source and rejects empty nutrition', async () => {
+  const recipe = chicken();
+  recipe.ingredients[1].quantity = null;
+  recipe.ingredients.push({name:'соль', comment:'по вкусу', quantity:null});
+  const zero = {...n, calories:0, protein:0, fat:0, carbs:0};
+  assert.equal(normalizeNutrition(zero, recipe), null);
+  const estimate = {amounts:[{index:1, grams:120}], nutrition:{...n, source:'calculated'}};
+  const fixed = await completeImportedRecipe(null, recipe, async () => estimate);
+  assert.deepEqual(fixed.ingredients[0], recipe.ingredients[0]);
+  assert.match(fixed.ingredients[1].comment, /Примерное/);
+  assert.equal(fixed.ingredients[1].quantity, 120);
+  assert.deepEqual(fixed.ingredients[3], recipe.ingredients[3]);
+  assert.equal(fixed.nutrition.calories, 400);
+  await assert.rejects(completeImportedRecipe(null, recipe, async () => ({...estimate,nutrition:zero})), /КБЖУ/);
 });
