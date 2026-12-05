@@ -539,11 +539,16 @@ test('Mini App deep links retain exact recipe or result query', () => {
   assert.equal(results.searchParams.get('q'), 'крылышки с мёдом');
 });
 
+const estimatedWingNutrition = () => Response.json({status:'completed', output_text:JSON.stringify({
+  amounts:{g_0:400}, nutrition:{calories:400,protein:35,fat:29,carbs:0,basis:'serving',source:'calculated',servings:2,assumptions:[]}
+})});
+
 test('save deep link imports short text without dinner onboarding or recipe generation', async () => {
   const originalFetch = globalThis.fetch, sent = []; let extractionCalls = 0;
   const from = { id: 6580, first_name: 'Сохранение' }, chat = { id: from.id, type: 'private' };
   globalThis.fetch = async (url, options) => {
     if (String(url).includes('api.openai.com')) {
+      if (JSON.parse(options.body).text.format.name === 'recipe_nutrition') return estimatedWingNutrition();
       extractionCalls += 1;
       assert.equal(JSON.parse(options.body).text.format.name, 'recipe_extraction');
       return Response.json({ status: 'completed', model: 'test-model', output_text: JSON.stringify(normalizedRecipe('Рецепт по ссылке с лендинга')), usage: { input_tokens: 10, output_tokens: 20 } });
@@ -603,6 +608,7 @@ test('save entry survives extraction failure and restores the previous draft aft
   let fail = true;
   globalThis.fetch = async (url, options) => {
     if (String(url).includes('api.openai.com')) {
+      if (JSON.parse(options.body).text.format.name === 'recipe_nutrition') return estimatedWingNutrition();
       assert.equal(JSON.parse(options.body).text.format.name, 'recipe_extraction');
       if (fail) return Response.json({ error: { code: 'server_is_overloaded', message: 'Test failure' } }, { status: 503 });
       return Response.json({ status: 'completed', model: 'test-model', output_text: JSON.stringify(normalizedRecipe('Рецепт после повторной попытки')), usage: { input_tokens: 10, output_tokens: 20 } });

@@ -371,7 +371,15 @@ function importEstimateSchema(keys) {
 }
 
 export async function completeImportedRecipe(userId, recipe, estimate = requestResponse) {
-  const missing = (recipe.ingredients || []).flatMap((item, index) =>
+  // Recover an explicit trailing amount before asking for an estimate.
+  recipe = { ...recipe, ingredients: (recipe.ingredients || []).map(item => {
+    if (item.quantity != null) return item;
+    const raw = String(item.raw || '').trim().toLowerCase(), name = String(item.name || '').trim().toLowerCase();
+    if (!name || !raw.startsWith(name)) return item;
+    const match = raw.slice(name.length).trim().match(/^(?:[—–:-]\s*)?(\d+(?:[.,]\d+)?)\s*(г|кг|шт|мл|л)\.?\s*$/iu);
+    return match ? { ...item, quantity: Number(match[1].replace(',', '.')), unit: match[2] } : item;
+  }) };
+  const missing = recipe.ingredients.flatMap((item, index) =>
     item.quantity == null && !/по вкусу/iu.test([item.raw, item.comment].join(' ')) ? [index] : []);
   if (waterOrSaltOnly(recipe) || (!missing.length && recipeNutrition(recipe))) return requireNutrition(recipe);
   const targets = Object.fromEntries(missing.map(index => ['g_' + index, recipe.ingredients[index].name || recipe.ingredients[index].raw]));
