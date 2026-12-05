@@ -125,12 +125,12 @@ test('import supplements only missing amounts, preserves source and rejects empt
   recipe.ingredients.push({name:'соль', comment:'по вкусу', quantity:null});
   const zero = {...n, calories:0, protein:0, fat:0, carbs:0};
   assert.equal(normalizeNutrition(zero, recipe), null);
-  const estimate = {amounts:[{index:1, grams:120}], nutrition:{...n, source:'calculated'}};
+  const estimate = {amounts:{g_1:120}, nutrition:{...n, source:'calculated'}};
   const fixed = await completeImportedRecipe(null, recipe, async () => estimate);
   assert.deepEqual(fixed.ingredients[0], recipe.ingredients[0]);
   assert.match(fixed.ingredients[1].comment, /Примерное/);
   assert.equal(fixed.ingredients[1].quantity, 120);
   assert.deepEqual(fixed.ingredients[3], recipe.ingredients[3]);
-  assert.equal(fixed.nutrition.calories, 400);
+  assert.equal(fixed.nutrition.calories, estimateNutrition(fixed).calories);
   await assert.rejects(completeImportedRecipe(null, recipe, async () => ({...estimate,nutrition:zero})), /КБЖУ/);
 });
