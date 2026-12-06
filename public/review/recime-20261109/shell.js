@@ -196,7 +196,10 @@
   function readServings(form){const field=form.querySelector('[name=servings]');return field?.dataset.wsFixed==='true'?null:(field?.value?Number(field.value):null);}
   function recipeChecklist(selected=[]){const set=new Set(selected);return `<div class="r-recipe-checklist">${readyRecipes().map(recipe=>`<label class="r-check-row"><input type="checkbox" name="recipeIds" value="${esc(recipe.id)}" ${set.has(recipe.id)?'checked':''}><span>${esc(recipe.title)}</span></label>`).join('')||'<p class="r-field-hint">Пока нет готовых рецептов. Их можно добавить позже.</p>'}</div>`;}
   function collectionForm(book=null,selectedRecipeIds=[]){return formDialog({title:book?'Переименовать подборку':'Новая подборка',action:book?'collections.rename':'collections.create',body:`<label class="r-field-label" for="ws-collection-name">Название</label><input id="ws-collection-name" name="name" maxlength="80" required value="${esc(book?.name||'')}" placeholder="Например, быстрые ужины">${book?'':`<p class="r-field-label">Добавить рецепты</p>${recipeChecklist(selectedRecipeIds)}`}`,read:form=>({...(book?{collectionId:book.id}:{}),name:form.querySelector('[name=name]').value.trim(),...(!book?{recipeIds:[...form.querySelectorAll('[name=recipeIds]:checked')].map(input=>input.value)}:{})}),after:()=>recipesPage()});}
-  function manageCollection(book){choiceDialog(book.name,[{label:'Переименовать',run:()=>collectionForm(book)},{label:'Выбрать рецепты',run:()=>formDialog({title:'Рецепты в подборке',action:'collections.setRecipes',body:recipeChecklist(book.recipeIds),read:form=>({collectionId:book.id,recipeIds:[...form.querySelectorAll('[name=recipeIds]:checked')].map(input=>input.value)})})},{label:'Удалить подборку',run:()=>formDialog({title:'Удалить подборку?',action:'collections.delete',submit:'Удалить подборку',body:`<p>Подборка «${esc(book.name)}» будет удалена. Сами рецепты останутся в коллекции.</p>`,read:()=>({collectionId:book.id}),after:()=>{ui.book=null;recipesPage();}})}]);}
+  function confirmCollectionDeletion(book){
+    formDialog({title:'Удалить подборку?',action:'collections.delete',submit:'Удалить подборку',body:`<p>Подборка «${esc(book.name)}» будет удалена. Сами рецепты останутся в коллекции.</p>`,read:()=>({collectionId:book.id}),after:()=>{ui.book=null;recipesPage();}});
+  }
+  function manageCollection(book){choiceDialog(book.name,[{label:'Переименовать',run:()=>collectionForm(book)},{label:'Выбрать рецепты',run:()=>formDialog({title:'Рецепты в подборке',action:'collections.setRecipes',body:recipeChecklist(book.recipeIds),read:form=>({collectionId:book.id,recipeIds:[...form.querySelectorAll('[name=recipeIds]:checked')].map(input=>input.value)})})},{label:'Удалить подборку',run:()=>confirmCollectionDeletion(book)}]);}
   function recipeMemberships(recipe){
     if(!ui.workspace.collections.length){collectionForm(null,[recipe.id]);return;}
     choiceDialog('Добавить в подборку',ui.workspace.collections.map(book=>({label:`${book.name}${book.recipeIds.includes(recipe.id)?' — уже добавлен':''}`,run:()=>formDialog({title:book.name,action:'collections.setRecipes',submit:book.recipeIds.includes(recipe.id)?'Убрать из подборки':'Добавить в подборку',body:`<p>${esc(recipe.title)}</p><p class="r-field-hint">Рецепт может находиться в нескольких подборках.</p>`,read:()=>({collectionId:book.id,recipeIds:book.recipeIds.includes(recipe.id)?book.recipeIds.filter(id=>id!==recipe.id):[...book.recipeIds,recipe.id]})})})));
@@ -368,7 +371,11 @@
       if(!ui.workspace)return '<p class="r-empty-library">'+(ui.workspaceError?'Подборки пока недоступны. Все рецепты можно открыть в соседней вкладке.':'Загружаем подборки…')+'</p>';
       let list=books().filter(book=>book.name.toLocaleLowerCase('ru').includes(query));
       if(ui.sort)list.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
-      return list.map(book=>'<button class="r-book" data-review="book" data-book="'+esc(book.key)+'">'+mosaic(book.recipes)+'<span><strong>'+esc(book.name)+'</strong><small>'+num(book.recipes.length,['рецепт','рецепта','рецептов'])+'</small></span></button>').join('')+(!query?'<button class="r-book" data-review="new-book">'+mosaic([])+'<span><strong>Новая подборка</strong><small>Создать подборку</small></span></button>':'');
+      return list.map(book=>{
+        const card='<button class="r-book" data-review="book" data-book="'+esc(book.key)+'">'+mosaic(book.recipes)+'<span><strong>'+esc(book.name)+'</strong><small>'+num(book.recipes.length,['рецепт','рецепта','рецептов'])+'</small></span></button>';
+        if(!book.id)return card;
+        return '<div class="r-collection-tile">'+card+'<button class="r-delete-book" data-review="delete-book" data-book="'+esc(book.id)+'" aria-label="Удалить подборку «'+esc(book.name)+'»">Удалить подборку</button></div>';
+      }).join('')+(!query?'<button class="r-book" data-review="new-book">'+mosaic([])+'<span><strong>Новая подборка</strong><small>Создать подборку</small></span></button>':'');
     }
     if(ui.book)all=books().find(book=>book.key===ui.book)?.recipes||[];
     all=all.filter(recipe=>(recipe.title+' '+(recipe.tags||[]).join(' ')+' '+(recipe.ingredients||[]).map(item=>item.name||item.raw||'').join(' ')).toLocaleLowerCase('ru').includes(query));
@@ -399,7 +406,7 @@
   }
   function recipesPage(){
     ui.section='collection';const book=books().find(item=>item.key===ui.book);
-    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"')+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">'+ico('settings')+'</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+(state.jobs.length?'<div class="r-job">'+num(state.jobs.length,['рецепт обрабатывается','рецепта обрабатываются','рецептов обрабатываются'])+'</div>':'')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
+    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"')+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">Изменить</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+(state.jobs.length?'<div class="r-job">'+num(state.jobs.length,['рецепт обрабатывается','рецепта обрабатываются','рецептов обрабатываются'])+'</div>':'')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
     workspaceStarted();
   }
   function planner(){
@@ -617,6 +624,15 @@
     case 'profile':settingsSheet();break;
     case 'quick':importSheet();break;
     case 'new-book':if(await canEdit())collectionForm();break;
+    case 'delete-book':{
+      const id=el.dataset.book;
+      if(await canEdit()){
+        const book=ui.workspace.collections.find(item=>item.id===id);
+        if(book)confirmCollectionDeletion(book);
+        else toast('Подборка уже удалена.');
+      }
+      break;
+    }
     case 'manage-book':if(await canEdit()){const book=ui.workspace.collections.find(item=>item.id===ui.book);if(book)manageCollection(book);else toast('Подборка уже удалена.');}break;
     case 'recipe-actions':if(await canEdit()){const recipe=recipeById(el.dataset.recipeId);if(recipe)recipeChoices(recipe);}break;
     case 'previous-week':ui.week--;planner();break;case 'next-week':ui.week++;planner();break;
