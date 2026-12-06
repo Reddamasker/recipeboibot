@@ -66,6 +66,10 @@ export async function extractPinterestRecipe(input, adapters = {}) {
     try { if (allowedImage(new URL(data.imageUrl))) source.thumbnailUrl = data.imageUrl; } catch { /* Optional cover. */ }
   }
   let images = [], image, overview, detailImages, frameInterval, transcript = '';
+  if (adapters.coverOnly) {
+    if (data.video) source.readFrames = async () => (await (adapters.download || downloadRecipeVideo)(identity)).images;
+    return { source };
+  }
   if (data.video) {
     let media;
     try { media = await (adapters.download || downloadRecipeVideo)(identity, { sceneOverview: true }); }
@@ -109,6 +113,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
         source.warnings.push('В подборке несколько рецептов. Сохранён один фрагмент.');
       }
     }
+    if (data.video) source.images = input.images;
     const recipe = data.video ? await normalizeVideoRecipe(input, normalize, adapters.readEvidence) : await normalize(input);
     return { source, recipe };
   } catch (error) {

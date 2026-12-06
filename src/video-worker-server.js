@@ -9,13 +9,15 @@ const frame = value => JSON.stringify(value) + '\n';
 const failure = (message, code = 'VIDEO_WORKER_UNAVAILABLE', status = 503) => ({ error: { message, code, status } });
 
 async function processOne() {
-  const { prepareUrlRecipe, normalizeSourceUrl } = await import('./importer.js');
+  const { prepareUrlRecipe, prepareVideoCover, normalizeSourceUrl } = await import('./importer.js');
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  const { userId, url } = JSON.parse(Buffer.concat(chunks).toString());
+  const { userId, url, coverOnly } = JSON.parse(Buffer.concat(chunks).toString());
   const emit = value => process.stdout.write(marker + frame(value));
   try {
-    const recipe = await prepareUrlRecipe(userId, normalizeSourceUrl(url), {}, (phase, data) => emit({ phase, data }));
+    const source = normalizeSourceUrl(url);
+    const recipe = coverOnly === true ? await prepareVideoCover(source)
+      : await prepareUrlRecipe(userId, source, {}, (phase, data) => emit({ phase, data }));
     emit({ recipe });
   } catch (e) {
     emit({ error: { message: e.message, code: e.code, status: e.status || 500, errorCode: e.errorCode, incompleteReason: e.incompleteReason } });
