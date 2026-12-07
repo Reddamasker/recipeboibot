@@ -20,9 +20,10 @@ import { enqueueMaxUpdate } from './max-events.js';
 import { log } from './log.js';
 import { ensureRecipeImage, ensureSuggestionImage } from './recipe-images.js';
 import { transcribeAudio, answerRecipeQuestion } from './openai.js';
-import { getDinnerContext, getFoodProfile, getDinnerOptionImage, addDinnerEvent } from './dinner-store.js';
+import { getDinnerContext, getFoodProfile, getDinnerOptionImage, getDislikedDinnerTitles, addDinnerEvent } from './dinner-store.js';
 import { pantryCoverage, SEED_RECIPES } from './dinner.js';
-import { getTasteCatalog } from './taste-profile.js';
+import { getTasteCatalog, namedDishRatings, withoutCatalogDishes } from './taste-profile.js';
+import { normalizedRecipeTitle } from './recipe-rejection.js';
 import { changeDinnerRequest, decideDinner, finishDinner, getDinnerRecipe, nextDinner, prefetchDinner, recommendDinner, rejectDinnerBatch, replaceDinner, setDinnerRejectionReason, startDinner, startDinnerOnboarding, updateDinnerProfile } from './dinner-service.js';
 import { cancelMockAutoRenew, claimMockOffer, createMockOrder, finishMockOrder, mockPaymentStatus, resetTestUser } from './contour-sandbox.js';
 import { getNotificationSchedule, markChoiceFailed, markChoiceSent, saveNotificationSchedule } from './notification-store.js';
@@ -31,7 +32,7 @@ import { sendNotificationRecipeLink, sendFeedbackNotification, telegramPollingRe
 import { submitFeedback, restoreFeedbackConversation } from './feedback.js';
 import { billingAvailable, cancelAutoRenew, createPaymentOrder, getBillingOffer, getPaymentOrder, paymentRedirectDocument, paymentReturnDocument, processRobokassaResult, processRobokassaResultJws, recordBillingExposure } from './billing.js';
 import { promoQuote, redeemFreePromo } from './promos.js';
-import { getSubscriptionAccess, getPendingFirstRecipe, startTrial, getTrialStatus, requireRecipeEntry, protectFirstRecipeResponse, assertFirstRecipeReadable } from './subscriptions.js';
+import { getSubscriptionAccess, getPendingFirstRecipe, startTrial, getTrialStatus, requireRecipeEntry, protectFirstRecipeResponse, assertFirstRecipeReadable, firstRecipePreviewLocked } from './subscriptions.js';
 import { queueTrialWelcome, deliverTrialWelcome, markFirstRecipeReadForWelcome } from './trial-welcome.js';
 import { digestMember } from './trial-digest-store.js';
 import { youtubePlaylist } from './youtube.js';
@@ -54,7 +55,8 @@ import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } fro
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
 import { telegramOpenDocument } from './telegram-open.js';
 import { catalogSearch, catalogRecipe, catalogDaily } from './web-catalog.js';
-import { isPublicCatalogRecipe, saveCatalogRecipeForUser } from './catalog-handoff.js';
+import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser } from './catalog-handoff.js';
+import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, catalogHandoffResolveForTarget, acceptCatalogHandoffOutcome, registerCatalogAcquisitionVisit } from './catalog-handoff-transport.js';
 import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from './recipe-engagement.js';
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
@@ -79,6 +81,23 @@ const recipeWorkspace = createRecipeWorkspace(db, {
   archiveRecipe,
   cardStore: recipeCards,
   saveCatalogRecipe: saveCatalogRecipeForUser,
+  planner: {
+    saved(userId) {
+      const granted = firstRecipePreviewLocked(userId) ? new Set(publicCatalogRecipeIds(userId)) : null;
+      return listRecipes(userId).filter(recipe => recipe.status === 'ready' && (!granted || granted.has(recipe.id)));
+    },
+    catalog: publicCatalogRecipes,
+    context(userId) {
+      const profile = getFoodProfile(userId);
+      // Weekly shopping scales known source portions to the household size.
+      // Smaller recipe yields need not be rejected by the dinner engine.
+      // Catalog ratings already supply taste features and exact liked titles.
+      // Only legacy free-text choices need lexical matching per candidate.
+      const favoriteTitles = Object.entries(namedDishRatings(profile.dishRatings)).filter(([, rating]) => rating > 0).map(([title]) => normalizedRecipeTitle(title));
+      return { profile: { ...profile, householdSize: null, dishPreferences: withoutCatalogDishes(profile.dishPreferences) },
+        favoriteTitles: new Set(favoriteTitles), portions: profile.householdSize, feedback: { avoidTitles: getDislikedDinnerTitles(userId) } };
+    }
+  },
   getRecipe(userId, id, { readOnly = false } = {}) {
     // Active access is already sufficient; preview must not persist the
     // incidental first-recipe unlock performed by the normal read gate.
@@ -184,15 +203,15 @@ function detectedImageMime(buffer) {
 
 async function api(request, response, url) {
   const previewGroceries = url.pathname === '/api/workspace/groceries-preview';
-  const user = authenticate(request, { readOnly: previewGroceries });
+  const previewPlan = url.pathname === '/api/workspace/smart-plan-preview';
+  const user = authenticate(request, { readOnly: previewGroceries || previewPlan });
   identifyProductUser(user.id);
   if (!config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(url.pathname, request.method)) throw Object.assign(new Error('Этот сценарий отключён. Откройте коллекцию или каталог рецептов.'), { status: 410 });
-  if (previewGroceries) {
+  if (previewGroceries || previewPlan) {
     if (request.method !== 'POST') return json(response, 405, { error: 'Метод не поддерживается' });
     try {
-      // Every source has passed ownership and the recipe read gate in the
-      // store. This is a shopping DTO, not a recipe/engagement receipt.
-      return json(response, 200, recipeWorkspace.groceriesPreview(user.id, await bodyJson(request, 16000)));
+      const input = await bodyJson(request, 16000);
+      return json(response, 200, previewPlan ? await recipeWorkspace.smartPlanPreview(user.id, input) : recipeWorkspace.groceriesPreview(user.id, input));
     } catch (error) {
       if ([400, 402, 404, 409, 413, 422].includes(error.status)) return json(response, error.status, {
         error: error.message, ...(/^[A-Z_]{1,50}$/.test(error.code || '') ? { code: error.code } : {}),

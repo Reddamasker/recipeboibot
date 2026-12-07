@@ -61,7 +61,7 @@ function contentHarness() {
   for (const code of [
     section(shell, '  function recipeChecklist(', '  function planForm('),
     section(shell, '  function archiveRecipeDialog(', '  function removeGrocerySource('),
-    section(shell, '  function groceryInteraction(', '  function shoppingChoices('),
+    section(shell, '  function workspaceInteraction(', '  function shoppingChoices('),
     section(shell, '  function removeGrocerySource(', '  function itemChoices('),
     section(shell, '  function books(', '  function recipesPage('),
     section(shell, '  function groceries(){', '  const chips='),

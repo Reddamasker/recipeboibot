@@ -154,7 +154,6 @@
     dialog.querySelectorAll('[data-ws-choice]').forEach(button=>button.onclick=()=>{const item=items[Number(button.dataset.wsChoice)];dialog.close();item.run();});
     dialog.showModal();return dialog;
   }
-  function recipeOptions(selected){return readyRecipes().map(recipe=>`<option value="${esc(recipe.id)}" ${recipe.id===selected?'selected':''}>${esc(recipe.title)}</option>`).join('');}
   function choosePlanRecipe(date=null){return planForm(null,null,{date});}
   function catalogPicker(destination='plan'){
     ui.dialog?.close();
@@ -221,14 +220,48 @@
     });ui.dialog=dialog;return dialog;
   }
   function plannedEntries(){const dates=new Set(dayList().map(dateKey));return ui.workspace?.plan.filter(entry=>dates.has(entry.date))||[];}
-  function autoPlan(){
-    const recipes=readyRecipes();if(!recipes.length)return catalogPicker('auto');
-    const slots=dayList().map(dateKey).filter(date=>!ui.workspace.plan.some(entry=>entry.date===date&&entry.meal==='dinner'));
-    if(!slots.length){note('Ужины уже запланированы','На этой неделе нет свободных ужинов. Можно изменить отдельное блюдо или выбрать другую неделю.');return;}
-    const used=new Set(plannedEntries().map(entry=>entry.recipeId)),ordered=[...recipes.filter(recipe=>!used.has(recipe.id)),...recipes.filter(recipe=>used.has(recipe.id))];
-    const body=`<p class="r-field-hint">Выбери ужины для свободных дней. Это подбор из твоей коллекции; существующее меню останется на месте.</p><div class="r-auto-plan">${slots.map((date,index)=>{const recipe=ordered[index%ordered.length];const amount=validServings(recipe.servings);return `<section class="r-auto-entry" data-ws-auto-date="${date}"><label class="r-check-row"><input type="checkbox" name="enabled" ${index<3?'checked':''}><strong>${esc(new Date(date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'}))}</strong></label><label class="r-field-label" for="ws-auto-recipe-${index}">Рецепт</label><select id="ws-auto-recipe-${index}" name="autoRecipe">${recipeOptions(recipe.id)}</select><label class="r-field-label" for="ws-auto-servings-${index}">Порции</label><input id="ws-auto-servings-${index}" name="autoServings" type="number" min="1" max="100" step="1" value="${amount||''}" ${amount?'':'disabled data-ws-fixed="true"'}><span class="r-field-hint" data-auto-hint>${amount?'':'Порции не указаны; используем исходные количества.'}</span></section>`;}).join('')}</div>`;
-    const dialog=formDialog({title:'Составить из моих рецептов',action:'plan.apply',submit:'Добавить выбранные ужины',body,read:form=>{const entries=[...form.querySelectorAll('[data-ws-auto-date]')].filter(row=>row.querySelector('[name=enabled]').checked).map(row=>({date:row.dataset.wsAutoDate,meal:'dinner',recipeId:row.querySelector('[name=autoRecipe]').value,servings:row.querySelector('[name=autoServings]').dataset.wsFixed==='true'?null:Number(row.querySelector('[name=autoServings]').value)}));if(!entries.length)throw new Error('Выбери хотя бы один день.');return {entries};}});
-    dialog.querySelectorAll('[name=autoRecipe]').forEach(select=>select.onchange=()=>{const row=select.closest('[data-ws-auto-date]'),input=row.querySelector('[name=autoServings]'),amount=validServings(recipeById(select.value)?.servings);input.value=amount||'';input.disabled=!amount;input.dataset.wsFixed=amount?'false':'true';row.querySelector('[data-auto-hint]').textContent=amount?'':'Порции не указаны; используем исходные количества.';});
+  function autoPlan() {
+    ui.dialog?.close();
+    const weekStart = dateKey(dayList()[0]);
+    let flow = null;
+    const dialog = SmartWeek.open({
+      weekStart, today:localDate(), servingsLabel:n=>num(n,['порция','порции','порций']), countLabel:n=>num(n,['ужин','ужина','ужинов']),
+      start:workspaceInteraction, finish:workspaceInteractionEvent,
+      load:async signal=>{
+        let response;
+        try {
+          response = await fetch('/api/workspace/smart-plan-preview', {
+            method:'POST', headers:{authorization:window.RecipePlatform?.authHeader() || `tma ${tg?.initData || ''}`, 'content-type':'application/json'},
+            body:JSON.stringify({weekStart}), signal, cache:'no-store'
+          });
+        } catch (error) {
+          if (signal.aborted) throw new Error('Время ожидания истекло. Попробуй подобрать ещё раз.');
+          throw new Error('Не удалось загрузить рецепты. Проверь подключение и повтори.');
+        }
+        const data = await response.json().catch(()=>null);
+        if (!response.ok) throw new Error(data?.error || 'Не удалось подобрать блюда. Повтори попытку.');
+        return data;
+      },
+      ready:()=>{ if (!flow || flow.failed) flow = flowFor('plan.apply'); },
+      save:async (entries,version)=>{
+        if (!flow || flow.failed) flow = flowFor('plan.apply');
+        if (!flow.payload) flow.payload = {action:flow.action, operationId:flow.id, expectedVersion:version, smartWeek:weekStart, entries};
+        flow.inlineConfirmation = true;
+        await mutate(flow,null);
+        if (entries.some(entry=>entry.catalogId)) void refresh().then(redrawWorkspace).catch(()=>{});
+      },
+      savedVisible:element=>window.RecipeAnalytics?.observe(element,'workspace_action','other',{
+        feature:flow.feature,action:flow.action,outcome:'success',flowId:flow.id,_started:flow.startedWall
+      }),
+      shopping:()=>groceriesFromPlan(),
+      closed:()=>{
+        if (flow && !flow.done && !flow.failed && ui.uncertain?.id !== flow.id) actionEvent(flow,'cancelled');
+        if (ui.uncertain?.id === flow?.id && flow) flow.inlineConfirmation = false;
+        if (ui.dialog === dialog) ui.dialog = null;
+        observeWorkspace();
+      }
+    });
+    ui.dialog = dialog;
     return dialog;
   }
   function manualGrocery(item=null){
@@ -236,8 +269,8 @@
     dialog.querySelector('[name=quantity]').oninput=event=>{const text=dialog.querySelector('[name=amountText]');text.disabled=Boolean(event.target.value);text.dataset.wsFixed=text.disabled?'true':'false';};
   }
   function showGroceryResult(){ui.navigation=null;setRoute({view:'groceries'});groceries();resetPageScroll();}
-  function groceryInteraction(kind){const flow={kind,id:crypto.randomUUID(),started:Date.now(),pending:true};groceryInteractionEvent(flow,'started');return flow;}
-  function groceryInteractionEvent(flow,outcome,element=null){
+  function workspaceInteraction(kind){const flow={kind,id:crypto.randomUUID(),started:Date.now(),pending:true};workspaceInteractionEvent(flow,'started');return flow;}
+  function workspaceInteractionEvent(flow,outcome,element=null){
     if(!flow)return;const detail={kind:flow.kind,outcome,flowId:flow.id};
     if(outcome!=='started')flow.pending=false;
     if(element)RecipeAnalytics?.observe(element,'workspace_interaction','other',{...detail,_started:flow.started});
@@ -248,9 +281,9 @@
     let flow=flowFor(action),previewVersion=null,previewVisit=null,controller=null,closed=false;
     const dialog=GroceriesEditor.open({entries,skipChoose,
       loadIngredients:async entryIds=>{
-        if(previewVisit?.pending)groceryInteractionEvent(previewVisit,'cancelled');
+        if(previewVisit?.pending)workspaceInteractionEvent(previewVisit,'cancelled');
         controller?.abort();controller=new AbortController();const current=controller;
-        const timer=setTimeout(()=>current.abort(),15000),visit=groceryInteraction('groceries_preview');previewVisit=visit;
+        const timer=setTimeout(()=>current.abort(),15000),visit=workspaceInteraction('groceries_preview');previewVisit=visit;
         try{
           const response=await fetch('/api/workspace/groceries-preview',{method:'POST',headers:{authorization:window.RecipePlatform?.authHeader()||`tma ${tg?.initData||''}`,'content-type':'application/json'},body:JSON.stringify(recipeId?{recipeId,...(servings!==undefined?{servings}:{})}:{entryIds}),signal:current.signal,cache:'no-store'});
           const value=await response.json().catch(()=>({}));
@@ -258,10 +291,10 @@
           if(!Number.isSafeInteger(value.version)||!Array.isArray(value.entries))throw new Error('Не удалось прочитать ингредиенты. Повтори загрузку.');
           if(current===controller&&!closed)previewVersion=value.version;
           return value;
-        }catch(error){if(!closed&&current===controller){groceryInteractionEvent(visit,'error');RecipeAnalytics?.event('client_error','other',{flowId:visit.id,code:error.status===401?'auth':error.status?'http':error.name==='AbortError'?'timeout':'network'});}throw error;}
+        }catch(error){if(!closed&&current===controller){workspaceInteractionEvent(visit,'error');RecipeAnalytics?.event('client_error','other',{flowId:visit.id,code:error.status===401?'auth':error.status?'http':error.name==='AbortError'?'timeout':'network'});}throw error;}
         finally{clearTimeout(timer);}
       },
-      onIngredientsVisible:element=>{if(element&&previewVisit?.pending&&!closed)groceryInteractionEvent(previewVisit,'visible',element);},
+      onIngredientsVisible:element=>{if(element&&previewVisit?.pending&&!closed)workspaceInteractionEvent(previewVisit,'visible',element);},
       onSave:async selection=>{
         try{
           if(flow.failed)flow=flowFor(action);
@@ -272,7 +305,7 @@
           if(cardReturn)cardReturn.savedFlow=flow;else showGroceryResult();
         }catch(error){if(error.code==='WORKSPACE_LIMIT')error.message='Список слишком большой. Выбери меньше блюд или убери ненужные рецепты из покупок.';error.locked=Boolean(flow.conflict);error.uncertain=ui.uncertain?.id===flow.id;throw error;}
       },
-      onClose:()=>{closed=true;controller?.abort();if(previewVisit?.pending)groceryInteractionEvent(previewVisit,'cancelled');if(!flow.done&&ui.uncertain?.id!==flow.id)actionEvent(flow,'cancelled');if(ui.dialog===dialog)ui.dialog=null;observeWorkspace();}
+      onClose:()=>{closed=true;controller?.abort();if(previewVisit?.pending)workspaceInteractionEvent(previewVisit,'cancelled');if(!flow.done&&ui.uncertain?.id!==flow.id)actionEvent(flow,'cancelled');if(ui.dialog===dialog)ui.dialog=null;observeWorkspace();}
     });ui.dialog=dialog;return dialog;
   }
   function groceriesFromRecipe(selected=null,options={}){
@@ -320,10 +353,10 @@
   function groceryShareText(){const items=ui.workspace?.groceries.items||[],sources=ui.workspace?.groceries.sources||[];return 'Список покупок\n\n'+GroceriesReference.groupItems(items,sources,ui.grocerySort||'aisle').map(group=>(group.title?group.title+'\n':'')+group.items.map(item=>`${item.checked?'[x]':'[ ]'} ${item.name}${item.comment?' ('+item.comment+')':''} — ${GroceriesReference.formatAmount(item)}`).join('\n')).join('\n\n');}
   async function shareGroceries(){
     if(!ui.workspace?.groceries.items.length)return;
-    const text=groceryShareText(),flow=groceryInteraction('groceries_share');
-    if(navigator.share){try{await navigator.share({title:'Список покупок',text});groceryInteractionEvent(flow,'handed_off');return;}catch(error){if(error.name==='AbortError'){groceryInteractionEvent(flow,'cancelled');return;}}}
-    try{await navigator.clipboard.writeText(text);const message='Список скопирован';toast(message);const until=Date.now()+3500;const observe=()=>{if(workspaceToastVisible(message))groceryInteractionEvent(flow,'copied');else if(Date.now()<until&&toastEl.textContent===message)setTimeout(()=>requestAnimationFrame(observe),50);};requestAnimationFrame(observe);}
-    catch{try{const dialog=choiceDialog('Поделиться списком',[]),area=document.createElement('textarea');area.className='field';area.readOnly=true;area.rows=12;area.value=text;area.setAttribute('aria-label','Список для копирования');dialog.querySelector('.r-choice-list').append(area);const hint=document.createElement('p');hint.className='r-field-hint';hint.textContent='Выдели и скопируй список, затем отправь его в нужный чат.';area.after(hint);area.focus();area.select();groceryInteractionEvent(flow,'manual_copy_shown',area);}catch(error){groceryInteractionEvent(flow,'error');throw error;}}
+    const text=groceryShareText(),flow=workspaceInteraction('groceries_share');
+    if(navigator.share){try{await navigator.share({title:'Список покупок',text});workspaceInteractionEvent(flow,'handed_off');return;}catch(error){if(error.name==='AbortError'){workspaceInteractionEvent(flow,'cancelled');return;}}}
+    try{await navigator.clipboard.writeText(text);const message='Список скопирован';toast(message);const until=Date.now()+3500;const observe=()=>{if(workspaceToastVisible(message))workspaceInteractionEvent(flow,'copied');else if(Date.now()<until&&toastEl.textContent===message)setTimeout(()=>requestAnimationFrame(observe),50);};requestAnimationFrame(observe);}
+    catch{try{const dialog=choiceDialog('Поделиться списком',[]),area=document.createElement('textarea');area.className='field';area.readOnly=true;area.rows=12;area.value=text;area.setAttribute('aria-label','Список для копирования');dialog.querySelector('.r-choice-list').append(area);const hint=document.createElement('p');hint.className='r-field-hint';hint.textContent='Выдели и скопируй список, затем отправь его в нужный чат.';area.after(hint);area.focus();area.select();workspaceInteractionEvent(flow,'manual_copy_shown',area);}catch(error){workspaceInteractionEvent(flow,'error');throw error;}}
   }
   function itemChoices(item){choiceDialog(item.name,[...(item.manual?[{label:'Изменить продукт',run:()=>manualGrocery(item)}]:[]),{label:'Убрать из списка',run:()=>formDialog({title:'Убрать продукт?',action:'groceries.removeItem',submit:'Убрать',body:`<p>${esc(item.name)}</p>${item.manual?'':'<p class="r-field-hint">Продукт будет исключён из текущих источников списка.</p>'}`,read:()=>({itemId:item.id})})}]);}
   const paths={
@@ -636,7 +669,7 @@
     case 'manage-book':if(await canEdit()){const book=ui.workspace.collections.find(item=>item.id===ui.book);if(book)manageCollection(book);else toast('Подборка уже удалена.');}break;
     case 'recipe-actions':if(await canEdit()){const recipe=recipeById(el.dataset.recipeId);if(recipe)recipeChoices(recipe);}break;
     case 'previous-week':ui.week--;planner();break;case 'next-week':ui.week++;planner();break;
-    case 'plan-settings':if(await canEdit())choiceDialog('Моё меню',[{label:'Перейти к этой неделе',run:()=>{ui.week=0;planner();}},{label:'Составить из моих рецептов',run:autoPlan},{label:'Продукты из выбранной недели',run:groceriesFromPlan}]);break;
+    case 'plan-settings':if(await canEdit())choiceDialog('Моё меню',[{label:'Перейти к этой неделе',run:()=>{ui.week=0;planner();}},{label:'Умный план на неделю',run:autoPlan},{label:'Продукты из выбранной недели',run:groceriesFromPlan}]);break;
     case 'plan-add':if(await canEdit())choosePlanRecipe(el.dataset.date||null);break;
     case 'plan-magic':if(await canEdit())autoPlan();break;
     case 'plan-shopping':case 'plan-groceries':if(await canEdit())groceriesFromPlan();break;
@@ -659,7 +692,7 @@
     case 'check-item':if(await canEdit()){const item=ui.workspace.groceries.items.find(row=>row.id===el.dataset.itemId);if(item)await mutate(flowFor('groceries.setChecked'),{itemId:item.id,checked:!item.checked});}break;
     case 'clear-checked':if(await canEdit())clearBought();break;
     case 'reload-workspace':await ensureWorkspace(true);break;
-    case 'retry-workspace-operation':if(ui.uncertain&&!ui.saving){const flow=ui.uncertain;await mutate(flow,null);if(flow.action==='collections.saveCatalog'){await refresh();flow.inlineConfirmation=false;redrawWorkspace();actionEvent(flow,'success');}else if(flow.groceryCompletion){closeOverlay();ui.cardReturn=null;flow.inlineConfirmation=false;showGroceryResult();actionEvent(flow,'success');}}break;
+    case 'retry-workspace-operation':if(ui.uncertain&&!ui.saving){const flow=ui.uncertain;await mutate(flow,null);if(flow.payload?.smartWeek){void refresh().then(redrawWorkspace).catch(()=>{});}else if(flow.action==='collections.saveCatalog'){await refresh();flow.inlineConfirmation=false;redrawWorkspace();actionEvent(flow,'success');}else if(flow.groceryCompletion){closeOverlay();ui.cardReturn=null;flow.inlineConfirmation=false;showGroceryResult();actionEvent(flow,'success');}}break;
     case 'catalog-prev':case 'catalog-next':ui.catalogPage=Math.max(1,Math.min(ui.catalog.pages,ui.catalogPage+(a==='catalog-next'?1:-1)));void loadCatalog(true,true);break;
     case 'discovery-filter':{const group=ui.discoveryGroups.find(g=>g.id===el.dataset.group);if(group)RecipeDiscovery.open(group,ui.discoverySelected[group.id],values=>{ui.discoverySelected[group.id]=values;ui.catalogFilter=null;ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);});break;}
     case 'discovery-clear':ui.discoverySelected={};ui.catalogFilter=null;ui.catalogQuery='';ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;

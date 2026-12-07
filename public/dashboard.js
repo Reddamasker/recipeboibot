@@ -289,6 +289,13 @@ function renderProductAnalytics(data) {
         'Сообщение клиента об успехе отдельно не подтверждает запись. Во второй колонке исходов — отмена или ошибка без наблюдаемого начала, либо успех без начала или серверной записи. Потеря телеметрии и отмена до отправки могут давать такие наблюдения; они не объявляются ошибками сохранения. Очередь не блокирует действия.');
     }
     const interactions=workspace?.interactions,preview=interactions?.kinds.groceries_preview,share=interactions?.kinds.groceries_share;
+    const plannerLabels={smart_plan_preview:'Открыть черновик',smart_plan_redo:'Подобрать заново',smart_plan_replace:'Заменить ужин',smart_plan_add:'Заполнить день',smart_plan_remove:'Освободить день'};
+    const plannerRows=interactions?.smartPlanSince ? Object.entries(plannerLabels).map(([kind,label])=>{
+      const r=interactions.kinds[kind];
+      return [label,r.started,r.matchedVisible,r.cancelled,r.errors,seconds(r.visibleTiming.p50),seconds(r.visibleTiming.p95)];
+    }) : [];
+    table('Умный план на неделю',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],plannerRows,
+      interactions?.smartPlanSince?'Сбор с '+new Date(interactions.smartPlanSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый показ связан с началом того же действия. Подтверждение недели учитывается в строке «Применить план», перенос продуктов — в строке «Добавить покупки из меню».':'Данные планировщика для этой версии платформы недоступны.');
     table('Предпросмотр продуктов',['Начали','Видимые показы / с началом','Отменили','Ошибки','Исходы без начала','Замеры','Медиана / 95% быстрее'],
       preview?[[preview.started,preview.visible+' / '+preview.matchedVisible,preview.cancelled,preview.errors,preview.unmatchedOutcomes,preview.visibleTiming.samples,seconds(preview.visibleTiming.p50)+' / '+seconds(preview.visibleTiming.p95)]]:[],
       interactions?'Отдельный сбор с '+new Date(interactions.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Один запрос предпросмотра — один случайный ID. Время считается только при начале и реально видимом результате с тем же ID и аккаунтом; повторы исхода не добавляют замер. Скрытый список не является показом. Предпросмотр ничего не сохраняет и не входит в ожидание полного рецепта. Старые данные не восстановлены; фильтры аккаунтов и размещения сохранены.':'Эта версия платформы ещё не передаёт отдельные данные предпросмотра; отсутствие данных не означает ноль.');

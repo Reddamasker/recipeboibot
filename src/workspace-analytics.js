@@ -2,8 +2,11 @@
 // Recipe names, ingredient text and planned dates belong to operational storage.
 export const workspaceFeatures = Object.freeze(['collections', 'meal_plan', 'groceries']);
 export const workspaceClientEvents = Object.freeze(['workspace_view', 'workspace_action', 'workspace_interaction']);
+const plannerKinds = ['smart_plan_preview', 'smart_plan_redo', 'smart_plan_replace', 'smart_plan_add', 'smart_plan_remove'];
+const previewOutcomes = Object.freeze(['started', 'visible', 'cancelled', 'error']);
 export const workspaceInteractionOutcomes = Object.freeze({
-  groceries_preview: Object.freeze(['started', 'visible', 'cancelled', 'error']),
+  ...Object.fromEntries(plannerKinds.map(kind => [kind, previewOutcomes])),
+  groceries_preview: previewOutcomes,
   groceries_share: Object.freeze(['started', 'copied', 'handed_off', 'manual_copy_shown', 'cancelled', 'error'])
 });
 export const workspaceActions = Object.freeze({
@@ -68,7 +71,7 @@ function timing(values) {
 }
 
 // events are already filtered by the parent product report's account/source cohort.
-export function workspaceReport(events, trackingSince, interactionsSince = null) {
+export function workspaceReport(events, trackingSince, interactionsSince = null, smartPlanSince = null) {
   const features = Object.fromEntries(workspaceFeatures.map(feature => [feature, {
     ...Object.fromEntries(counters.map(key => [key, 0])),
     visibleTiming: timing([]),
@@ -130,20 +133,23 @@ export function workspaceReport(events, trackingSince, interactionsSince = null)
     report.unobserved = report.serverConfirmed - report.visibleConfirmed;
     report.visibleTiming = timing(visibleDurations.get(feature));
   }
-  return { trackingSince, features, interactions: interactionsSince ? workspaceInteractionReport(events, interactionsSince) : null };
+  return { trackingSince, features, interactions: interactionsSince ? workspaceInteractionReport(events, interactionsSince, smartPlanSince) : null };
 }
 
-export function workspaceInteractionReport(events, trackingSince) {
+export function workspaceInteractionReport(events, trackingSince, smartPlanSince = null) {
+  const previewKinds = smartPlanSince ? ['groceries_preview', ...plannerKinds] : ['groceries_preview'];
+  const durations = Object.fromEntries(previewKinds.map(kind => [kind, []]));
   const kinds = {
-    groceries_preview: { started: 0, visible: 0, matchedVisible: 0, cancelled: 0, errors: 0, unmatchedOutcomes: 0, visibleTiming: timing([]) },
+    ...Object.fromEntries(previewKinds.map(kind => [kind, { started: 0, visible: 0, matchedVisible: 0, cancelled: 0, errors: 0, unmatchedOutcomes: 0, visibleTiming: timing([]) }])),
     groceries_share: { started: 0, copied: 0, handedOff: 0, manualCopyShown: 0, cancelled: 0, errors: 0, unmatchedOutcomes: 0 }
-  }, flows = new Map(), durations = [];
+  }, flows = new Map();
   for (const row of events) {
     if (row.event !== 'workspace_interaction' || !row.user_id || row.created_at < trackingSince) continue;
     let detail;
     try {
       detail = workspaceEventFields({ ...JSON.parse(row.detail_json), event: row.event, step: row.step, flowId: row.flow_id, durationMs: row.duration_ms });
     } catch { continue; }
+    if (!Object.hasOwn(kinds, detail.kind) || plannerKinds.includes(detail.kind) && row.created_at < smartPlanSince) continue;
     const key = JSON.stringify([row.user_id, detail.kind, row.flow_id]);
     if (!flows.has(key)) flows.set(key, { kind: detail.kind });
     const flow = flows.get(key);
@@ -156,30 +162,36 @@ export function workspaceInteractionReport(events, trackingSince) {
       report[counter[outcome]]++;
       if (outcome !== 'started' && !flow.started) report.unmatchedOutcomes++;
     }
-    if (flow.kind === 'groceries_preview' && flow.started && flow.visible) {
-      report.matchedVisible++;durations.push(flow.visible.duration_ms);
+    if (flow.started && flow.visible) {
+      report.matchedVisible++;durations[flow.kind].push(flow.visible.duration_ms);
     }
   }
-  kinds.groceries_preview.visibleTiming = timing(durations);
-  return { trackingSince, kinds };
+  for (const kind of previewKinds) kinds[kind].visibleTiming = timing(durations[kind]);
+  return smartPlanSince ? { trackingSince, smartPlanSince, kinds } : { trackingSince, kinds };
 }
 
 const exact = (object, keys) => object && typeof object === 'object' && !Array.isArray(object)
   && Object.keys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key));
 export function validWorkspaceInteractions(value) {
-  if (!exact(value, ['trackingSince', 'kinds']) || typeof value.trackingSince !== 'string'
-    || value.trackingSince.length > 40 || !Number.isFinite(Date.parse(value.trackingSince))
-    || !exact(value.kinds, ['groceries_preview', 'groceries_share'])) return false;
-  const p = value.kinds.groceries_preview, s = value.kinds.groceries_share;
+  const validDate = date => typeof date === 'string' && date.length <= 40 && Number.isFinite(Date.parse(date));
+  const hasPlanner = exact(value, ['trackingSince', 'smartPlanSince', 'kinds']);
+  if ((!hasPlanner && !exact(value, ['trackingSince', 'kinds'])) || !validDate(value.trackingSince)
+    || hasPlanner && !validDate(value.smartPlanSince)) return false;
+  const previewKinds = hasPlanner ? ['groceries_preview', ...plannerKinds] : ['groceries_preview'];
+  if (!exact(value.kinds, [...previewKinds, 'groceries_share'])) return false;
+  const s = value.kinds.groceries_share;
   const previewCounters = ['started', 'visible', 'matchedVisible', 'cancelled', 'errors', 'unmatchedOutcomes'];
   const shareCounters = ['started', 'copied', 'handedOff', 'manualCopyShown', 'cancelled', 'errors', 'unmatchedOutcomes'];
-  if (!exact(p, [...previewCounters, 'visibleTiming']) || !previewCounters.every(key => count(p[key]))
-    || p.matchedVisible > Math.min(p.started, p.visible) || p.unmatchedOutcomes > p.visible + p.cancelled + p.errors
-    || !exact(s, shareCounters) || !shareCounters.every(key => count(s[key]))
+  if (!exact(s, shareCounters) || !shareCounters.every(key => count(s[key]))
     || s.unmatchedOutcomes > s.copied + s.handedOff + s.manualCopyShown + s.cancelled + s.errors) return false;
-  const t = p.visibleTiming;
-  return exact(t, ['samples', 'p50', 'p95']) && t.samples === p.matchedVisible
-    && (t.samples === 0 ? t.p50 === null && t.p95 === null : duration(t.p50) && duration(t.p95) && t.p50 <= t.p95);
+  return previewKinds.every(kind => {
+    const p = value.kinds[kind];
+    if (!exact(p, [...previewCounters, 'visibleTiming']) || !previewCounters.every(key => count(p[key]))
+      || p.matchedVisible > Math.min(p.started, p.visible) || p.unmatchedOutcomes > p.visible + p.cancelled + p.errors) return false;
+    const t = p.visibleTiming;
+    return exact(t, ['samples', 'p50', 'p95']) && t.samples === p.matchedVisible
+      && (t.samples === 0 ? t.p50 === null && t.p95 === null : duration(t.p50) && duration(t.p95) && t.p50 <= t.p95);
+  });
 }
 export function validWorkspaceReport(value) {
   if (!(exact(value, ['trackingSince', 'features']) || exact(value, ['trackingSince', 'features', 'interactions'])) || typeof value.trackingSince !== 'string'

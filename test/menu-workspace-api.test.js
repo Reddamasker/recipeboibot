@@ -10,6 +10,8 @@ Object.assign(process.env, { DATABASE_PATH: file, BOT_PLATFORM: platform, TEST_C
   APP_URL: 'https://test-recipes.example.test', DINNER_LLM_ENABLED: 'false', DINNER_IMAGES_ENABLED: 'false', OPENAI_API_KEY: 'disabled', OPENAI_HTTPS_PROXY: '' });
 const { db, upsertTelegramUser, allowUser, createRecipe, getRecipe } = await import('../src/db.js');
 const { createServer } = await import('../src/server.js');
+const { getFoodProfile, saveFoodProfile } = await import('../src/dinner-store.js');
+const { plannerScore } = await import('../src/smart-meal-plan.js');
 const { makeTelegramInitData } = await import('../src/security.js');
 let server, base, serial = 719400000;
 function account() {
@@ -25,6 +27,103 @@ async function request(who, body = null, status = 200) {
 }
 test.before(async () => { server = createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${server.address().port}`; });
 test.after(async () => { await new Promise(resolve => server.close(resolve)); db.close(); for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true }); });
+
+async function weeklyPreview(who, weekStart, status = 200) {
+  const res = await fetch(base + '/api/workspace/smart-plan-preview', { method: 'POST',
+    headers: { ...(who ? { authorization: who.authorization } : {}), 'content-type': 'application/json' }, body: JSON.stringify({ weekStart }) });
+  const value = await res.json();
+  assert.equal(res.status, status, JSON.stringify(value));
+  return value;
+}
+
+test('smart dinners distinguish standalone drinks, desserts and preparations from dishes containing those ingredients', () => {
+  const score = (title, tags = [], ingredients = [{ name: 'Мука' }]) => plannerScore({ title, tags, ingredients,
+    id: 'fixture', prepMinutes: 10, cookMinutes: 15, servings: 2, steps: [{ text: 'Приготовьте по рецепту.' }] }, {});
+  for (const [title, tags] of [['Компот из боярышника'], ['Пшенное молочко', ['напиток']], ['Настойка из калины'],
+    ['Пряный кленово-бурбонный фиц с шампанским', ['коктейль']], ['Домашнее взбитое коричневое масло', ['масло']],
+    ['Яблочная шарлотка'], ['Яблочный штрудель с творогом', ['dessert']], ['Простой яблочный пирог'],
+    ['Хрустящие малосольные огурцы с зеленью'], ['Сливочный соус для пасты'], ['Белый соус'], ['Торт медовый']]) {
+    assert.equal(score(title, tags), null, title);
+  }
+  for (const [title, tags] of [['Куриная печень с соусом', ['соус']], ['Рыба в маринаде'], ['Суп с квашеной капустой'],
+    ['Паста с чесночным маслом', ['масло']], ['Салат со сладким перцем'], ['Штрудель с капустой'],
+    ['Тортилья с курицей'], ['Тортеллини с сыром']]) assert.ok(score(title, tags), title);
+});
+
+test('smart week preview respects calendar, ownership and food preferences without saving drafts', async () => {
+  const a = account(), b = account(), week = '2026-12-28';
+  const dinner = { status: 'ready', title: 'Гречка с луком', servings: 2, cookMinutes: 18, prepMinutes: 2,
+    ingredients: [{ name: 'Гречка', quantity: 150, unit: 'г' }, { name: 'Лук' }], steps: [{ text: 'Сварить гречку' }] };
+  const own = createRecipe(a.user.id, dinner), foreign = createRecipe(b.user.id, { ...dinner, title: 'Чужой рецепт' });
+  const excluded = createRecipe(a.user.id, { ...dinner, title: 'Гречка с шампиньонами', ingredients: [{ name: 'Шампиньоны' }] });
+  const draft = createRecipe(a.user.id, { ...dinner, status: 'draft', title: 'Черновой рецепт' });
+  saveFoodProfile(a.user.id, { ...getFoodProfile(a.user.id), householdSize: 4, excludedIngredients: ['грибы'] });
+  await request(a, command(0, 'plan.add', { date: week, meal: 'dinner', kind: 'note', note: 'Готовит семья' }));
+  const before = db.prepare('SELECT total_changes() n').get().n;
+  await weeklyPreview(null, week, 401);
+  for (const start of ['2026-12-29', '2026-02-30', 'not-a-date']) await weeklyPreview(a, start, 400);
+  const preview = await weeklyPreview(a, week);
+  assert.equal(db.prepare('SELECT total_changes() n').get().n, before);
+  assert.equal(preview.version, 1); assert.equal(preview.days.length, 7); assert.equal(preview.days.at(-1).date, '2027-01-03');
+  assert.deepEqual(preview.days[0], { date: week, occupied: true, existingTitle: 'Готовит семья' });
+  assert.equal(preview.candidates[0].recipeId, own.id); assert.equal(preview.candidates[0].servings, 4);
+  assert.ok(preview.candidates.some(item => item.catalogId));
+  assert.ok(preview.candidates.every(item => ![foreign.id, excluded.id, draft.id].includes(item.recipeId) && !item.ingredients && !item.steps));
+  assert.equal(new Set(preview.candidates.map(item => item.title)).size, preview.candidates.length);
+
+  const pick = preview.candidates.find(item => item.catalogId);
+  const initialRecipes = db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(a.user.id).n;
+  const publicEntry = { date: '2026-12-29', meal: 'dinner', servings: pick.servings, catalogId: pick.catalogId };
+  const ownEntry = { date: '2026-12-30', meal: 'dinner', servings: 4, recipeId: own.id };
+  saveFoodProfile(a.user.id, { ...getFoodProfile(a.user.id), excludedIngredients: ['грибы', 'гречка'] });
+  const stale = await request(a, command(1, 'plan.apply', { smartWeek: week, entries: [publicEntry, ownEntry] }), 409);
+  assert.equal(stale.code, 'SMART_PLAN_CHANGED');
+  saveFoodProfile(a.user.id, { ...getFoodProfile(a.user.id), excludedIngredients: ['грибы'] });
+  for (const [invalid, status] of [[{ ...ownEntry, date: week }, 409], [{ ...ownEntry, date: '2027-01-04' }, 400],
+    [{ ...ownEntry, recipeId: foreign.id }, 404], [{ ...publicEntry, catalogId: 'made-up-recipe' }, 404]]) {
+    await request(a, command(1, 'plan.apply', { smartWeek: week, entries: [publicEntry, invalid] }), status);
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(a.user.id).n, initialRecipes);
+  assert.equal(db.prepare('SELECT count(*) n FROM catalog_recipe_grants WHERE user_id=?').get(a.user.id).n, 0);
+  const confirm = command(1, 'plan.apply', { smartWeek: week, entries: [publicEntry, ownEntry] });
+  const result = await request(a, confirm);
+  assert.equal(result.version, 2); assert.equal(result.plan.length, 3);
+  assert.deepEqual(result.operation.result.entryIds, result.plan.slice(1).map(entry => entry.id));
+  assert.equal(result.plan[1].recipe.title, pick.title); assert.equal(result.plan[2].recipeId, own.id);
+  const savedDinner = getRecipe(a.user.id, result.plan[1].recipeId);
+  assert.ok(savedDinner.ingredients.every(item => item.name)); assert.ok(savedDinner.steps.every(step => step.text));
+  assert.ok(savedDinner.ingredients.length && savedDinner.steps.length);
+  const replay = await request(a, confirm);
+  assert.equal(replay.operation.replayed, true); assert.deepEqual(replay.operation.result, result.operation.result);
+  assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(a.user.id).n, initialRecipes + 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM catalog_recipe_grants WHERE user_id=?').get(a.user.id).n, 1);
+  assert.equal((await weeklyPreview(a, week)).candidates.some(item => item.recipeId === own.id || item.catalogId === pick.catalogId), false);
+  const emptyLibrary = await weeklyPreview(account(), week);
+  assert.ok(emptyLibrary.candidates.length >= 7 && emptyLibrary.candidates.every(item => item.catalogId));
+  db.prepare('INSERT INTO first_dinner_previews(user_id,trial_gate) VALUES(?,1)').run(b.user.id);
+  assert.ok((await weeklyPreview(b, week)).candidates.every(item => !item.recipeId));
+});
+
+test('large personal library fills the replacement pool after exclusions, every choice refers to a readable personal recipe', async () => {
+  const a = account(), ids = new Set(), week = '2027-01-04';
+  saveFoodProfile(a.user.id, { ...getFoodProfile(a.user.id), excludedIngredients: ['грибы'] });
+  for (let index = 0; index < 65; index++) {
+    const excluded = index < 8, ingredient = excluded ? 'Шампиньоны' : 'Рис';
+    const recipe = createRecipe(a.user.id, { status: 'ready', title: 'Вариант ужина ' + index, servings: 2, cookMinutes: 20, prepMinutes: 2,
+      ingredients: [{ name: ingredient, quantity: 150, unit: 'г' }], steps: [{ text: 'Тушить на медленном огне.' }] });
+    if (!excluded) ids.add(recipe.id);
+  }
+  const preview = await weeklyPreview(a, week);
+  assert.equal(preview.candidates.length, 56);
+  assert.ok(preview.candidates.every(item => ids.has(item.recipeId) && getRecipe(a.user.id, item.recipeId).steps.length));
+  assert.equal(new Set(preview.candidates.map(item => item.recipeId)).size, 56);
+  const replacement = preview.candidates.at(-1), confirm = command(0, 'plan.apply', { smartWeek: week,
+    entries: [{ recipeId: replacement.recipeId, servings: replacement.servings, date: week, meal: 'dinner' }] });
+  const saved = await request(a, confirm);
+  assert.equal(saved.plan[0].recipe.title, replacement.title);
+  const groceries = await request(a, command(saved.version, 'groceries.fromPlan', { entryIds: saved.operation.result.entryIds }));
+  assert.equal(groceries.groceries.items[0].name, 'Рис'); assert.equal(groceries.groceries.items[0].quantity, 150);
+});
 
 test('menu notes, optional meals and cooked use the private workspace API without recipe gates or AI leakage', async () => {
   const a = account(), b = account(), saved = createRecipe(a.user.id, { status: 'ready', title: 'Закрытый рис', servings: 2,

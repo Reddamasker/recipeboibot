@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { plannerScore, smartWeekDates, weeklyCandidates } from './smart-meal-plan.js';
 
 // Private operational state. Ingredient names and recipe contents belong here,
 // never in product analytics. Ingredient/step/serving data is never modified.
@@ -19,7 +20,7 @@ const fields = {
   'collections.updateCard': ['recipeId', 'pinned', 'cooked', 'rating', 'notes', 'tags'],
   'collections.setPhoto': ['recipeId', 'mime', 'value'], 'collections.removePhoto': ['recipeId'],
   'plan.add': planFields, 'plan.update': ['entryId', ...planFields],
-  'plan.delete': ['entryId'], 'plan.apply': ['entries'],
+  'plan.delete': ['entryId'], 'plan.apply': ['entries', 'smartWeek'],
   'groceries.addManual': ['name', 'quantity', 'unit', 'amountText'],
   'groceries.updateManual': ['itemId', 'name', 'quantity', 'unit', 'amountText'],
   'groceries.fromRecipe': ['recipeId', 'servings', 'restoreExcluded', 'ingredientKeys', 'recipeRevision'],
@@ -117,7 +118,7 @@ function recipeIngredients(recipe, servings) {
   });
 }
 
-export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, saveCatalogRecipe = null, cardStore = null, now = () => new Date().toISOString(), newId = randomUUID } = {}) {
+export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, saveCatalogRecipe = null, planner = null, cardStore = null, now = () => new Date().toISOString(), newId = randomUUID } = {}) {
   db.exec(`CREATE TABLE IF NOT EXISTS recipe_workspaces (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     version INTEGER NOT NULL DEFAULT 0 CHECK(version>=0), data_json TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -192,6 +193,23 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
     };
   }
   function read(userId) { requireUser(userId); return snapshot(userId, load(userId)); }
+  async function smartPlanPreview(userId, input) {
+    requireUser(userId);
+    if (!planner || !plain(input) || Object.keys(input).some(key => key !== 'weekStart')) throw fail('Выберите неделю для меню.');
+    const dates = smartWeekDates(input.weekStart);
+    const { state, version } = load(userId);
+    const week = state.plan.filter(entry => dates.includes(entry.date));
+    const titles = new Map(week.filter(entry => entry.recipeId).map(entry => [entry.recipeId, summary(userId, entry.recipeId)?.title]));
+    const days = dates.map(date => {
+      const dinner = week.find(entry => entry.date === date && entry.meal === 'dinner');
+      return { date, occupied: Boolean(dinner), existingTitle: dinner?.note || titles.get(dinner?.recipeId) || null };
+    });
+    const candidates = days.every(day => day.occupied) ? [] : await weeklyCandidates({
+      saved: planner.saved(userId), catalog: planner.catalog(), context: planner.context(userId),
+      cardMetadata: cardStore?.list(userId) || {}, usedTitles: [...titles.values()], seed: userId + ':' + input.weekStart
+    });
+    return { version, days, candidates };
+  }
   function strictEntryIds(value) {
     if (!Array.isArray(value) || !value.length || value.length > 60) throw fail('Выберите от 1 до 60 записей меню.');
     value.forEach(id => identifier(id, 'запись меню'));
@@ -303,6 +321,14 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
     return { name: text(data.name, 'название продукта', 250), quantity: q,
       unit: text(data.unit ?? '', 'единицу измерения', 40, false), amountText: q != null ? '' : text(data.amountText ?? '', 'количество', 100, false) };
   }
+  function saveCatalog(userId, catalogId, operationId) {
+    if (typeof catalogId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,99}$/.test(catalogId)) throw fail('Проверьте рецепт каталога.');
+    if (typeof saveCatalogRecipe !== 'function') throw fail('Сохранение из каталога недоступно.', 422, 'CATALOG_UNAVAILABLE');
+    // The catalog callback's savepoint nests inside the workspace transaction.
+    const saved = saveCatalogRecipe(userId, catalogId, { flowId: operationId });
+    if (saved && typeof saved.then === 'function') throw new Error('Workspace saveCatalogRecipe must be synchronous');
+    return personalRecipe(userId, saved?.recipe?.id);
+  }
   function execute(state, userId, input, timestamp) {
     const action = input.action;
     if (action === 'collections.archiveRecipe') {
@@ -327,15 +353,8 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
       return cardStore.update(userId, input.recipeId, Object.fromEntries(['pinned', 'cooked', 'rating', 'notes', 'tags'].filter(key => own(input, key)).map(key => [key, input[key]])));
     }
     if (action === 'collections.saveCatalog') {
-      if (typeof input.catalogId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,99}$/.test(input.catalogId)) throw fail('Проверьте рецепт каталога.');
-      if (typeof saveCatalogRecipe !== 'function') throw fail('Сохранение из каталога недоступно.', 422, 'CATALOG_UNAVAILABLE');
-      // The trusted callback must use this same database synchronously. Its
-      // savepoint nests inside our transaction, so recipe/grant/idempotency
-      // writes commit together. No editable recipe fields grant access.
       const before = db.prepare('SELECT total_changes() AS n').get().n;
-      const saved = saveCatalogRecipe(userId, input.catalogId, { flowId: input.operationId });
-      if (saved && typeof saved.then === 'function') throw new Error('Workspace saveCatalogRecipe must be synchronous');
-      const recipe = personalRecipe(userId, saved?.recipe?.id);
+      const recipe = saveCatalog(userId, input.catalogId, input.operationId);
       // Includes new catalog grants and restoring an archived copy, even when
       // the callback reuses an existing recipe and state JSON stays unchanged.
       return { count: 1, recipeId: recipe.id, changed: db.prepare('SELECT total_changes() AS n').get().n > before };
@@ -354,13 +373,28 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
     if (action === 'plan.add') { state.plan.push(planEntry(userId, Object.fromEntries(fields[action].filter(key => own(input, key)).map(key => [key, input[key]])), timestamp)); return 1; }
     if (action === 'plan.apply') {
       if (!Array.isArray(input.entries) || !input.entries.length || input.entries.length > 60) throw fail('За один раз можно добавить от 1 до 60 записей меню.');
+      const dates = own(input, 'smartWeek') ? smartWeekDates(input.smartWeek) : null;
+      if (dates && (!planner || input.entries.length > 7)) throw fail('Выберите до семи ужинов для этой недели.');
+      const context = dates && planner.context(userId);
       const occupied = new Set(state.plan.map(row => row.date + ':' + (row.meal ?? null)));
       const entries = input.entries.map(row => {
-        const entry = planEntry(userId, row, timestamp), slot = entry.date + ':' + entry.meal;
+        let fields = row;
+        if (dates) {
+          if (!plain(row) || !dates.includes(row.date) || row.meal !== 'dinner' || own(row, 'catalogId') === own(row, 'recipeId')
+            || Object.keys(row).some(key => !['date', 'meal', 'recipeId', 'catalogId', 'servings'].includes(key))) throw fail('Проверьте выбранные ужины.');
+          const fromCatalog = own(row, 'catalogId');
+          const recipe = fromCatalog ? saveCatalog(userId, row.catalogId, input.operationId) : personalRecipe(userId, row.recipeId);
+          if (!plannerScore({ ...recipe, userSaved: !fromCatalog }, context)) {
+            throw fail('Рецепт или ваши предпочтения изменились. Подберите меню заново.', 409, 'SMART_PLAN_CHANGED');
+          }
+          fields = { date: row.date, meal: row.meal, recipeId: recipe.id, ...(own(row, 'servings') ? { servings: row.servings } : {}) };
+        }
+        const entry = planEntry(userId, fields, timestamp), slot = entry.date + ':' + entry.meal;
         if (occupied.has(slot)) throw fail('Этот приём пищи уже запланирован. Обновите предварительный план.', 409, 'PLAN_SLOT_OCCUPIED');
         occupied.add(slot); return entry;
       });
-      state.plan.push(...entries); return entries.length;
+      state.plan.push(...entries);
+      return dates ? { count: entries.length, entryIds: entries.map(entry => entry.id) } : entries.length;
     }
     if (action === 'plan.update' || action === 'plan.delete') {
       const row = found(state.plan, input.entryId, 'Запись меню');
@@ -458,6 +492,7 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
       const currentItems = shoppingItems(state);
       state.groceries.checks = Object.fromEntries(currentItems.map(item => [item.id, { checked: item.checked, signature: item.signature }]));
       const changed = before !== canonical(state) || Boolean(outcome?.changed), result = { changed, count,
+        ...(outcome?.entryIds ? { entryIds: outcome.entryIds } : {}),
         ...(outcome?.recipeId ? { recipeId: outcome.recipeId } : {}) };
       if (changed) {
         const serialized = JSON.stringify(state);
@@ -471,5 +506,5 @@ export function createRecipeWorkspace(db, { getRecipe = null, archiveRecipe, sav
       db.exec('COMMIT'); return response;
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  return Object.freeze({ read, mutate, groceriesPreview });
+  return Object.freeze({ read, mutate, groceriesPreview, smartPlanPreview });
 }
