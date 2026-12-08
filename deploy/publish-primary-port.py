@@ -1,4 +1,4 @@
-"""Make 8443 the public website origin, preserving the active releases and callbacks."""
+"""Serve the public site independently on both HTTPS ports, preserving releases and callbacks."""
 import argparse
 import contextlib
 import fcntl
@@ -16,16 +16,21 @@ import time
 
 SITE = Path('/etc/nginx/sites-available/dishfinder.ru')
 HOST = 'dishfinder.ru'
-ORIGIN = 'https://dishfinder.ru:8443'
+STANDARD = 'https://' + HOST
+ALTERNATE = STANDARD + ':8443'
 MAPS = re.compile(r'^# BEGIN Dishfinder public site origin\n.*?^# END Dishfinder public site origin\n', re.S | re.M)
-REDIRECT = '    if ($dishfinder_public_redirect) { return 308 $dishfinder_public_redirect; }\n'
+OLD_REDIRECT = '    if ($dishfinder_public_redirect) { return 308 $dishfinder_public_redirect; }\n'
+HOST_REDIRECT = '    add_header Cache-Control no-store always;\n'
+TARIFF_REDIRECT = ('    add_header Cache-Control $dishfinder_redirect_cache always;\n'
+                   '    if ($dishfinder_tariff_url) { return 307 $dishfinder_tariff_url; }\n')
 PORTS = {80: 80, 443: 443, 8443: 8443}
 
 
 def build_candidate(current):
     template = Path(__file__).with_name('dishfinder-local.conf').read_text()
     maps = MAPS.search(template)[0]
-    edited = MAPS.sub('', current).lstrip('\n').replace(REDIRECT, '')
+    edited = MAPS.sub('', current).lstrip('\n').replace(OLD_REDIRECT, '')
+    edited = edited.replace(TARIFF_REDIRECT, '').replace(HOST_REDIRECT, '')
     # Keep the application, static landing, certificate and callback configuration in place.
     server_names = re.findall(r'^    server_name (.+?);$', edited, re.M)
     if (server_names.count(HOST) not in (1, 2) or server_names.count('www.' + HOST) != 1
@@ -35,7 +40,11 @@ def build_candidate(current):
     www = '    server_name www.dishfinder.ru;'
     if '    listen 8443 ssl;\n' + www not in edited:
         edited = edited.replace(www, '    listen 8443 ssl;\n' + www)
-    edited = re.sub(r'^    server_name .+?;\n', lambda m: m[0] + REDIRECT, edited, flags=re.M)
+    edited = re.sub(r'^    server_name (.+?);\n',
+                    lambda m: m[0] + (TARIFF_REDIRECT if m[1] == HOST else HOST_REDIRECT),
+                    edited, flags=re.M)
+    edited = edited.replace('return 301 https://dishfinder.ru$request_uri;',
+                            'return 307 $dishfinder_https_origin$request_uri;')
     # The static landing's analytics endpoint validates the complete browser Origin.
     edited = edited.replace('POST:https://dishfinder[.]ru:(?:view|telegram|max)',
                             'POST:https://dishfinder[.]ru(?::8443)?:(?:view|telegram|max)')
@@ -52,30 +61,31 @@ def exchange(ports, port, path, *, host=HOST, method='GET', authority=None):
             conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=host)
         conn.request(method, path, headers={'Host': authority or name, 'User-Agent': 'Dishfinder preview verification'})
         response = conn.getresponse()
-        return response.status, response.getheader('Location'), response.read()
+        return response.status, response.headers, response.read()
 
 
 def verify(ports):
     status, _, body = exchange(ports, 8443, '/', authority=HOST)
     if status != 200 or b'id="landing"' not in body:
-        raise RuntimeError('Primary listener must serve the site even when Host omits the port')
+        raise RuntimeError('Alternate listener must serve the site even when Host omits the port')
     public = '/recipes/?utm_source=port-check&term=a%20b'
     for port, host, path, target in [
-            (80, HOST, '/', ORIGIN + '/'),
-            (80, 'www.' + HOST, public, ORIGIN + public),
-            (443, HOST, public, ORIGIN + public),
-            (443, HOST, '/?campaign=sample', ORIGIN + '/?campaign=sample'),
-            (443, 'www.' + HOST, '/privacy.html', ORIGIN + '/privacy.html'),
-            (8443, 'www.' + HOST, '/', ORIGIN + '/'),
-            (8443, HOST, '/tariffs.html?source=old', ORIGIN + '/?source=old#pricing')]:
-        status, location, _ = exchange(ports, port, path, host=host, method='HEAD')
-        if (status, location) != (308, target):
-            raise RuntimeError(f'{host}:{port}{path}: expected canonical redirect, got {status} {location}')
+            (80, HOST, '/', STANDARD + '/'),
+            (80, 'www.' + HOST, public, STANDARD + public),
+            (443, 'www.' + HOST, '/privacy.html', STANDARD + '/privacy.html'),
+            (8443, 'www.' + HOST, '/', ALTERNATE + '/'),
+            (443, HOST, '/tariffs.html?source=old', STANDARD + '/?source=old#pricing'),
+            (8443, HOST, '/tariffs.html?source=old', ALTERNATE + '/?source=old#pricing')]:
+        status, headers, _ = exchange(ports, port, path, host=host, method='HEAD')
+        if (status, headers['Location'], headers['Cache-Control']) != (307, target, 'no-store'):
+            raise RuntimeError(f'{host}:{port}{path}: unexpected redirect or cache policy ({status})')
     for port, path, expected, marker in [
             (80, '/.well-known/acme-challenge/dishfinder-primary-port-probe', 404, b''),
             (443, '/api/max/webhook', 405, b''), (443, '/payment/fail', 200, b''),
             (443, '/api/internal/catalog-handoff/key', 200, b''),
             (443, '/api/me', 401, b''),
+            (443, '/', 200, b'id="landing"'), (443, '/?campaign=sample', 200, b'id="landing"'),
+            (443, public, 200, b'<title>'), (443, '/privacy.html', 200, b'<title>'),
             (443, '/app', 200, b'telegram-entry'),
             (443, '/?view=collection', 200, b'telegram-entry'),
             (443, '/index.html?other=1&%76iew=collection', 200, b'telegram-entry'),
@@ -101,8 +111,8 @@ def stage(config, directory):
             return ''
         return f'    listen 127.0.0.1:{ports[int(match[2])]}{match[3] or ""};\n'
     config = listeners.sub(local, config)
-    # Keep the new listener as the primary origin even when a proxy omits the port in Host.
-    config = config.replace('^dishfinder[.]ru:8443:', f'^dishfinder[.]ru:{ports[8443]}:')
+    config = config.replace('    8443 https://dishfinder.ru:8443;',
+                            f'    {ports[8443]} https://dishfinder.ru:8443;')
     if re.search(r'^\s*listen (?!127[.]0[.]0[.]1:)', config, re.M):
         raise ValueError('Unexpected public listener in isolated check')
     path = directory / 'probe.conf'
@@ -175,7 +185,7 @@ def run(apply):
         install(before)
         reload_nginx()
         raise
-    print('Primary website origin verified:', ORIGIN)
+    print('Verified both website origins:', STANDARD, ALTERNATE)
 
 
 if __name__ == '__main__':

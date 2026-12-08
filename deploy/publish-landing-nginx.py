@@ -57,6 +57,20 @@ def atomic_site(data):
     os.replace(temp, SITE)
 
 
+def verify_public_documents(document):
+    for port in (443, 8443):
+        for _ in range(30):
+            result = subprocess.run([
+                'curl', '-fsS', '--max-time', '3', '--noproxy', '*',
+                '--resolve', f'{HOST}:{port}:127.0.0.1', '-A', PROBE, f'https://{HOST}:{port}/'
+            ], stdout=subprocess.PIPE)
+            if result.returncode == 0 and result.stdout == document:
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError(f'New HTTPS document did not become visible on port {port}')
+
+
 def publish(args):
     previous = SITE.read_bytes()
     config = previous.decode()
@@ -141,13 +155,7 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         atomic_site(candidate.encode())
         subprocess.run(['nginx', '-t'], check=True)
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
-        for _ in range(30):
-            body = subprocess.check_output(['curl', '-fsS', '--noproxy', '*', '--resolve', HOST + ':8443:127.0.0.1', '-A', PROBE, 'https://' + HOST + ':8443/'])
-            if body == document:
-                break
-            time.sleep(0.2)
-        else:
-            raise RuntimeError('New HTTPS document did not become visible')
+        verify_public_documents(document)
         next_cron = cron.with_name('.dishfinder-hero-report-new')
         next_cron.write_text(f'*/5 * * * * root /usr/bin/flock -n /run/lock/dishfinder-hero-report.lock /usr/bin/python3 {reporter} --html {report} >/dev/null\n')
         next_cron.chmod(0o644)

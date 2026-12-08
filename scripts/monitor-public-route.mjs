@@ -1,106 +1,199 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { collectRouteEvidence, recordRouteEvent } from './public-route-evidence.mjs';
 
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
-const publicSite = 'https://dishfinder.ru:8443/';
-const targets = [
-  { name: 'Кнопка «Меню» в Telegram', url: publicSite + 'app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
-  { name: 'Сайт dishfinder.ru на 8443', url: publicSite, marker: 'id="lp-messenger-picker"' },
-  { name: 'Переход с dishfinder.ru на 8443', stateKey: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', destination: publicSite },
+const alternate = 'https://dishfinder.ru:8443/';
+const standard = 'https://dishfinder.ru/';
+const legacySite = 'https://recipeboibot.89-223-123-75.sslip.io/';
+const siteMarker = 'id="lp-messenger-picker"';
+export const targets = [
+  { name: 'Кнопка «Меню» в Telegram', url: alternate + 'app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
+  { name: 'Сайт dishfinder.ru на 8443', url: alternate, marker: siteMarker },
+  { name: 'Сайт dishfinder.ru', url: standard, marker: siteMarker },
 ];
+const moscow = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
 
-async function reachable(target, attempt) {
+function record(event) {
+  recordRouteEvent(directory, event);
+}
+
+export async function reachable(target, attempt, request = fetch, log = record) {
   const start = new Date();
   let phase = 'awaiting-response';
   let status;
   let detail;
   try {
-    const response = await fetch(target.url, { redirect: 'manual', signal: AbortSignal.timeout(12000) });
+    const response = await request(target.url, { redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: { 'User-Agent': 'Dishfinder preview verification' } });
     status = response.status;
-    if (target.destination) {
-      await response.body?.cancel();
-      if ([301, 308].includes(status) && response.headers.get('location') === target.destination) return true;
-      detail = 'unexpected-redirect';
-    } else {
+    if (status === 200) {
       phase = 'reading-response';
       const body = await response.text();
-      if (response.ok && body.includes(target.marker) && body.includes('</html>')) return true;
-      detail = response.ok ? 'incomplete-or-unexpected-html' : 'http-status';
+      if (body.includes(target.marker) && /<\/html>\s*$/i.test(body)) return true;
+      detail = 'incomplete-or-unexpected-html';
+    } else {
+      await response.body?.cancel();
+      detail = 'http-status';
     }
   } catch (error) {
     detail = error.cause?.code || error.name;
   }
-  recordRouteEvent(directory, { kind: 'failed-request', target: target.name, start: start.toISOString(),
+  log({ kind: 'failed-request', target: target.name, start: start.toISOString(),
     attempt, durationMs: Date.now() - start.getTime(), phase, status, detail });
   return false;
 }
 
-function notifyOwner(message) {
-  // Use the existing owner destination and credentials only inside the server.
-  const source = `
-    const origin = 'https://api.telegram.org';
-    const response = await fetch(origin + '/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
-      method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({chat_id: process.env.OPS_ALERT_CHAT_ID, text: ${JSON.stringify(message)}})
+// Executed by Node on the delivery host. Its stdout contains no chat ID, token or Telegram error body.
+export async function sendTelegram(message, env = process.env, request = fetch) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.OPS_ALERT_CHAT_ID) return { error: 'configuration' };
+  try {
+    const response = await request('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+      method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: env.OPS_ALERT_CHAT_ID, text: message }),
     });
-    if (!(await response.json()).ok) process.exit(1);
-  `;
-  const result = spawnSync(path.join(process.env.SystemRoot, 'System32/OpenSSH/ssh.exe'),
-    ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=6',
-      '-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@45.130.43.174',
-      'docker exec -i recipeboibot node --input-type=module'],
-    { input: source, timeout: 25000, stdio: ['pipe', 'ignore', 'ignore'] });
-  return result.status === 0;
+    let body;
+    try { body = await response.json(); } catch { return { error: 'invalid-receipt' }; }
+    if (!response.ok || !body?.ok) return { error: 'telegram-rejected' };
+    const result = body.result;
+    if (result?.chat?.type !== 'private' || String(result.chat.id) !== String(env.OPS_ALERT_CHAT_ID)
+        || !Number.isSafeInteger(result.message_id) || result.message_id <= 0
+        || !Number.isSafeInteger(result.date) || result.date <= 0) return { error: 'invalid-receipt' };
+    return { message_id: result.message_id, telegram_date: result.date };
+  } catch {
+    return { error: 'transport' };
+  }
 }
 
-if (process.argv.includes('--test-alert')) {
-  const delivered = notifyOwner('Твои рецепты. Проверка внешнего мониторинга: уведомления из сети рабочего компьютера подключены. Это проверочное сообщение.');
-  console.log(delivered ? 'Telegram confirmed alert' : 'Telegram did not confirm alert');
-  process.exit(delivered ? 0 : 1);
+function remoteSend(transport, message) {
+  const ssh = path.join(process.env.SystemRoot, 'System32/OpenSSH/ssh.exe');
+  const args = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5'];
+  if (transport === 'Beget') {
+    args.push('-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@45.130.43.174',
+      'docker exec -i recipeboibot node --input-type=module -');
+  } else {
+    args.push('72.56.97.79', 'sudo -n systemd-run --quiet --pipe --wait --collect -p DynamicUser=yes '
+      + '-p User=recipeboibot-public-routes -p EnvironmentFile=/etc/recipeboibot-public-routes/notify.env /usr/bin/node --input-type=module -');
+  }
+  const input = 'console.log(JSON.stringify(await (' + sendTelegram.toString() + ')(' + JSON.stringify(message) + ')));';
+  const result = spawnSync(ssh, args, { input, encoding: 'utf8', windowsHide: true, timeout: 18000,
+    stdio: ['pipe', 'pipe', 'ignore'] });
+  if (result.status !== 0 || result.error) return { error: 'transport' };
+  try {
+    const receipt = JSON.parse(result.stdout);
+    if (['transport', 'invalid-receipt', 'telegram-rejected', 'configuration'].includes(receipt.error)) return { error: receipt.error };
+    if (Number.isSafeInteger(receipt.message_id) && receipt.message_id > 0
+        && Number.isSafeInteger(receipt.telegram_date) && receipt.telegram_date > 0) {
+      return { message_id: receipt.message_id, telegram_date: receipt.telegram_date };
+    }
+  } catch { /* The output failed the receipt contract. */ }
+  return { error: 'invalid-receipt' };
 }
 
-mkdirSync(directory, { recursive: true });
-let state = { down: {}, pending: [] };
-try { state = JSON.parse(readFileSync(statePath, 'utf8')); }
-catch (error) { if (error.code !== 'ENOENT') throw error; }
-function save() {
+export async function notifyOwner(message, send = remoteSend, log = record) {
+  for (const transport of ['Beget', 'NL']) {
+    const result = await send(transport, message);
+    if (!result.error) return { ...result, transport };
+    log({ kind: 'telegram_delivery_failed', transport, reason: result.error });
+    if (result.error !== 'transport') break;
+  }
+  return null;
+}
+
+function eventId(message) {
+  return createHash('sha256').update(message).digest('hex').slice(0, 20);
+}
+
+export async function runMonitor(state, { save, probe = reachable, delay = sleep, notify = notifyOwner,
+  log = record, diagnose = url => collectRouteEvidence(directory, url), now = Date.now }) {
+  let diagnosticTarget;
+  const results = await Promise.all(targets.map(async target => {
+    if (await probe(target, 1)) return true;
+    if (!diagnosticTarget && now() - (state.lastDiagnostic || 0) >= 600000) diagnosticTarget = target.url;
+    await delay(3000);
+    return probe(target, 2);
+  }));
+  const time = now();
+  const stamp = moscow.format(time) + ' МСК';
+  const active = url => results[targets.findIndex(target => target.url === url)];
+  const newIncident = targets.some((target, i) => !results[i] && !state.down[target.name]);
+  let usable = '';
+  if ((newIncident || state.pending.length) && results.some(ok => !ok)) {
+    if (active(standard)) {
+      // Some browsers cached the old permanent redirect. Test the actual link that will be sent.
+      const fresh = standard + '?v=' + time.toString(36);
+      if (await probe({ name: 'Прямая ссылка сайта на 443', url: fresh, marker: siteMarker }, 1)) usable = fresh;
+      else if (active(alternate)) usable = alternate;
+    } else if (active(alternate)) usable = alternate;
+    else if (await probe({ name: 'Резервная страница сайта', url: legacySite, marker: siteMarker }, 1)) usable = legacySite;
+  }
+  for (const [index, target] of targets.entries()) {
+    const down = !results[index];
+    if (down !== Boolean(state.down[target.name])) {
+      let message = stamp + ' — ' + target.name + (down
+        ? ' не загружается из сети рабочего компьютера после двух попыток.'
+        : ' снова загружается из сети рабочего компьютера.');
+      if (down && usable) message += '\nС рабочего компьютера открылась страница ' + usable;
+      state.pending.push(message);
+      log({ kind: down ? 'incident' : 'recovery', target: target.name, event_id: eventId(message) });
+    }
+    state.down[target.name] = down;
+  }
+  state.checkedAt = new Date(time).toISOString();
+  save(state);
+  let failed = false;
+  while (state.pending.length) {
+    const count = state.pending.length > 4 ? state.pending.length : 1;
+    let message = state.pending[0];
+    if (count > 1) {
+      const current = targets.map((target, i) => target.name + (results[i] ? ' — доступно' : ' — недоступно')).join('\n');
+      message = stamp + '. Событий в очереди ' + count + '. Проверка с рабочего компьютера:\n' + current;
+      if (usable) message += '\nС рабочего компьютера открылась страница ' + usable;
+      message += '\nПоследнее событие: ' + state.pending.at(-1);
+    }
+    const receipt = await notify(message);
+    if (!receipt) { failed = true; break; }
+    const event = { kind: 'telegram_accepted', at: new Date(now()).toISOString(), ...receipt,
+      first_event_id: eventId(state.pending[0]), last_event_id: eventId(state.pending[count - 1]), event_count: count };
+    state.telegramReceipts = [...(state.telegramReceipts || []), event].slice(-64);
+    state.pending.splice(0, count);
+    save(state);
+    log(event);
+  }
+  if (diagnosticTarget) {
+    state.lastDiagnostic = now();
+    save(state);
+    try { await diagnose(diagnosticTarget); }
+    catch (error) { log({ kind: 'diagnostic-error', detail: error.code || error.name }); }
+  }
+  if (failed) throw new Error('Telegram delivery pending');
+  return results;
+}
+
+function persist(state) {
   writeFileSync(statePath + '.tmp', JSON.stringify(state));
   renameSync(statePath + '.tmp', statePath);
 }
-let diagnostic;
-const results = await Promise.all(targets.map(async target => {
-  if (await reachable(target, 1)) return true;
-  if (target.url === 'https://dishfinder.ru/' && Date.now() - (state.lastDiagnostic || 0) >= 600000) {
-    state.lastDiagnostic = Date.now();
-    diagnostic = collectRouteEvidence(directory).catch(error => {
-      recordRouteEvent(directory, { kind: 'diagnostic-error', detail: error.code || error.name });
-    });
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  if (process.argv.includes('--test-alert')) {
+    const result = await notifyOwner('Твои рецепты. Проверка внешнего мониторинга с рабочего компьютера.');
+    if (result) record({ kind: 'telegram_accepted', ...result, source: 'manual-test' });
+    process.exit(result ? 0 : 1);
   }
-  await sleep(3000);
-  return reachable(target, 2);
-}));
-for (const [index, target] of targets.entries()) {
-  const stateKey = target.stateKey || target.name;
-  const down = !results[index];
-  if (down !== Boolean(state.down[stateKey])) {
-    recordRouteEvent(directory, { kind: down ? 'incident' : 'recovery', target: target.name });
-    state.pending.push(new Date().toISOString() + ' — ' + target.name + (down
-      ? ' не загружается из сети рабочего компьютера после двух попыток.'
-      : ' снова загружается из сети рабочего компьютера.'));
-  }
-  state.down[stateKey] = down;
+  mkdirSync(directory, { recursive: true });
+  let state = { down: {}, pending: [] };
+  try { state = JSON.parse(readFileSync(statePath, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const results = await runMonitor(state, { save: persist });
+  console.log(JSON.stringify({ checkedAt: state.checkedAt, reachable: results }));
 }
-state.checkedAt = new Date().toISOString();
-save();
-while (state.pending.length) {
-  if (!notifyOwner(state.pending[0])) throw new Error('Telegram delivery pending');
-  state.pending.shift();
-  save();
-}
-await diagnostic;
-console.log(JSON.stringify({ checkedAt: state.checkedAt, reachable: results }));
