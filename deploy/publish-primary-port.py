@@ -51,7 +51,7 @@ def build_candidate(current):
     return maps + '\n' + edited
 
 
-def exchange(ports, port, path, *, host=HOST, method='GET', authority=None):
+def exchange(ports, port, path, *, host=HOST, method='GET', authority=None, headers=None, body=None):
     # Keep the real HTTP authority / TLS SNI when exercising an isolated loopback listener.
     name = host if port in (80, 443) else f'{host}:{port}'
     conn = http.client.HTTPConnection(host, port, timeout=6)
@@ -59,7 +59,8 @@ def exchange(ports, port, path, *, host=HOST, method='GET', authority=None):
         conn.sock = socket.create_connection(('127.0.0.1', ports[port]), timeout=6)
         if port != 80:
             conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=host)
-        conn.request(method, path, headers={'Host': authority or name, 'User-Agent': 'Dishfinder preview verification'})
+        fields = {'Host': authority or name, 'User-Agent': 'Dishfinder preview verification', **(headers or {})}
+        conn.request(method, path, headers=fields, body=body)
         response = conn.getresponse()
         return response.status, response.headers, response.read()
 
@@ -97,7 +98,7 @@ def verify(ports):
             raise RuntimeError(f'{port}{path}: expected {expected} and page marker, got {status}')
 
 
-def stage(config, directory):
+def stage(config, directory, verify_routes=verify):
     # Each public port gets a separate temporary listener, serving the same SNI and routes.
     with contextlib.ExitStack() as stack:
         ports = {}
@@ -111,8 +112,7 @@ def stage(config, directory):
             return ''
         return f'    listen 127.0.0.1:{ports[int(match[2])]}{match[3] or ""};\n'
     config = listeners.sub(local, config)
-    config = config.replace('    8443 https://dishfinder.ru:8443;',
-                            f'    {ports[8443]} https://dishfinder.ru:8443;')
+    config = re.sub(r'^    8443 (https://[^;]+;)$', rf'    {ports[8443]} \1', config, flags=re.M)
     if re.search(r'^\s*listen (?!127[.]0[.]0[.]1:)', config, re.M):
         raise ValueError('Unexpected public listener in isolated check')
     path = directory / 'probe.conf'
@@ -129,7 +129,7 @@ def stage(config, directory):
                     break
             except ConnectionRefusedError:
                 time.sleep(0.1)
-        verify(ports)
+        verify_routes(ports)
     finally:
         proc.terminate()
         proc.wait(timeout=10)
