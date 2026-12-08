@@ -7,9 +7,11 @@ import { collectRouteEvidence, recordRouteEvent } from './public-route-evidence.
 
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
+const publicSite = 'https://dishfinder.ru:8443/';
 const targets = [
-  { name: 'Кнопка «Меню» в Telegram', url: 'https://dishfinder.ru/app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
-  { name: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', marker: '</html>' },
+  { name: 'Кнопка «Меню» в Telegram', url: publicSite + 'app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
+  { name: 'Сайт dishfinder.ru на 8443', url: publicSite, marker: 'id="lp-messenger-picker"' },
+  { name: 'Переход с dishfinder.ru на 8443', stateKey: 'Сайт dishfinder.ru', url: 'https://dishfinder.ru/', destination: publicSite },
 ];
 
 async function reachable(target, attempt) {
@@ -18,12 +20,18 @@ async function reachable(target, attempt) {
   let status;
   let detail;
   try {
-    const response = await fetch(target.url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
+    const response = await fetch(target.url, { redirect: 'manual', signal: AbortSignal.timeout(12000) });
     status = response.status;
-    phase = 'reading-response';
-    const body = await response.text();
-    if (response.ok && body.includes(target.marker) && body.includes('</html>')) return true;
-    detail = response.ok ? 'incomplete-or-unexpected-html' : 'http-status';
+    if (target.destination) {
+      await response.body?.cancel();
+      if ([301, 308].includes(status) && response.headers.get('location') === target.destination) return true;
+      detail = 'unexpected-redirect';
+    } else {
+      phase = 'reading-response';
+      const body = await response.text();
+      if (response.ok && body.includes(target.marker) && body.includes('</html>')) return true;
+      detail = response.ok ? 'incomplete-or-unexpected-html' : 'http-status';
+    }
   } catch (error) {
     detail = error.cause?.code || error.name;
   }
@@ -77,14 +85,15 @@ const results = await Promise.all(targets.map(async target => {
   return reachable(target, 2);
 }));
 for (const [index, target] of targets.entries()) {
+  const stateKey = target.stateKey || target.name;
   const down = !results[index];
-  if (down !== Boolean(state.down[target.name])) {
+  if (down !== Boolean(state.down[stateKey])) {
     recordRouteEvent(directory, { kind: down ? 'incident' : 'recovery', target: target.name });
     state.pending.push(new Date().toISOString() + ' — ' + target.name + (down
       ? ' не загружается из сети рабочего компьютера после двух попыток.'
       : ' снова загружается из сети рабочего компьютера.'));
   }
-  state.down[target.name] = down;
+  state.down[stateKey] = down;
 }
 state.checkedAt = new Date().toISOString();
 save();

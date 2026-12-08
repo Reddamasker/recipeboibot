@@ -1,0 +1,189 @@
+"""Make 8443 the public website origin, preserving the active releases and callbacks."""
+import argparse
+import contextlib
+import fcntl
+import http.client
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+
+
+SITE = Path('/etc/nginx/sites-available/dishfinder.ru')
+HOST = 'dishfinder.ru'
+ORIGIN = 'https://dishfinder.ru:8443'
+MAPS = re.compile(r'^# BEGIN Dishfinder public site origin\n.*?^# END Dishfinder public site origin\n', re.S | re.M)
+REDIRECT = '    if ($dishfinder_public_redirect) { return 308 $dishfinder_public_redirect; }\n'
+PORTS = {80: 80, 443: 443, 8443: 8443}
+
+
+def build_candidate(current):
+    template = Path(__file__).with_name('dishfinder-local.conf').read_text()
+    maps = MAPS.search(template)[0]
+    edited = MAPS.sub('', current).lstrip('\n').replace(REDIRECT, '')
+    # Keep the application, static landing, certificate and callback configuration in place.
+    server_names = re.findall(r'^    server_name (.+?);$', edited, re.M)
+    if (server_names.count(HOST) not in (1, 2) or server_names.count('www.' + HOST) != 1
+            or server_names.count(HOST + ' www.' + HOST) != 1 or len(server_names) not in (3, 4)
+            or not re.search(r'listen 8443 ssl;\s*(?:http2 on;\s*)?server_name dishfinder[.]ru;', edited)):
+        raise ValueError('Unrecognized public virtual host layout')
+    www = '    server_name www.dishfinder.ru;'
+    if '    listen 8443 ssl;\n' + www not in edited:
+        edited = edited.replace(www, '    listen 8443 ssl;\n' + www)
+    edited = re.sub(r'^    server_name .+?;\n', lambda m: m[0] + REDIRECT, edited, flags=re.M)
+    # The static landing's analytics endpoint validates the complete browser Origin.
+    edited = edited.replace('POST:https://dishfinder[.]ru:(?:view|telegram|max)',
+                            'POST:https://dishfinder[.]ru(?::8443)?:(?:view|telegram|max)')
+    return maps + '\n' + edited
+
+
+def exchange(ports, port, path, *, host=HOST, method='GET', authority=None):
+    # Keep the real HTTP authority / TLS SNI when exercising an isolated loopback listener.
+    name = host if port in (80, 443) else f'{host}:{port}'
+    conn = http.client.HTTPConnection(host, port, timeout=6)
+    with contextlib.closing(conn):
+        conn.sock = socket.create_connection(('127.0.0.1', ports[port]), timeout=6)
+        if port != 80:
+            conn.sock = ssl.create_default_context().wrap_socket(conn.sock, server_hostname=host)
+        conn.request(method, path, headers={'Host': authority or name, 'User-Agent': 'Dishfinder preview verification'})
+        response = conn.getresponse()
+        return response.status, response.getheader('Location'), response.read()
+
+
+def verify(ports):
+    status, _, body = exchange(ports, 8443, '/', authority=HOST)
+    if status != 200 or b'id="landing"' not in body:
+        raise RuntimeError('Primary listener must serve the site even when Host omits the port')
+    public = '/recipes/?utm_source=port-check&term=a%20b'
+    for port, host, path, target in [
+            (80, HOST, '/', ORIGIN + '/'),
+            (80, 'www.' + HOST, public, ORIGIN + public),
+            (443, HOST, public, ORIGIN + public),
+            (443, HOST, '/?campaign=sample', ORIGIN + '/?campaign=sample'),
+            (443, 'www.' + HOST, '/privacy.html', ORIGIN + '/privacy.html'),
+            (8443, 'www.' + HOST, '/', ORIGIN + '/'),
+            (8443, HOST, '/tariffs.html?source=old', ORIGIN + '/?source=old#pricing')]:
+        status, location, _ = exchange(ports, port, path, host=host, method='HEAD')
+        if (status, location) != (308, target):
+            raise RuntimeError(f'{host}:{port}{path}: expected canonical redirect, got {status} {location}')
+    for port, path, expected, marker in [
+            (80, '/.well-known/acme-challenge/dishfinder-primary-port-probe', 404, b''),
+            (443, '/api/max/webhook', 405, b''), (443, '/payment/fail', 200, b''),
+            (443, '/api/internal/catalog-handoff/key', 200, b''),
+            (443, '/api/me', 401, b''),
+            (443, '/app', 200, b'telegram-entry'),
+            (443, '/?view=collection', 200, b'telegram-entry'),
+            (443, '/index.html?other=1&%76iew=collection', 200, b'telegram-entry'),
+            (443, '/recipes?favorites=1', 200, b'<title>'),
+            (443, '/recipes/?utm_source=old&favorites=1&category=soup', 200, b'<title>'),
+            (8443, '/', 200, b'id="landing"'), (8443, '/recipes/', 200, b'<title>')]:
+        status, _, body = exchange(ports, port, path)
+        if status != expected or marker not in body:
+            raise RuntimeError(f'{port}{path}: expected {expected} and page marker, got {status}')
+
+
+def stage(config, directory):
+    # Each public port gets a separate temporary listener, serving the same SNI and routes.
+    with contextlib.ExitStack() as stack:
+        ports = {}
+        for port in PORTS:
+            reservation = stack.enter_context(socket.socket())
+            reservation.bind(('127.0.0.1', 0))
+            ports[port] = reservation.getsockname()[1]
+    listeners = re.compile(r'^    listen (\[::\]:)?(80|443|8443)( ssl)?;\n', re.M)
+    def local(match):
+        if match[1]:
+            return ''
+        return f'    listen 127.0.0.1:{ports[int(match[2])]}{match[3] or ""};\n'
+    config = listeners.sub(local, config)
+    # Keep the new listener as the primary origin even when a proxy omits the port in Host.
+    config = config.replace('^dishfinder[.]ru:8443:', f'^dishfinder[.]ru:{ports[8443]}:')
+    if re.search(r'^\s*listen (?!127[.]0[.]0[.]1:)', config, re.M):
+        raise ValueError('Unexpected public listener in isolated check')
+    path = directory / 'probe.conf'
+    path.write_text(f'pid {directory}/probe.pid;\nerror_log stderr;\nevents {{}}\n'
+                    'http { include /etc/nginx/mime.types; access_log off;\n' + config + '\n}\n')
+    subprocess.run(['nginx', '-t', '-c', path], check=True)
+    proc = subprocess.Popen(['nginx', '-c', path, '-g', 'daemon off;'])
+    try:
+        for _ in range(50):
+            if proc.poll() is not None:
+                raise RuntimeError('Isolated Nginx exited unexpectedly')
+            try:
+                with socket.create_connection(('127.0.0.1', ports[80]), timeout=1):
+                    break
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+        verify(ports)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def install(content):
+    with tempfile.NamedTemporaryFile(dir=SITE.parent, delete=False) as handle:
+        handle.write(content)
+        tmp = Path(handle.name)
+    try:
+        shutil.copymode(SITE, tmp)
+        os.replace(tmp, SITE)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def reload_nginx():
+    subprocess.run(['nginx', '-t'], check=True)
+    subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
+
+
+def run(apply):
+    before = SITE.read_bytes()
+    config = build_candidate(before.decode())
+    with tempfile.TemporaryDirectory(prefix='dishfinder-port-') as name:
+        stage(config, Path(name))
+    print('Isolated Nginx checks passed for HTTP, TLS, www, callbacks and Mini App entries.', flush=True)
+    if not apply:
+        return
+    if before != SITE.read_bytes():
+        raise RuntimeError('Public configuration changed during verification')
+    if config.encode() == before:
+        verify(PORTS)
+        print('Public site already uses the verified configuration.')
+        return
+    backup_dir = Path(tempfile.mkdtemp(prefix='dishfinder-primary-8443-', dir='/root'))
+    backup = backup_dir / 'previous-site.conf'
+    backup.write_bytes(before)
+    print('Previous site configuration:', backup, flush=True)
+    try:
+        install(config.encode())
+        reload_nginx()
+        # A reload does not wait for new workers to accept the first connection.
+        for attempt in range(20):
+            try:
+                verify(PORTS)
+                break
+            except (RuntimeError, OSError):
+                if attempt == 19:
+                    raise
+                time.sleep(0.25)
+    except BaseException:
+        install(before)
+        reload_nginx()
+        raise
+    print('Primary website origin verified:', ORIGIN)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--check', action='store_true')
+    mode.add_argument('--apply', action='store_true')
+    options = parser.parse_args()
+    with open('/run/lock/dishfinder-landing.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run(options.apply)

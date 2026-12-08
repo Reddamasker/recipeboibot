@@ -61,7 +61,7 @@ def publish(args):
     previous = SITE.read_bytes()
     config = previous.decode()
     block = '    location / {\n        proxy_pass http://127.0.0.1:3087;'
-    if config.count(block) != 1:
+    if config.count(block) not in (1, 2):
         raise RuntimeError('Active application route differs from the reviewed configuration')
     pkg = args.package.resolve()
     document = (pkg / 'public/index.html').read_bytes()
@@ -100,14 +100,14 @@ def publish(args):
 log_format dishfinder_hero_v1 '$msec $http_x_hero_exposure';
 map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid {
     default 0;
-    "~^POST:https://dishfinder[.]ru:(?:view|telegram|max)/[AB]/[0-9a-f]{32}/[0-9a-f]{32}$" 1;
+    "~^POST:https://dishfinder[.]ru(?::8443)?:(?:view|telegram|max)/[AB]/[0-9a-f]{32}/[0-9a-f]{32}$" 1;
 }
 # END dishfinder hero measurement
 '''
     config = re.sub(r'^# BEGIN dishfinder hero measurement\n.*?^# END dishfinder hero measurement\n', '', config, flags=re.M | re.S)
     candidate = measurement + config.replace(block, include + block)
     # Stage the same locations and unchanged application fallback on loopback.
-    tail = candidate[candidate.index(include):]
+    tail = candidate[candidate.index(include):].split('\n}\n', 1)[0] + '\n}\n'
     stage = release / 'stage.conf'
     stage.write_text(f'pid {release}/stage.pid;\nerror_log stderr;\nevents {{}}\nhttp {{ include /etc/nginx/mime.types; access_log off;\n{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
     subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
@@ -142,7 +142,7 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         subprocess.run(['nginx', '-t'], check=True)
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
         for _ in range(30):
-            body = subprocess.check_output(['curl', '-fsS', '--noproxy', '*', '--resolve', HOST + ':443:127.0.0.1', '-A', PROBE, 'https://' + HOST + '/'])
+            body = subprocess.check_output(['curl', '-fsS', '--noproxy', '*', '--resolve', HOST + ':8443:127.0.0.1', '-A', PROBE, 'https://' + HOST + ':8443/'])
             if body == document:
                 break
             time.sleep(0.2)
