@@ -3,7 +3,7 @@
   const loading = document.getElementById('telegram-entry');
   const retry = document.getElementById('telegram-entry-retry');
   const showRetry = () => {
-    if (!loading.isConnected) return;
+    if (!loading.isConnected || window.__miniLoadingData) return;
     loading.querySelector('p').textContent = 'Не удалось загрузить рецепты.';
     retry.hidden = false;
   };

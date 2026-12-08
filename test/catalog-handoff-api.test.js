@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { gunzipSync } from 'node:zlib';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-handoff-api-'));
 Object.assign(process.env, {
@@ -92,4 +95,45 @@ test('HTTP authorization does not expose another account public-granted recipe',
   const saved = saveCatalogRecipeForUser(owner.user.id, 'pasta-tomato').recipe;
   await call(other, `/api/recipes/${saved.id}`, { status: 404 });
   await call(other, `/api/recipes/${saved.id}/share`, { method: 'POST', body: {}, status: 404 });
+});
+
+test('library transfers complete private JSON with a verified length for gzip and identity clients', async () => {
+  const account = fresh();
+  const authorization = `tma ${makeTelegramInitData(account.telegram, process.env.TELEGRAM_BOT_TOKEN)}`;
+  async function library(headers) {
+    const reply = await new Promise((resolve, reject) => {
+      http.get(base + '/api/library', { headers }, resolve).on('error', reject);
+    });
+    const bytes = await buffer(reply);
+    return { reply, bytes };
+  }
+  const denied = await library({ 'accept-encoding': 'gzip' });
+  assert.equal(denied.reply.statusCode, 401);
+  assert.equal(JSON.parse(denied.bytes).recipes, undefined);
+  const empty = await library({ authorization, 'accept-encoding': 'gzip' });
+  assert.equal(empty.reply.headers['content-encoding'], undefined);
+  assert.equal(Number(empty.reply.headers['content-length']), empty.bytes.length);
+  assert.deepEqual(JSON.parse(empty.bytes), { recipes: [], jobs: [] });
+
+  requireDinnerEntry(account.user.id);
+  const privateRecipe = createRecipe(account.user.id, { title: 'Private recipe', status: 'ready', ingredients: [{ name: 'Private ingredient' }], steps: [{ text: 'Private step' }] });
+  stageFirstRecipe(account.user.id, { recipe: privateRecipe, recipeId: privateRecipe.id, source: 'request' });
+  const saved = saveCatalogRecipeForUser(account.user.id, 'pasta-tomato').recipe;
+  for (const acceptEncoding of ['gzip', 'gzip;q=0, identity']) {
+    const { reply, bytes } = await library({ authorization, 'accept-encoding': acceptEncoding });
+    assert.equal(reply.statusCode, 200);
+    assert.equal(reply.headers.vary, 'Accept-Encoding');
+    assert.equal(reply.headers['cache-control'], 'no-store');
+    assert.equal(Number(reply.headers['content-length']), bytes.length);
+    const compressed = acceptEncoding === 'gzip';
+    assert.equal(reply.headers['content-encoding'], compressed ? 'gzip' : undefined);
+    const plain = compressed ? gunzipSync(bytes) : bytes;
+    if (compressed) assert.ok(bytes.length < plain.length);
+    const result = JSON.parse(plain);
+    assert.deepEqual(result.jobs, []);
+    assert.equal(result.recipes.length, 2);
+    assert.equal(result.recipes.find(recipe => recipe.id === privateRecipe.id).steps, undefined);
+    const readable = result.recipes.find(recipe => recipe.id === saved.id);
+    assert.ok(readable.steps.length && readable.recipeViewToken);
+  }
 });

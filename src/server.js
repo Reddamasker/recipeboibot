@@ -5,6 +5,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { buildWebDocument, buildMiniAppDocument, acceptsGzip } from './web-document.js';
 import { config } from './config.js';
 import { webLoginRoute, webLoginStore, webLoginPreviewDocument } from './web-login-prototype.js';
@@ -67,6 +69,7 @@ import { isImportFailureOwner, importFailureReport, removeImportFailure } from '
 import { createMiniAppHealth, isIphoneWebView } from './mini-app-health.js';
 
 const publicDir = path.resolve('public');
+const gzipAsync = promisify(gzip);
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
 const rate = new Map();
 let webDocument;
@@ -115,10 +118,20 @@ function securityHeaders(response, scriptHashes = '', metrika = false) {
   response.setHeader('content-security-policy', `default-src 'self'; script-src 'self' ${sdkOrigin} ${scriptHashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors ${frameOrigins}`);
   if (metrika) response.setHeader('content-security-policy', `default-src 'self'; script-src 'self' ${sdkOrigin} ${scriptHashes} ${metrikaSources} https://yastatic.net https://tracker.metricool.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ${metrikaConnections}; child-src 'self' blob: ${metrikaSources}; frame-src 'self' blob: ${metrikaSources}; frame-ancestors 'self' ${frameOrigins} ${metrikaFrames}`);
 }
+function serializeJson(response, value) {
+  if (response.recipeGateUserId) {
+    value = protectFirstRecipeResponse(response.recipeGateUserId, value);
+    value = withEngagementReceipts(response.recipeGateUserId, value);
+  }
+  return JSON.stringify(value);
+}
+function sendJson(response, status, body, headers = {}) {
+  securityHeaders(response);
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+  response.end(body);
+}
 function json(response, status, value) {
-  if(response.recipeGateUserId)value=protectFirstRecipeResponse(response.recipeGateUserId,value);
-  if(response.recipeGateUserId)value=withEngagementReceipts(response.recipeGateUserId,value);
-  securityHeaders(response); response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); response.end(JSON.stringify(value));
+  sendJson(response, status, serializeJson(response, value));
 }
 async function bodyJson(request, maxBytes = Math.ceil(config.maxUploadBytes * 4 / 3) + 100_000) {
   const chunks = []; let size = 0;
@@ -382,7 +395,15 @@ async function api(request, response, url) {
     return json(response, 200, { status: selected.status, sessionId: selected.delivery.sessionId, recipe: selected.recipe, savedRecipe: selected.savedRecipe || null, telegramSent });
   }
   if (request.method === 'GET' && url.pathname === '/api/recipes') return json(response, 200, listRecipes(user.id));
-  if (request.method === 'GET' && url.pathname === '/api/library') return json(response, 200, { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) });
+  if (request.method === 'GET' && url.pathname === '/api/library') {
+    const library = { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) };
+    const plain = Buffer.from(serializeJson(response, library));
+    const compress = plain.length >= 1024 && acceptsGzip(request.headers['accept-encoding']);
+    const body = compress ? await gzipAsync(plain) : plain;
+    return sendJson(response, 200, body, {
+      vary: 'Accept-Encoding', 'content-length': body.length, ...(compress ? { 'content-encoding': 'gzip' } : {})
+    });
+  }
   if (request.method === 'GET' && url.pathname === '/api/dinner/tastes') return json(response, 200, { ...getTasteCatalog(), profile: getFoodProfile(user.id) });
   if (request.method === 'PUT' && url.pathname === '/api/dinner/tastes') return json(response, 200, updateDinnerProfile(user.id, await bodyJson(request, 64000)));
   if (request.method === 'GET' && url.pathname === '/api/dinner/profile') return json(response, 200, getFoodProfile(user.id));

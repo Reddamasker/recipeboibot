@@ -115,9 +115,15 @@ def stage(config, directory, verify_routes=verify):
     config = re.sub(r'^    8443 (https://[^;]+;)$', rf'    {ports[8443]} \1', config, flags=re.M)
     if re.search(r'^\s*listen (?!127[.]0[.]0[.]1:)', config, re.M):
         raise ValueError('Unexpected public listener in isolated check')
+    # Even nginx -t sets ownership on configured temp paths when run by root.
+    # The worker must be able to traverse the temporary directory to reach its own buffers.
+    buffers = ''.join(f'{kind}_temp_path {directory}/{kind};\n'
+                      for kind in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'))
     path = directory / 'probe.conf'
-    path.write_text(f'pid {directory}/probe.pid;\nerror_log stderr;\nevents {{}}\n'
-                    'http { include /etc/nginx/mime.types; access_log off;\n' + config + '\n}\n')
+    path.write_text(f'user www-data;\npid {directory}/probe.pid;\nerror_log stderr;\nevents {{}}\n'
+                    'http { include /etc/nginx/mime.types; access_log off;\n' + buffers + config + '\n}\n')
+    path.chmod(0o600)
+    directory.chmod(0o711)
     subprocess.run(['nginx', '-t', '-c', path], check=True)
     proc = subprocess.Popen(['nginx', '-c', path, '-g', 'daemon off;'])
     try:

@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -71,6 +72,38 @@ def verify_public_documents(document):
             raise RuntimeError(f'New HTTPS document did not become visible on port {port}')
 
 
+def verify_staging(measurement, tail, document):
+    with tempfile.TemporaryDirectory(prefix='dishfinder-landing-probe-') as name:
+        directory = Path(name)
+        # A standalone nginx -t also initializes temp paths. Keep all five outside the live tree.
+        buffers = ''.join(f'{kind}_temp_path {directory}/{kind};\n'
+                          for kind in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'))
+        stage = directory / 'stage.conf'
+        stage.write_text(f'user www-data;\npid {directory}/stage.pid;\nerror_log stderr;\nevents {{}}\n'
+                         f'http {{ include /etc/nginx/mime.types; access_log off;\n{buffers}'
+                         f'{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
+        stage.chmod(0o600)
+        directory.chmod(0o711)
+        subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
+        proc = subprocess.Popen(['nginx', '-c', str(stage), '-g', 'daemon off;'])
+        try:
+            for _ in range(40):
+                if proc.poll() is not None:
+                    raise RuntimeError('Staging listener failed')
+                try:
+                    request(18967, '/', 'HEAD')
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.1)
+            check_routes(lambda p, m='GET': request(18967, p, m), document)
+            status, headers, _ = request(18967, '/api/dashboard/hero-ab')
+            assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
+            assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
 def publish(args):
     previous = SITE.read_bytes()
     config = previous.decode()
@@ -122,26 +155,7 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
     candidate = measurement + config.replace(block, include + block)
     # Stage the same locations and unchanged application fallback on loopback.
     tail = candidate[candidate.index(include):].split('\n}\n', 1)[0] + '\n}\n'
-    stage = release / 'stage.conf'
-    stage.write_text(f'pid {release}/stage.pid;\nerror_log stderr;\nevents {{}}\nhttp {{ include /etc/nginx/mime.types; access_log off;\n{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
-    subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
-    proc = subprocess.Popen(['nginx', '-c', str(stage), '-g', 'daemon off;'])
-    try:
-        for _ in range(40):
-            if proc.poll() is not None:
-                raise RuntimeError('Staging listener failed')
-            try:
-                request(18967, '/', 'HEAD')
-                break
-            except ConnectionRefusedError:
-                time.sleep(0.1)
-        check_routes(lambda p, m='GET': request(18967, p, m), document)
-        status, headers, _ = request(18967, '/api/dashboard/hero-ab')
-        assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
-        assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+    verify_staging(measurement, tail, document)
     print('Isolated Nginx routing, campaign and Mini App checks passed.', flush=True)
     if not args.apply:
         return

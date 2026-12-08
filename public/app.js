@@ -27,11 +27,26 @@ async function api(path, options = {}) {
     }
     options = {...options,headers:{...options.headers,'x-recipe-flow':flow}};
   }
+  const reportError = code => {
+    if (!/engagement|analytics/.test(path)) globalThis.window?.RecipeAnalytics?.event('client_error', undefined, { code, ...(flow ? { flowId: flow } : {}) });
+  };
   let response;
   try { response = await fetch(path, { ...options, headers: { authorization: window.RecipePlatform?.authHeader() || `tma ${tg?.initData || ''}`, 'content-type': 'application/json', ...(options.headers || {}) } }); }
-  catch(error) { if(!/engagement|analytics/.test(path))globalThis.window?.RecipeAnalytics?.event('client_error', undefined, {code:error.name==='TimeoutError'?'timeout':'network',...(flow?{flowId:flow}:{})});throw error; }
-  const value = response.status === 204 ? null : await response.json().catch(() => ({}));
-  if (!response.ok) { if(!/engagement|analytics/.test(path))globalThis.window?.RecipeAnalytics?.event('client_error', undefined, {code:response.status===401?'auth':'http',...(flow?{flowId:flow}:{})});throw Object.assign(new Error(value?.error || 'Не получилось выполнить запрос'), { status: response.status }); }
+  catch(error) { reportError(options.signal?.aborted || error.name === 'TimeoutError' ? 'timeout' : 'network'); throw error; }
+  let value = null;
+  if (response.status !== 204) {
+    try { value = await response.json(); }
+    catch {
+      if (response.ok) {
+        reportError(options.signal?.aborted ? 'timeout' : 'http');
+        throw new Error('Не удалось полностью загрузить ответ сервера.');
+      }
+    }
+  }
+  if (!response.ok) {
+    reportError(response.status === 401 ? 'auth' : 'http');
+    throw Object.assign(new Error(value?.error || 'Не получилось выполнить запрос'), { status: response.status });
+  }
   if (resultFlow && resultFlow === activeRecipeFlow && path !== '/api/dinner/request') latestRecipeFlow = resultFlow;
   return value;
 }
@@ -1047,8 +1062,23 @@ async function render() {
   const recipeId = params.get('recipe'); if (recipeId) await openRecipe(recipeId, false);
 }
 
+async function readLibrary() {
+  const library = await api('/api/library', { signal: AbortSignal.timeout(12000), cache: 'no-store' });
+  if (!Array.isArray(library?.recipes) || !Array.isArray(library?.jobs)) {
+    globalThis.window?.RecipeAnalytics?.event('client_error', undefined, { code: 'http' });
+    throw new Error('Не удалось загрузить коллекцию целиком.');
+  }
+  return library;
+}
+
 async function refresh() {
-  const library = await api('/api/library', { signal: AbortSignal.timeout(12000) });
+  let library;
+  try { library = await readLibrary(); }
+  catch (error) {
+    if (error.status && error.status < 500 && error.status !== 408) throw error;
+    window.miniProbe?.('library-retry');
+    library = await readLibrary();
+  }
   state.recipes = library.recipes; state.jobs = library.jobs;
   state.payment = await api('/api/billing/offer', { signal: AbortSignal.timeout(12000) });
   if (!state.checkoutOrder && state.payment?.mode === 'provider' && state.payment.pendingOrder) state.checkoutOrder = state.payment.pendingOrder;
@@ -1889,7 +1919,7 @@ if (globalThis.window?.RecipeAnalytics && typeof MutationObserver !== 'undefined
   const scan = () => {
     if (!state.me || !window.__miniRendered) return;
     const screen = root.querySelector('main, .dinner-onboarding, .dinner-page');
-    if (screen && !seen.has(screen) && (!screen.matches('.dish-taste-page') || screen.querySelector('#taste-save'))) {
+    if (screen && !seen.has(screen) && !screen.matches('.splash, [data-entry-recovery]') && (!screen.matches('.dish-taste-page') || screen.querySelector('#taste-save'))) {
       seen.add(screen);
       const route = new URLSearchParams(location.search).get('view');
       const step = root.dataset.analyticsStep || (root.querySelector('#offer-pay, #go-checkout') ? 'offer' : root.querySelector('#dinner-onboarding-next') ? 'onboarding' : root.querySelector('#taste-save') ? 'taste' : ({'offer':'offer','checkout':'checkout','payment-result':'payment_result','benefits':'benefits','notifications':'notifications','collection':'collection','trial-onboarding':'taste','dinner':'request','request':'request'})[route] || 'home');
@@ -1911,9 +1941,9 @@ if (globalThis.window?.RecipeAnalytics && typeof MutationObserver !== 'undefined
   scan();
 }
 
-function entryRecovery(message, { retry = true } = {}) {
+function entryRecovery(message, { retry = true, title = 'Не получилось войти' } = {}) {
   const botUrl = window.RecipePlatform?.botUrl('collection') || 'https://t.me/Recipeboibot?start=collection';
-  root.innerHTML = `<main class="outside"><div class="brand-mark">Р</div><h1>Не получилось войти</h1><p>${esc(message)}</p>${retry ? '<button class="primary accent" id="entry-retry" type="button">Попробовать ещё раз</button>' : ''}<p><a id="entry-open-bot" class="primary" href="${esc(botUrl)}">Открыть чат бота</a></p></main>`;
+  root.innerHTML = `<main class="outside" data-entry-recovery><div class="brand-mark">Р</div><h1>${esc(title)}</h1><p>${esc(message)}</p>${retry ? '<button class="primary accent" id="entry-retry" type="button">Попробовать ещё раз</button>' : ''}<p><a id="entry-open-bot" class="primary" href="${esc(botUrl)}">Открыть чат бота</a></p></main>`;
   document.querySelector('#entry-retry')?.addEventListener('click', async event => {
     event.currentTarget.disabled = true;
     await boot();
@@ -1941,8 +1971,11 @@ async function boot() {
   if (landing) landing.hidden = true;
   root.hidden = false;
   if (sharedMatch) { await openSharedRecipe(sharedMatch[1]); return; }
+  let authenticated = false;
+  window.__miniLoadingData = true;
   try {
     state.me = await api('/api/me', { signal: AbortSignal.timeout(12000) });
+    authenticated = true;
     window.RecipePlatform?.setProfile(state.me);
     globalThis.window?.RecipeAnalytics?.setUser(state.me.id || state.me.user?.id);
     // Server authentication has succeeded; start parameters affect navigation only.
@@ -1952,6 +1985,7 @@ async function boot() {
     else if (state.me.platform === 'max' && state.me.chatStarted === false && !launchParams.has('recipe') && (!launchParams.has('view') || ['menu', 'dinner'].includes(launchParams.get('view')))) setRoute({ view: 'collection' }, { replace: true });
     window.miniProbe?.('profile-loaded');
     await refresh();
+    window.__miniLoadingData = false;
     window.miniProbe?.('library-loaded');
     window.__miniRendered = true;
     const routeParams = new URLSearchParams(location.search);
@@ -1972,9 +2006,11 @@ async function boot() {
     else if (['menu','trial-guide','tastes','notifications'].includes(routeParams.get('view')) || routeParams.has('recipe') || maxRecipeLaunch || maxPaymentLaunch || maxAccessLaunch || !await resumePendingTrialTastePreferences()) await render();
     window.miniProbe?.('view-rendered');
   } catch (error) {
+    window.__miniLoadingData = false;
     window.__miniRendered = true;
     window.miniProbe?.('app-error');
-    entryRecovery(error.message);
+    const title = authenticated && error.status !== 401 && error.status !== 403 ? 'Не удалось загрузить рецепты' : 'Не получилось войти';
+    entryRecovery(error.status ? error.message : 'Попробуйте ещё раз через несколько секунд.', { title });
   }
 }
 boot();
