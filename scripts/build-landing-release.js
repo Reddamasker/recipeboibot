@@ -12,11 +12,7 @@ fs.mkdirSync(destination);
 const out = path.join(destination, 'public');
 fs.mkdirSync(out);
 const document = buildWebDocument(path.resolve('public'), { metrikaCounterId: Number(counter) });
-const insertion = '<div class="lp-showcase"';
-const html = document.bytes.toString();
-if (html.split(insertion).length !== 2) throw Error('Expected one landing hero');
-const experiment = fs.readFileSync('public/landing-hero-experiment.js', 'utf8').replace(/\r\n?/g, '\n');
-const published = html.replace(insertion, () => '<script>' + experiment + '</script>' + insertion);
+const published = document.bytes.toString();
 const hashes = [...published.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, source]) =>
   "'sha256-" + createHash('sha256').update(source).digest('base64') + "'");
 fs.writeFileSync(path.join(out, 'index.html'), published);
