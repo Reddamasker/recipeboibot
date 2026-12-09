@@ -7,6 +7,28 @@ vm.runInNewContext(fs.readFileSync(new URL('../public/review/recime-20261109/gro
 const {categorize,groupItems,formatAmount,render}=context.window.GroceriesReference;
 const plain=value=>JSON.parse(JSON.stringify(value));
 
+test('sharing and copying groceries produce readable lines with the checked status', async () => {
+  const shell = fs.readFileSync(new URL('../public/review/recime-20261109/shell.js', import.meta.url), 'utf8');
+  const code = shell.slice(shell.indexOf('  function groceryShareText('), shell.indexOf('  function itemChoices('));
+  const items = [
+    {name:'Молоко', quantity:1, unit:'л', checked:false},
+    {name:'Яйца', quantity:6, unit:'шт', comment:'С1', checked:true},
+  ];
+  const expected = 'Список покупок\n\nМолоко — 1 л\nЯйца (С1) — 6 шт (куплено)';
+  for (const mode of ['share', 'copy']) {
+    let text;
+    const navigator = mode === 'share'
+      ? {share: async message => {text = message.text;}}
+      : {clipboard: {writeText: async value => {text = value;}}};
+    await vm.runInNewContext(code + '\nshareGroceries()', {
+      ui:{workspace:{groceries:{items, sources:[]}}, grocerySort:'name'}, navigator,
+      GroceriesReference:context.window.GroceriesReference, workspaceInteraction:() => ({}),
+      workspaceInteractionEvent:() => {}, toast:() => {}, requestAnimationFrame:() => {},
+    });
+    assert.equal(text, expected);
+  }
+});
+
 test('grocery categories handle Russian morphology and English ingredient phrases without substring matches',()=>{
   for(const [category,names] of Object.entries({
     produce:['морковь','Свёкла','зелёный лук','огурцы','лимонная цедра','frozen mixed vegetables','bell pepper','spring onion'],

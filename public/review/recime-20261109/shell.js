@@ -350,7 +350,20 @@
     {label:'Убрать купленное',disabled:!ui.workspace?.groceries.items.some(item=>item.checked),run:clearBought}
   ]);}
   function shoppingSort(){choiceDialog('Порядок продуктов',[['aisle','По категориям'],['name','По названию'],['recipe','По рецептам']].map(([mode,label])=>({label,run:()=>{ui.grocerySort=mode;groceries();}})));}
-  function groceryShareText(){const items=ui.workspace?.groceries.items||[],sources=ui.workspace?.groceries.sources||[];return 'Список покупок\n\n'+GroceriesReference.groupItems(items,sources,ui.grocerySort||'aisle').map(group=>(group.title?group.title+'\n':'')+group.items.map(item=>`${item.checked?'[x]':'[ ]'} ${item.name}${item.comment?' ('+item.comment+')':''} — ${GroceriesReference.formatAmount(item)}`).join('\n')).join('\n\n');}
+  function groceryShareText() {
+    const {items, sources} = ui.workspace.groceries;
+    const groups = GroceriesReference.groupItems(items, sources, ui.grocerySort || 'aisle');
+    const sections = groups.map(group => {
+      const lines = group.items.map(item => {
+        const comment = item.comment ? ` (${item.comment})` : '';
+        const status = item.checked ? ' (куплено)' : '';
+        return `${item.name}${comment} — ${GroceriesReference.formatAmount(item)}${status}`;
+      });
+      if (group.title) lines.unshift(group.title);
+      return lines.join('\n');
+    });
+    return ['Список покупок', ...sections].join('\n\n');
+  }
   async function shareGroceries(){
     if(!ui.workspace?.groceries.items.length)return;
     const text=groceryShareText(),flow=workspaceInteraction('groceries_share');
