@@ -6,12 +6,36 @@ import path from 'node:path';
 import { catalogSearch, catalogRecipe } from '../src/web-catalog.js';
 
 const search = values => catalogSearch(new URLSearchParams(values));
+test('Russian classics are discoverable by name, products and dish type with complete recipe cards', () => {
+  for (const [q, id, meal, include] of [
+    ['Оливье', 'ru-olivier', 'salad', 'горох'],
+    ['Селёдка под шубой', 'ru-herring-fur-coat', 'salad', 'свёкла'],
+    ['Мимоза', 'ru-mimosa-salad', 'salad', 'рыба'],
+    ['Окрошка', 'ru-okroshka-kefir', 'soup', 'огурцы'],
+    ['Блины', 'ru-kefir-blini', 'breakfast', 'яйца']
+  ]) {
+    assert.equal(search({q}).recipes[0]?.id, id, q);
+    assert.ok(search({q, meal, include, cuisines:'russian'}).recipes.some(r => r.id === id), q);
+    const card = catalogRecipe(id);
+    assert.equal(card.image, '/assets/dinner/' + id + '.jpg');
+    assert.ok(card.steps.length >= 4 && card.ingredients.every(i => i.quantity > 0 && i.unit), q);
+    assert.equal(card.nutrition.basis, 'serving');
+    assert.equal(card.nutrition.servings, card.servings);
+    const { calories, protein, fat, carbs } = card.nutrition;
+    assert.ok(calories > 0 && Math.abs(4 * (protein + carbs) + 9 * fat - calories) < calories * .15, q);
+  }
+  assert.equal(search({q:'СЕЛЕДКА под шубой'}).recipes[0]?.id, 'ru-herring-fur-coat');
+  assert.equal(search({q:'Салат оливье', include:'горох', diet:'vegetarian'}).total, 0);
+  assert.equal(search({q:'Окрошка', diet:'dairy_free'}).total, 0);
+  assert.equal(search({q:'Мимоза', exclude:'рыба'}).total, 0);
+  assert.equal(search({q:'Блины', method:'pan', diet:'vegetarian'}).recipes[0]?.id, 'ru-kefir-blini');
+});
 test('public catalog paginates every house recipe once without returning full instructions in lists',()=>{
   const ids=[];
   for(let page=1;page<=search({}).pages;page++) for(const r of search({page}).recipes) {
     ids.push(r.id); assert.ok(!r.steps && !r.ingredients); assert.ok(catalogRecipe(r.id).steps.length);
   }
-  assert.equal(ids.length,340); assert.equal(new Set(ids).size,340);
+  assert.equal(ids.length,345); assert.equal(new Set(ids).size,345);
   assert.equal(search({page:-1}).page,1); assert.equal(search({page:999}).page,15);
 });
 test('cuisine, category and time compose and unknown values never silently widen results',()=>{
@@ -44,7 +68,7 @@ let server,base;
 test.before(async()=>{server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+server.address().port;});
 test.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();fs.rmSync(directory,{recursive:true,force:true});});
 test('anonymous browser gets catalog and full house recipe; private API still requires authentication',async()=>{
-  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,340);
+  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,345);
   const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);assert.ok((await recipe.json()).steps.length);
   assert.equal((await fetch(base+'/api/catalog/private-recipe')).status,404);
   assert.equal((await fetch(base+'/api/recipes')).status,401);
