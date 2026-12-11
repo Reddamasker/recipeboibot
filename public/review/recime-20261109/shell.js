@@ -497,8 +497,10 @@
     if(observed)RecipeAnalytics?.event('step_submit','other',flow?{flowId:flow}:{});
     if(flow)RecipeAnalytics?.requestStarted(flow,'other');
     const loading=document.querySelector('#r-catalog-content');if(loading)loading.innerHTML=catalogContent();
+    let received=false;
     try{
-      const response=await api(daily?'/api/catalog/daily':'/api/catalog?'+params,{signal:AbortSignal.timeout(12000)});
+      const response=await api(daily?'/api/catalog/daily':'/api/catalog?'+params,{signal:AbortSignal.timeout(12000),recipeFlow:flow});
+      received=true;
       if(rev!==ui.catalogRevision)return;
       ui.catalog=daily?{recipes:response.recipe?[response.recipe]:[],daily:response}:response;ui.catalogBusy=false;ui.discoveryGroups=response.discoveryGroups||ui.discoveryGroups;
       if(daily)ui.catalogExpiresAt=started+Math.max(0,Date.parse(response.nextChangeAt)-Date.parse(response.serverTime));
@@ -512,7 +514,8 @@
     }catch(error){
       if(rev!==ui.catalogRevision)return;
       ui.catalogError=error.message;ui.catalogBusy=false;
-      if(observed)RecipeAnalytics?.event('client_error','other',{code:'network'});
+      // api() already reports a transport, HTTP or decoding failure once.
+      if(observed&&received)RecipeAnalytics?.event('client_error','other',{code:'script',flowId:flow});
       if(daily)ui.catalogExpiresAt=Date.now()+60000;
       if(ui.section==='discover')discover();
     }
