@@ -90,6 +90,10 @@ test('filter preview is read-only, uncached and returns counts and a verified si
     const image=await fetch(base+'/assets/filters/ingredients-v4/peas.webp');
     assert.equal(image.status,200);await image.arrayBuffer();
   }
+  for(let i=0;i<94;i++){
+    const bundle=await fetch(base+'/review/recime-20261109/discovery.js');
+    assert.equal(bundle.status,200);await bundle.arrayBuffer();
+  }
   const url=base+'/api/catalog/preview?cuisines=belarusian&method=pan&occasion=batch';
   const response=await fetch(url);
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');

@@ -3444,6 +3444,10 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         if (!input || typeof input !== 'object' || Array.isArray(input)) continue;
         const route = {};
         if (['menu', 'dinner', 'collection', 'discover', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
+        if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
+          route.chatRef = input.chatRef;
+          if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
+        }
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;
@@ -3600,7 +3604,12 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         const result=await response.json(); const accepted=new Set(result.accepted || []);queue=queue.filter(r=>!accepted.has(r.id));
       }
     } catch { /* Retained for bounded retry; health reports expose pending/dropped counts. */ }
-    finally { busy=false;save();if(queue.length)schedule(Math.min(60000,1000*2**Math.min(batch[0]?.attempts||1,6))); }
+    finally {
+      busy=false;save();
+      // A new card can become visible while the boot batch is in flight.
+      // Delay only actual retries, never the first send of the following batch.
+      if(queue.length)schedule(queue[0].attempts?Math.min(60000,1000*2**Math.min(queue[0].attempts,6)):300);
+    }
   }
   function health() {
     enqueue('telemetry_health', activeStep, {pending:queue.length,dropped,code:storageError?'storage':'queue'});
@@ -3871,7 +3880,7 @@ let requestRecorder = null;
 function setRoute(values, { replace = false, historyState = {} } = {}) {
   if (values.view && requestRecorder?.state === 'recording') requestRecorder.stop();
   const url = new URL(location.href);
-  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order']) url.searchParams.delete(key);
+  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order', 'chatRef', 'dish']) url.searchParams.delete(key);
   for (const [key, value] of Object.entries(values)) if (value) url.searchParams.set(key, value);
   history[replace ? 'replaceState' : 'pushState'](historyState, '', url);
 }
@@ -5799,7 +5808,8 @@ async function boot() {
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection', recipe: firstRecipeReopen }, { replace: true });
       await render();
-    } else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();
+    } else if (routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
+    else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();
     else if (['menu','trial-guide','tastes','notifications'].includes(routeParams.get('view')) || routeParams.has('recipe') || maxRecipeLaunch || maxPaymentLaunch || maxAccessLaunch || !await resumePendingTrialTastePreferences()) await render();
     window.miniProbe?.('view-rendered');
   } catch (error) {

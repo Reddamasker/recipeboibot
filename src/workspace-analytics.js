@@ -23,7 +23,7 @@ const duration = n => count(n) && n <= 86400000;
 const stepFor = feature => feature === 'collections' ? 'collection' : 'other';
 const invalid = () => { throw Object.assign(new Error('Неверное событие рабочего пространства'), { status: 400 }); };
 const clientFields = new Set(['id', 'event', 'step', 'flowId', 'durationMs', 'feature', 'action', 'outcome',
-  'version', 'session', 'ageMs', 'attempts', 'code']);
+  'version', 'session', 'ageMs', 'attempts', 'code', 'chatRef']);
 const interactionFields = new Set(['id', 'event', 'step', 'flowId', 'durationMs', 'kind', 'outcome', 'version', 'session', 'ageMs', 'attempts']);
 
 export function workspaceFeature(action) {
@@ -31,6 +31,8 @@ export function workspaceFeature(action) {
 }
 
 export function workspaceEventFields(row) {
+  if(row.chatRef!==undefined && (row.event!=='workspace_action'||row.action!=='collections.saveCatalog'
+    || row.outcome!=='started'||typeof row.chatRef!=='string'||!uuid.test(row.chatRef)))return invalid();
   if (row.event === 'workspace_interaction') {
     if (Object.keys(row).some(key => !interactionFields.has(key)) || !Object.hasOwn(workspaceInteractionOutcomes, row.kind)
       || !workspaceInteractionOutcomes[row.kind].includes(row.outcome) || row.step !== 'other'
@@ -51,7 +53,7 @@ export function workspaceEventFields(row) {
   if (workspaceFeature(row.action) !== row.feature || !outcomes.includes(row.outcome)
     || (row.outcome === 'started' ? row.durationMs != null && !duration(row.durationMs) : !duration(row.durationMs))
     || row.code !== undefined && row.outcome !== 'error') return invalid();
-  return { feature: row.feature, action: row.action, outcome: row.outcome };
+  return { feature: row.feature, action: row.action, outcome: row.outcome, ...(row.chatRef?{chatRef:row.chatRef}:{}) };
 }
 
 export function workspaceSavedFields({ step, flowId, durationMs, detail }) {
