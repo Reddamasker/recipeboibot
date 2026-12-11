@@ -25,8 +25,8 @@ export function importTextWithAccess(userId, text, options = {}) {
   const key = options.sourceKey || (photos.length ? photoSourceKey(photos) : digest(String(text)));
   return withFirstRecipe(userId, `import:${key}`, () => importText(userId, text, options), result => ['created', 'existing'].includes(result.state));
 }
-export function importUrlWithAccess(userId, input) {
-  return withFirstRecipe(userId, `import-url:${normalizeSourceUrl(input).sourceKey}`, () => importUrl(userId, input), result => ['created', 'existing'].includes(result.state));
+export function importUrlWithAccess(userId, input, onClaim) {
+  return withFirstRecipe(userId, `import-url:${normalizeSourceUrl(input).sourceKey}`, () => importUrl(userId, input, {}, onClaim), result => ['created', 'existing'].includes(result.state));
 }
 
 const decodeHtml = (text) => text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
@@ -136,6 +136,7 @@ export async function importText(userId, text, options = {}) {
   if (photos.length) db.prepare('UPDATE import_jobs SET image_count=? WHERE id=?').run(photos.length, job.id);
   try {
     updateJob(job.id, 'normalizing');
+    if (options.onClaim) await options.onClaim();
     const normalize = options.normalize || normalizeRecipe;
     const normalized = await normalize({ userId, text, ...(photos.length > 1 ? { photos } : { image: photos[0] }), sourceName: options.sourceName || label });
     const recipe = createRecipe(userId, { ...normalized, status: options.status || 'ready', origin: 'imported', sourceType, sourceUrl: options.sourceUrl || null, sourceKey, sourceName: normalized.sourceName || options.sourceName || label, thumbnailUrl: options.thumbnailUrl || null });
@@ -149,13 +150,14 @@ export async function importText(userId, text, options = {}) {
   }
 }
 
-export async function importUrl(userId, input, adapters = {}) {
+export async function importUrl(userId, input, adapters = {}, onClaim) {
   const normalizedSource = normalizeSourceUrl(input);
   const claim = claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
   const existing = outcomeFromClaim(claim); if (existing) return existing;
   const job = claim.job;
   try {
     updateJob(job.id, 'fetching');
+    if (onClaim) await onClaim();
     const isVideo = /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(normalizedSource.sourceKey) || socialVideo(input) || pinterestPin(input) || youtubeVideo(input);
     const phase = (name, data) => updateJob(job.id, name, data);
     const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()

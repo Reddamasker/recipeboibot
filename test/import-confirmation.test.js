@@ -79,9 +79,11 @@ if (!platform) {
     assert.ok(!getPendingIntent(user.id));
     resets = 2;
     await handleChatUpdate({ message, update_id: 2 });
-    assert.equal(attempts.length, 6);
-    assert.match(attempts[4].text, /уже есть/);
-    assert.deepEqual(attempts[4], attempts[5]);
+    // A duplicate never claims a job. Only the two delivery attempts follow.
+    assert.equal(attempts.length, 5);
+    assert.equal(attempts.filter(m => /Извлекаю/.test(m.text)).length, 1);
+    assert.match(attempts[3].text, /уже есть/);
+    assert.deepEqual(attempts[3], attempts[4]);
     assert.doesNotMatch(JSON.stringify(attempts), /Не удалось|позже|ECONNRESET/);
     assert.equal(extractions, 1);
     assert.equal(saved().length, 1);
