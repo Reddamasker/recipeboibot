@@ -3792,7 +3792,8 @@ async function api(path, options = {}) {
     options = {...options,headers:{...options.headers,'x-recipe-flow':flow}};
   }
   const reportError = code => {
-    if (!/engagement|analytics/.test(path)) globalThis.window?.RecipeAnalytics?.event('client_error', undefined, { code, ...(flow ? { flowId: flow } : {}) });
+    const errorFlow = flow || options.recipeFlow;
+    if (!/engagement|analytics/.test(path.split('?')[0])) globalThis.window?.RecipeAnalytics?.event('client_error', undefined, { code, ...(errorFlow ? { flowId: errorFlow } : {}) });
   };
   let response;
   try { response = await fetch(path, { ...options, headers: { authorization: window.RecipePlatform?.authHeader() || `tma ${tg?.initData || ''}`, 'content-type': 'application/json', ...(options.headers || {}) } }); }
