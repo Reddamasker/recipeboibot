@@ -1,4 +1,4 @@
-import { generatedCatalog } from './db.js';
+import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
@@ -234,6 +234,13 @@ async function api(request, response, url) {
       });
       throw error;
     }
+  }
+  if (url.pathname === '/api/chat-catalog') {
+    if (request.method !== 'GET') return json(response,405,{error:'Метод не поддерживается'});
+    const ref=url.searchParams.get('ref');
+    const offer=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref||'') && getSearchOffer(user.id,ref);
+    if (!offer || offer.query.length>100) return json(response,404,{error:'Срок поиска истёк. Введи название блюда ещё раз.'});
+    return json(response,200,{query:offer.query,result:catalogSearch(new URLSearchParams({q:offer.query}))});
   }
   response.recipeGateUserId=user.id;
   if (request.method === 'POST' && url.pathname === '/api/analytics') {
@@ -646,7 +653,11 @@ async function handleRequest(request, response) {
       // Reopening the filter grid in a WebView without cache can fetch 24
       // product photos each time. Share the existing static photo budget.
       const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[234]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
-      rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
+      // Several dish buttons can open separate uncached WebViews in one minute.
+      // Charge only the static Mini App bundles to this bucket, never API calls.
+      const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
+      if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
+      else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
       if (url.pathname === '/api/internal/survey-pilot') {

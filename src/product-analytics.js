@@ -1,5 +1,6 @@
 import { productContext as context, markProductError } from './product-context.js';
 import { randomUUID } from 'node:crypto';
+import { chatCatalogReport, validChatCatalogReport } from './chat-catalog-analytics.js';
 import { validFilterAction, filterReport, validFilterReport } from './catalog-filter-analytics.js';
 import { db } from './db.js';
 import { config } from './config.js';
@@ -33,6 +34,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('workspace_i
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('smart_plan_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('app_entry_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_filters_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('chat_catalog_since',?)").run(new Date().toISOString());
 export const productTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='tracking_since'").get().value;
 export const workspaceTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_since'").get().value;
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
@@ -160,6 +162,7 @@ export function validProductReport(value, { legacy = false } = {}) {
   if (value.welcomeSteps != null && (!Array.isArray(value.welcomeSteps) || value.welcomeSteps.length !== welcomeSteps.length || !welcomeSteps.every(step=>value.welcomeSteps.some(r=>r?.step===step && ['viewed','submitted','inactive','operations','prompts','errors'].every(k=>Number.isSafeInteger(r[k]) && r[k]>=0))))) return false;
   if (value.forwardGuide != null && (!Number.isFinite(Date.parse(value.forwardGuide.trackingSince)) || !['opened','visible','errors'].every(key=>Number.isSafeInteger(value.forwardGuide[key]) && value.forwardGuide[key]>=0) || !numeric(value.forwardGuide.p95))) return false;
   if (value.latency != null && !validLatencyReport(value.latency)) return false;
+  if (value.chatCatalog != null && !validChatCatalogReport(value.chatCatalog)) return false;
   if (value.catalogFilters != null && !validFilterReport(value.catalogFilters)) return false;
   if (value.appEntry != null) {
     const r=value.appEntry,t=r.timing;
@@ -431,6 +434,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     const code=d.code || 'http_'+d.status, version=d.version || 'server-product-1', key=[r.step,code,version].join(':');
     if(!errorGroups.has(key))errorGroups.set(key,{step:r.step,code,version,count:0});errorGroups.get(key).count++;
   }
+  const chatCatalog=chatCatalogReport(events,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='chat_catalog_since'").get()?.value,at,detail);
   const catalogFilters=filterReport(eventsByStep.get('other')||[],db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_filters_since'").get()?.value,at,detail);
   const guideEvents=eventsByStep.get('forward_guide') || [];
   const forwardGuide={trackingSince:db.prepare("SELECT value FROM product_analytics_metadata WHERE key='forward_guide_since'").get().value,
@@ -438,7 +442,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     p95:percentile(guideEvents.filter(r=>r.event==='screen_view' && Number.isInteger(r.duration_ms)).map(r=>r.duration_ms),.95)};
   return { platform: config.botPlatform, trackingSince: productTrackingSince(), forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
-    imports:groupStatuses(imports),photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,
+    imports:groupStatuses(imports),photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };
 }

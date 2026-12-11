@@ -38,6 +38,7 @@ import { maxChatCall } from './max-client.js';
 import { safeFetchBuffer } from './security.js';
 import { inspectMaxAudio } from './max-media.js';
 import { createHash } from 'node:crypto';
+import { handleDishText, handleDishCallback, cancelDishChoice, forwardedRecipe, dishInput } from './chat-catalog.js';
 import { queueTrialWelcome, markTrialWelcomeReady, deliverTrialWelcome } from './trial-welcome.js';
 import { trialReminderAction } from './trial-reminders.js';
 import { digestMember, stopTrialDigest } from './trial-digest-store.js';
@@ -70,9 +71,12 @@ async function sendChatGenerationDisabled(chatId, userId, { refused = true, grou
     ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {});
 }
 
+const dishTransport = { send, webAppUrl, answer:(id,text) => telegram('answerCallbackQuery', { callback_query_id:id, ...(text?{text}:{}) }) };
+
 async function sendCollectionEntry(chatId, userId, importEntry = false) {
   const previous = getPendingIntent(userId);
-  setPendingIntent(userId, { kind: 'recipe-save', collectionOnboarding: true, resumeIntent: previous?.kind === 'recipe-save' ? previous.resumeIntent : previous });
+  cancelDishChoice(userId,previous);
+  setPendingIntent(userId, { kind: 'recipe-save', collectionOnboarding: true, explicitSave:importEntry, resumeIntent: previous?.kind === 'recipe-save' ? previous.resumeIntent : previous });
   const url = webAppUrl({ view: 'collection' });
   const buttons = importEntry
     ? [[{ text: collectionButtonText, web_app: { url } }]]
@@ -1076,11 +1080,11 @@ async function saveContent(message, user, content, options = {}) {
     })();
     return true;
   }
-  await send(chatId, 'Получено. Извлекаю рецепт — статус уже сохранён, можно закрыть чат.');
+  const onClaim = () => send(chatId, 'Получено. Извлекаю рецепт. Статус уже сохранён, можно закрыть чат.').catch(() => {});
   let outcome;
   try {
-    if (content.url) outcome = await importUrl(user.id, content.url);
-    else outcome = await importText(user.id, content.text, { sourceType: content.sourceType || 'text', sourceName: content.sourceType === 'audio' ? 'Ваше голосовое' : `Сообщение в ${chatPlatformLabel}`, label: content.sourceType === 'audio' ? 'Ваше голосовое' : 'Текстовый рецепт', sourceKey: content.sourceKey, diagnosticsDisabled: Boolean(options.groupMode) });
+    if (content.url) outcome = await importUrl(user.id, content.url, onClaim);
+    else outcome = await importText(user.id, content.text, { onClaim, sourceType: content.sourceType || 'text', sourceName: content.sourceType === 'audio' ? 'Ваше голосовое' : `Сообщение в ${chatPlatformLabel}`, label: content.sourceType === 'audio' ? 'Ваше голосовое' : 'Текстовый рецепт', sourceKey: content.sourceKey, diagnosticsDisabled: Boolean(options.groupMode) });
   } catch (error) {
     productError(error.status || 500);
     log('error', options.groupMode ? 'telegram_group_import_failed' : 'telegram_import_failed', { error, userId: user.id });
@@ -1159,9 +1163,14 @@ export async function handlePhotoDraftCallback(callback) {
   if (!outcome?.recipe) await sendPhotoDraft(chat.id, getPhotoDraft(user.id, chat.id, callback.from.id));
   else if (!groupMode) {
     const pending = getPendingIntent(user.id);
-    if (pending?.kind === 'recipe-save' && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending);
+    if (pending?.kind === 'recipe-save') finishSaveIntent(user.id, pending);
   }
   return true;
+}
+
+function finishSaveIntent(userId,pending){
+  if (!pending.collectionOnboarding) restoreAfterRecipeSave(userId,pending);
+  else if (pending.explicitSave) setPendingIntent(userId,{kind:'recipe-save',collectionOnboarding:true,resumeIntent:pending.resumeIntent});
 }
 
 function restoreAfterRecipeSave(userId, pending) {
@@ -1287,7 +1296,7 @@ export async function handleMessage(message, updateId = null) {
   identifyProductUser(user.id);
   let text = message.text?.trim() || message.caption?.trim() || '';
   const menuCommands = { 'Что на сегодня': '/dinner', 'Хочу конкретное блюдо': '/find', 'Что приготовить': '/dinner', 'Мои рецепты': '/collection', 'Сохранить рецепт': '/save', 'Мои предпочтения': '/preferences' };
-  text = menuCommands[text] || text;
+  text = Object.hasOwn(menuCommands,text) ? menuCommands[text] : text;
   const analyticsCommand = text.split(/\s/)[0];
   if (['/start','/menu'].includes(analyticsCommand)) identifyProductStep('home');
   else if (analyticsCommand === '/save') identifyProductStep('import');
@@ -1301,6 +1310,11 @@ export async function handleMessage(message, updateId = null) {
   catch { log('warn', 'tagged_bot_start_failed'); }
   if (hasCatalogFirstRecipe(user.id) && /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+dinner)?\s*$/i.test(text)) {
     if (!user.is_allowed) allowUser(user.id);
+    const previous=getPendingIntent(user.id);
+    if(previous?.kind==='recipe-save' && previous.explicitSave){
+      cancelDishChoice(user.id,previous);
+      restoreAfterRecipeSave(user.id,previous);
+    }
     await sendCatalogContinuation(chatId, user.id, latestPublicCatalogRecipe(user.id));
     return;
   }
@@ -1346,11 +1360,13 @@ export async function handleMessage(message, updateId = null) {
     await sendChatGenerationDisabled(chatId, user.id); return;
   }
   if (!config.legacyRecipeFlowsEnabled && text === '/help') {
-    await send(chatId, '/collection — коллекция, меню и покупки; /save — сохранить рецепт из ссылки, фото, текста или голосового сообщения; /feedback — обратная связь. Готовые рецепты — на вкладке «Подобрать».'); return;
+    await send(chatId, '/collection — коллекция, меню и покупки; /save — сохранить рецепт из ссылки, фото, текста или голосового сообщения; /feedback — обратная связь. Для поиска напиши название блюда, например «Оливье», или открой вкладку «Подобрать».'); return;
   }
   if (text === '/offer') { await sendTestOffer(chatId, user.id, true); return; }
   if (text === '/privacy' || text === '/terms') { await send(chatId, `${text === '/privacy' ? 'Как обрабатываются ваши данные' : 'Условия закрытого теста'}: ${config.appUrl}/${text.slice(1)}.html`); return; }
-  if (awaitingFirstRecipe(user.id) && !(text === '/cancel' && getPendingIntent(user.id)?.collectionOnboarding) && !['/help', '/delete_data', '/delete_data CONFIRM'].includes(text) && !(text === '/collection' && hasCatalogFirstRecipe(user.id))) {
+  if (!config.legacyRecipeFlowsEnabled && /^сохранить$/iu.test(text)) text='/save';
+  if (await handleDishText(message,user,text,getPendingIntent(user.id),dishTransport)) return;
+  if (awaitingFirstRecipe(user.id) && !(text === '/cancel' && getPendingIntent(user.id)?.kind === 'recipe-save') && !['/help', '/delete_data', '/delete_data CONFIRM'].includes(text) && !(text === '/collection' && hasCatalogFirstRecipe(user.id))) {
     if (getPendingIntent(user.id)?.collectionOnboarding && !text.startsWith('/')) { identifyProductStep('import'); productError(402); }
     if (text.startsWith('/start') && !user.is_allowed) allowUser(user.id);
     await sendFirstRecipeBenefits(chatId, user.id);
@@ -1414,11 +1430,13 @@ export async function handleMessage(message, updateId = null) {
   if (text === '/preferences') { clearPendingIntent(user.id); await sendDinnerProfilePrompt(chatId, user.id); return; }
   if (text === '/save') {
     const previous = getPendingIntent(user.id);
-    if (previous?.kind !== 'recipe-save') setPendingIntent(user.id, { kind: 'recipe-save', resumeIntent: previous });
+    cancelDishChoice(user.id,previous);
+    setPendingIntent(user.id, { kind:'recipe-save', explicitSave:true, resumeIntent:previous?.kind==='recipe-save'?previous.resumeIntent:previous });
     await send(chatId, 'Пришлите ссылку, фото, текст рецепта или продиктуйте его голосом. Для отмены — /cancel.'); return;
   }
   const saveEntry = getPendingIntent(user.id);
   if (saveEntry?.kind === 'recipe-save' && text === '/cancel') {
+    cancelDishChoice(user.id,saveEntry);
     restoreAfterRecipeSave(user.id, saveEntry);
     await send(chatId, 'Сохранение отменено. Предыдущие ответы сохранены.');
     return;
@@ -1455,7 +1473,8 @@ export async function handleMessage(message, updateId = null) {
   if (text.startsWith('/delete_recipe ')) { archiveRecipe(user.id, text.slice(15)); await send(chatId, 'Рецепт убран из библиотеки.'); return; }
 
   const pending = getPendingIntent(user.id);
-  const savingRecipe = pending?.kind === 'recipe-save' || !config.legacyRecipeFlowsEnabled && Boolean(message.voice || message.audio);
+  const savingRecipe = pending?.kind === 'recipe-save' || !config.legacyRecipeFlowsEnabled &&
+    Boolean(message.voice || message.audio || forwardedRecipe(message) || !text.startsWith('/') && dishInput(text).kind==='recipe');
   if (pending && ['dinner-intake', 'dinner-confirm'].includes(pending.kind) && await handleDinnerIntakeMessage(message, user, pending)) return;
   const dialogue = config.legacyRecipeFlowsEnabled ? getRecipeDialogue(user.id) : null;
   if (pending && !savingRecipe && (!dialogue || pending.kind !== 'recipe-suggestion') && await handlePendingChoice(message, user, pending)) return;
@@ -1490,7 +1509,11 @@ export async function handleMessage(message, updateId = null) {
   const intent = savingRecipe ? 'save' : detectIntent(content.text, { hasPhoto: Boolean(message.photo?.length), hasUrl: Boolean(content.url) });
   if (intent === 'search') { await sendSearchResults(chatId, user, content.text, { sourceType: content.sourceType }); return; }
   if (intent === 'save') {
-    if (await saveContent(message, user, content) && savingRecipe && pending && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending);
+    if(pending?.dishChoice){
+      cancelDishChoice(user.id,pending);
+      setPendingIntent(user.id,{...pending,dishChoice:undefined});
+    }
+    if (await saveContent(message, user, content) && pending?.kind === 'recipe-save') finishSaveIntent(user.id, pending);
     return;
   }
   if (!config.legacyRecipeFlowsEnabled) { await sendChatGenerationDisabled(chatId, user.id); return; }
@@ -1653,7 +1676,7 @@ export async function handleChatUpdate(update) {
 }
 async function handleChatWorkflow(update) {
   if (update.callback_query) {
-    if (!await handlePhotoDraftCallback(update.callback_query) && !await handleTrialReminderCallback(update.callback_query) && !await handleTrialCallback(update.callback_query) && !await handleMainMenuCallback(update.callback_query) && !await handleTestResetCallback(update.callback_query) && !await handleDinnerIntakeCallback(update.callback_query) && !await handleRecipeDialogueCallback(update.callback_query)) await handleSuggestionCallback(update.callback_query);
+    if (!await handleDishCallback(update.callback_query,dishTransport) && !await handlePhotoDraftCallback(update.callback_query) && !await handleTrialReminderCallback(update.callback_query) && !await handleTrialCallback(update.callback_query) && !await handleMainMenuCallback(update.callback_query) && !await handleTestResetCallback(update.callback_query) && !await handleDinnerIntakeCallback(update.callback_query) && !await handleRecipeDialogueCallback(update.callback_query)) await handleSuggestionCallback(update.callback_query);
   } else if (update.message) await handleMessage(update.message, update.update_id);
 }
 
