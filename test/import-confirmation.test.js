@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import dns from 'node:dns/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -47,9 +49,12 @@ if (!platform) {
   http.request = (options, done) => {
     assert.equal(options.socketPath, database + '.video.sock');
     const req = new EventEmitter();
-    req.end = () => {
+    req.end = payload => {
       extractions++;
-      const recipe = { title: 'Паста', status: 'ready', sourceType: 'url', sourceKey: 'youtube:abcd1234XYZ', sourceUrl: message.text };
+      const { url } = JSON.parse(payload);
+      const instagram = url.includes('instagram.com');
+      if (instagram) assert.equal(url, 'https://www.instagram.com/reel/Media_id1/');
+      const recipe = { title: 'Паста', status: 'ready', sourceType: 'url', sourceKey: instagram ? 'instagram:Media_id1' : 'youtube:abcd1234XYZ', sourceUrl: url };
       done(Readable.from([JSON.stringify({ recipe }) + '\n']));
     };
     return req;
@@ -98,6 +103,53 @@ if (!platform) {
     assert.equal(imports([user]).operations, 2);
     assert.equal(imports([]).operations, 0);
     assert.equal(imports([user]).viewed, 0);
+
+    // Both transports must resolve the link before claiming the video job.
+    const lookups = [];
+    dns.lookup = async host => {
+      lookups.push(host);
+      return [{ address: '8.8.8.8', family: 4 }];
+    };
+    https.request = (url, options, done) => {
+      const req = new EventEmitter();
+      const location = url.pathname.endsWith('broken') ? '/accounts/login/' : '/reel/Media_id1/?igsh=private';
+      req.end = () => done(Object.assign(Readable.from([]), { statusCode: 302, headers: { location } }));
+      return req;
+    };
+    const sendLink = (text, update_id) => handleChatUpdate({ message: { ...message, text }, update_id });
+    const direct = 'https://www.instagram.com/reel/Media_id1/';
+    await sendLink('https://www.instagram.com/share/_short-token?igsh=private', 3);
+    assert.match(delivered.at(-1), /Сохранено.*Паста/);
+    await sendLink(direct, 4);
+    assert.match(delivered.at(-1), /уже есть/);
+    await sendLink('https://instagram.com/share/reel/another/', 5);
+    assert.match(delivered.at(-1), /уже есть/);
+    await sendLink('https://www.instagram.com/share/broken', 6);
+    assert.match(delivered.at(-1), /короткой ссылке Instagram/);
+    assert.equal(extractions, 2);
+    assert.equal(saved().length, 2);
+    assert.equal(attempts.filter(m => /Извлекаю/.test(m.text)).length, 2);
+    assert.ok(lookups.length > 0 && lookups.every(h => h === 'www.instagram.com'));
+    const jobs = db.prepare("SELECT source_url FROM import_jobs WHERE source_key='instagram:Media_id1'").all();
+    assert.deepEqual(jobs.map(j => j.source_url), [direct]);
+    assert.equal(imports([user]).operations, 6);
+    assert.equal(imports([user]).errors, 1);
+    assert.equal(imports([user]).viewed, 0);
+    assert.doesNotMatch(JSON.stringify(db.prepare('SELECT detail_json FROM product_events').all()), /instagram\.com|short-token|Media_id1/);
+
+    // A failed lookup must leave the first free recipe available. Both URL
+    // forms then refer to the same entitlement and the same saved result.
+    const { importUrlWithAccess } = await import('../src/importer.js');
+    const fresh = upsertTelegramUser({ ...from, id: platform === 'max' ? 'max:876544' : 876544 });
+    const first = () => db.prepare('SELECT request_key FROM first_recipe_results WHERE user_id=?').get(fresh.id);
+    await assert.rejects(importUrlWithAccess(fresh.id, 'https://instagram.com/share/broken'), { code: 'INSTAGRAM_SHARE_UNAVAILABLE' });
+    assert.equal(first(), undefined);
+    const created = await importUrlWithAccess(fresh.id, 'https://instagram.com/share/short');
+    assert.equal(created.firstFreeRecipe, true);
+    assert.equal(first().request_key, 'import-url:instagram:Media_id1');
+    const again = await importUrlWithAccess(fresh.id, direct);
+    assert.equal(again.recipe.id, created.recipe.id);
+    assert.equal(extractions, 3);
     console.log('confirmation checks passed', platform);
   } finally {
     db.close();

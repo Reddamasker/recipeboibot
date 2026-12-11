@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { claimImport, createRecipe, updateJob } from './db.js';
 import { retryableVideoResponse, inspectCookingFrames, normalizeRecipe, normalizeVideoRecipe } from './openai.js';
-import { safeFetchText } from './security.js';
+import { safeFetchText, safeFetchTextHop } from './security.js';
 import { youtubePlaylist, youtubeVideo, extractYoutubePlaylist, YOUTUBE_PLAYLIST_LIMIT } from './youtube.js';
 import { validateVideoRecipe } from './video-recipe-validation.js';
 import { socialVideo, extractSocialVideoSource } from './social-video.js';
@@ -14,6 +14,7 @@ import { recipePhotos, photoSourceKey } from './photo-sources.js';
 import { db } from './db.js';
 import { setPhotoImportCount } from './product-context.js';
 import { captureImportFailure, resolveImportFailure } from './import-failures.js';
+import { isNetworkError } from './import-error-message.js';
 
 function rememberFailedText(userId, text, options, error) {
   // An account may have been deleted while its AI request was in flight.
@@ -25,8 +26,9 @@ export function importTextWithAccess(userId, text, options = {}) {
   const key = options.sourceKey || (photos.length ? photoSourceKey(photos) : digest(String(text)));
   return withFirstRecipe(userId, `import:${key}`, () => importText(userId, text, options), result => ['created', 'existing'].includes(result.state));
 }
-export function importUrlWithAccess(userId, input, onClaim) {
-  return withFirstRecipe(userId, `import-url:${normalizeSourceUrl(input).sourceKey}`, () => importUrl(userId, input, {}, onClaim), result => ['created', 'existing'].includes(result.state));
+export async function importUrlWithAccess(userId, input, onClaim) {
+  const source = await resolveSourceUrl(input);
+  return withFirstRecipe(userId, `import-url:${source.sourceKey}`, () => importResolvedUrl(userId, source, {}, onClaim), result => ['created', 'existing'].includes(result.state));
 }
 
 const decodeHtml = (text) => text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
@@ -57,6 +59,56 @@ function metaContent(html, names) {
     if (value) return decodeHtml(value.trim());
   }
   return null;
+}
+
+const instagramHost = url => ['instagram.com', 'www.instagram.com'].includes(url.hostname)
+  && !url.username && !url.password && !url.port;
+const instagramSharePath = /^\/share\/(?:(?:reel|reels|p|tv)\/)?[a-zA-Z0-9_-]{1,128}\/?$/;
+const instagramPostPath = /^\/(?:[a-zA-Z0-9._]{1,30}\/)?(reel|reels|p|tv)\/([a-zA-Z0-9_-]{1,128})\/?$/;
+
+async function instagramShareLocation(url, readHop) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const page = await readHop(url, 128 * 1024);
+      const location = page.redirect || metaContent(page.text || '', ['og:url']);
+      if (location) return location;
+    } catch (error) {
+      if (!isNetworkError(error) && error?.name !== 'TimeoutError') throw error;
+    }
+    // A connection reset or an empty preview can be transient. Only repeat
+    // this public GET, never the recipe extraction or a rejected redirect.
+    if (!attempt) await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  return null;
+}
+
+// A share token is not a media ID. Resolve it before the first-recipe lock,
+// deduplication and the worker handoff. Never persist the token or query string.
+export async function resolveSourceUrl(input, readHop = safeFetchTextHop) {
+  let url;
+  try { url = new URL(String(input).trim()); } catch { return normalizeSourceUrl(input); }
+  if (!instagramHost(url) || !['https:', 'http:'].includes(url.protocol) || !instagramSharePath.test(url.pathname)) {
+    return normalizeSourceUrl(input);
+  }
+  const visited = new Set();
+  try {
+    for (let hop = 0; hop < 3; hop++) {
+      const current = 'https://www.instagram.com' + url.pathname;
+      if (visited.has(current)) break;
+      visited.add(current);
+      const location = await instagramShareLocation(current, readHop);
+      if (!location) break;
+      url = new URL(location, current);
+      if (url.protocol !== 'https:' || !instagramHost(url)) break;
+      if (instagramSharePath.test(url.pathname)) continue;
+      const post = instagramPostPath.exec(url.pathname);
+      if (!post) break;
+      return normalizeSourceUrl(`https://www.instagram.com/${post[1]}/${post[2]}/`);
+    }
+  } catch {
+    // Transport errors can contain private share URLs. Return only product copy.
+  }
+  throw Object.assign(new Error('Не удалось получить публикацию Instagram по короткой ссылке.'), { code: 'INSTAGRAM_SHARE_UNAVAILABLE', status: 422 });
 }
 
 export function normalizeSourceUrl(input) {
@@ -151,14 +203,19 @@ export async function importText(userId, text, options = {}) {
 }
 
 export async function importUrl(userId, input, adapters = {}, onClaim) {
-  const normalizedSource = normalizeSourceUrl(input);
+  const source = await resolveSourceUrl(input, adapters.readHop);
+  return importResolvedUrl(userId, source, adapters, onClaim);
+}
+
+async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
   const claim = claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
   const existing = outcomeFromClaim(claim); if (existing) return existing;
   const job = claim.job;
   try {
     updateJob(job.id, 'fetching');
     if (onClaim) await onClaim();
-    const isVideo = /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(normalizedSource.sourceKey) || socialVideo(input) || pinterestPin(input) || youtubeVideo(input);
+    const isVideo = /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(normalizedSource.sourceKey)
+      || socialVideo(normalizedSource.url) || pinterestPin(normalizedSource.url) || youtubeVideo(normalizedSource.url);
     const phase = (name, data) => updateJob(job.id, name, data);
     const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()
       ? await prepareWithWorker(userId, normalizedSource.url, phase)

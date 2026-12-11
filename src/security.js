@@ -110,6 +110,13 @@ export async function safePostJson(input, payload, maxBytes) {
   return JSON.parse(result.text);
 }
 
+// Return the first Location without resolving its hostname or following it.
+// The caller must validate the destination before making any further request.
+export async function safeFetchTextHop(input, maxBytes) {
+  const url = await assertSafeRemoteUrl(input);
+  return pinnedRequest(url, maxBytes, null, false, null, true);
+}
+
 export async function safeFetchText(input, maxBytes, { allowUrl = () => true, prefixOnly = false } = {}) {
   let url = await assertSafeRemoteUrl(input);
   for (let i = 0; i <= 3; i++) {
