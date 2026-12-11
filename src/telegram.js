@@ -1,6 +1,6 @@
 import { productOperation, identifyProductUser, identifyProductStep, recordProduct } from './product-analytics.js';
 import { productError } from './product-analytics.js';
-import { importErrorMessage } from './import-error-message.js';
+import { importErrorMessage, isNetworkError } from './import-error-message.js';
 import { addPhotoDraft, getPhotoDraft, changePhotoDraft, claimPhotoDraft, finishPhotoDraft } from './photo-drafts.js';
 import { recipePhotos } from './photo-sources.js';
 import { setPhotoImportCount } from './product-context.js';
@@ -998,20 +998,37 @@ export async function handleSuggestionCallback(callback) {
   if (!groupMode) await sendTestOffer(chat.id, userId);
 }
 
+// The importer has already returned. Only retry the individual notification,
+// never extraction, a database write, or the whole sequence of messages.
+async function deliverImportNotice(stage, deliver, retryNetwork = true) {
+  for (let attempt = 1; ; attempt++) {
+    try { await deliver(); return true; }
+    catch (error) {
+      const status = error?.telegramStatus || error?.status;
+      const retry = retryNetwork && attempt === 1 && !error?.telegramStatus
+        && (isNetworkError(error) || error?.reason === 'network' || error?.name === 'TimeoutError');
+      log('warn', 'import_notice_failed', { platform: config.botPlatform, stage, attempt, retry, status, reason: error?.reason || error?.cause?.code || error?.name });
+      if (!retry) return false;
+    }
+  }
+}
+
 async function finishImport(chatId, outcome, options = {}) {
-  if (outcome.state === 'processing') { await send(chatId, 'Этот источник уже обрабатывается. Новую задачу не создаю.'); return; }
+  if (outcome.state === 'processing') return deliverImportNotice('processing', () => send(chatId, 'Этот источник уже обрабатывается. Новую задачу не создаю.'));
   const recipe = outcome.recipe;
   const userId = options.userId || recipe?.user_id;
   if (outcome.state === 'created' && !options.groupMode && getPendingIntent(userId)?.collectionOnboarding) {
     const url = webAppUrl({ view: 'collection' });
     const markup = { inline_keyboard: url ? [[{ text: collectionButtonText, web_app: { url } }]] : [] };
-    await send(chatId, `<b>${escapeHtml(recipe.title)}</b>\n\n${collectionSaved}`, { reply_markup: markup });
-    if (awaitingFirstRecipe(userId)) await sendFirstRecipeBenefits(chatId, userId);
-    return;
+    const sent = await deliverImportNotice('collection', () => send(chatId, `<b>${escapeHtml(recipe.title)}</b>\n\n${collectionSaved}`, { reply_markup: markup }));
+    if (sent && awaitingFirstRecipe(userId)) await deliverImportNotice('benefits', () => sendFirstRecipeBenefits(chatId, userId));
+    return sent;
   }
-  if (awaitingFirstRecipe(userId)) { await sendFirstRecipeBenefits(chatId, userId); return; }
-  if (outcome.state === 'existing') { await send(chatId, `Этот рецепт уже есть: <b>${escapeHtml(recipe.title)}</b>.`, { reply_markup: recipeButton(recipe, options) }); return; }
-  await send(chatId, `Сохранено: <b>${escapeHtml(recipe.title)}</b>. Рецепт уже появился ${options.groupMode ? 'в коллекции владельца группы' : 'в вашей коллекции'}.`, { reply_markup: recipeButton(recipe, options) });
+  if (awaitingFirstRecipe(userId)) return deliverImportNotice('benefits', () => sendFirstRecipeBenefits(chatId, userId));
+  const text = outcome.state === 'existing'
+    ? `Этот рецепт уже есть: <b>${escapeHtml(recipe.title)}</b>.`
+    : `Сохранено: <b>${escapeHtml(recipe.title)}</b>. Рецепт уже появился ${options.groupMode ? 'в коллекции владельца группы' : 'в вашей коллекции'}.`;
+  return deliverImportNotice(outcome.state, () => send(chatId, text, { reply_markup: recipeButton(recipe, options) }));
 }
 
 async function saveContent(message, user, content, options = {}) {
@@ -1025,7 +1042,13 @@ async function saveContent(message, user, content, options = {}) {
   }
   if (!canUsePaidImport(user.id)) { productError(402); await sendTestOffer(chatId, user.id, true); return; }
   if (message.photo?.length) {
-    const draft = addPhotoDraft(user.id, message);
+    let draft;
+    try { draft = addPhotoDraft(user.id, message); }
+    catch (error) {
+      productError(error.status || 500);
+      await send(chatId, escapeHtml(importErrorMessage(error, 'image')));
+      return false;
+    }
     await sendPhotoDraft(chatId, draft);
     return false;
   }
@@ -1044,7 +1067,7 @@ async function saveContent(message, user, content, options = {}) {
           ...outcome.failed.slice(0, 5).map(item => `${escapeHtml(item.title)} — ${escapeHtml(importErrorMessage(item))}`)
         ];
         const url = !options.groupMode && webAppUrl({ view: 'collection' });
-        await send(chatId, lines.join('\n'), url ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {});
+        await deliverImportNotice('playlist', () => send(chatId, lines.join('\n'), url ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {}));
       } catch (error) {
         log('error', 'telegram_playlist_import_failed', { error, userId: user.id });
         try { await send(chatId, escapeHtml(importErrorMessage(error))); }
@@ -1055,10 +1078,19 @@ async function saveContent(message, user, content, options = {}) {
   }
   await send(chatId, 'Получено. Извлекаю рецепт — статус уже сохранён, можно закрыть чат.');
   let outcome;
-  if (content.url) outcome = await importUrl(user.id, content.url);
-  else outcome = await importText(user.id, content.text, { sourceType: content.sourceType || 'text', sourceName: content.sourceType === 'audio' ? 'Ваше голосовое' : `Сообщение в ${chatPlatformLabel}`, label: content.sourceType === 'audio' ? 'Ваше голосовое' : 'Текстовый рецепт', sourceKey: content.sourceKey, diagnosticsDisabled: Boolean(options.groupMode) });
-  await finishImport(chatId, outcome, options);
-  if (!options.groupMode && outcome.state === 'created' && !awaitingFirstRecipe(user.id)) await sendTestOffer(chatId, user.id);
+  try {
+    if (content.url) outcome = await importUrl(user.id, content.url);
+    else outcome = await importText(user.id, content.text, { sourceType: content.sourceType || 'text', sourceName: content.sourceType === 'audio' ? 'Ваше голосовое' : `Сообщение в ${chatPlatformLabel}`, label: content.sourceType === 'audio' ? 'Ваше голосовое' : 'Текстовый рецепт', sourceKey: content.sourceKey, diagnosticsDisabled: Boolean(options.groupMode) });
+  } catch (error) {
+    productError(error.status || 500);
+    log('error', options.groupMode ? 'telegram_group_import_failed' : 'telegram_import_failed', { error, userId: user.id });
+    await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text')));
+    return false;
+  }
+  const sent = await finishImport(chatId, outcome, options);
+  if (sent && !options.groupMode && outcome.state === 'created' && !awaitingFirstRecipe(user.id)) {
+    await deliverImportNotice('offer', () => sendTestOffer(chatId, user.id), false);
+  }
   return true;
 }
 
@@ -1102,7 +1134,7 @@ export async function handlePhotoDraftCallback(callback) {
   if (!canUsePaidImport(user.id)) { productError(402); await sendTestOffer(chat.id, user.id, true); return true; }
   if (!claimPhotoDraft(draft)) return true;
   setPhotoImportCount(draft.parts.length);
-  let success = false;
+  let outcome;
   try {
     await send(chat.id, `Собираю один рецепт из ${draft.parts.length} фото. Можно закрыть чат.`);
     const photos = [];
@@ -1112,23 +1144,23 @@ export async function handlePhotoDraftCallback(callback) {
       size += buffer.length;
       photos.push({ buffer, mime: config.botPlatform === 'max' ? maxPhotoMime(buffer) : 'image/jpeg' });
     }
-    const outcome = await importText(user.id, [...new Set(draft.parts.map(p => p.caption).filter(Boolean))].join('\n'), {
+    outcome = await importText(user.id, [...new Set(draft.parts.map(p => p.caption).filter(Boolean))].join('\n'), {
       sourceType: 'image', sourceName: `Фото из ${chatPlatformLabel}`, photos: recipePhotos({ photos }),
       ...(draft.parts.length === 1 ? { sourceKey: `${config.botPlatform}-photo:${draft.parts[0].key}` } : {})
     });
-    // Finish only after the result was delivered; a transport retry can return
-    // the existing recipe without another extraction or another quota entry.
-    await finishImport(chat.id, outcome, { userId: user.id, groupMode });
-    success = outcome.state !== 'processing';
-    if (success && !groupMode) {
-      const pending = getPendingIntent(user.id);
-      if (pending?.kind === 'recipe-save' && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending);
-    }
   } catch (error) {
     productError(error.status || 500);
     await send(chat.id, `${escapeHtml(importErrorMessage(error, 'image'))}\n\nФото остались в наборе. Можно добавить недостающие части или повторить сборку.`);
-  } finally { finishPhotoDraft(draft, success); }
-  if (!success) await sendPhotoDraft(chat.id, getPhotoDraft(user.id, chat.id, callback.from.id));
+  } finally {
+    // A saved recipe completes the draft even when chat delivery is unavailable.
+    finishPhotoDraft(draft, Boolean(outcome?.recipe));
+  }
+  if (outcome) await finishImport(chat.id, outcome, { userId: user.id, groupMode });
+  if (!outcome?.recipe) await sendPhotoDraft(chat.id, getPhotoDraft(user.id, chat.id, callback.from.id));
+  else if (!groupMode) {
+    const pending = getPendingIntent(user.id);
+    if (pending?.kind === 'recipe-save' && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending);
+  }
   return true;
 }
 
@@ -1458,8 +1490,7 @@ export async function handleMessage(message, updateId = null) {
   const intent = savingRecipe ? 'save' : detectIntent(content.text, { hasPhoto: Boolean(message.photo?.length), hasUrl: Boolean(content.url) });
   if (intent === 'search') { await sendSearchResults(chatId, user, content.text, { sourceType: content.sourceType }); return; }
   if (intent === 'save') {
-    try { if (await saveContent(message, user, content) && savingRecipe && pending && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending); }
-    catch (error) { productError(error.status || 500); log('error', 'telegram_import_failed', { error, userId: user.id }); await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text'))); }
+    if (await saveContent(message, user, content) && savingRecipe && pending && !pending.collectionOnboarding) restoreAfterRecipeSave(user.id, pending);
     return;
   }
   if (!config.legacyRecipeFlowsEnabled) { await sendChatGenerationDisabled(chatId, user.id); return; }
@@ -1550,8 +1581,7 @@ async function handleGroupMessage(message) {
   const intent = detectIntent(content.text, { hasPhoto: Boolean(message.photo?.length), hasUrl: Boolean(content.url) });
   if (intent === 'search') { await sendSearchResults(chatId, owner, content.text, { groupMode: true, sourceType: content.sourceType }); return; }
   if (intent === 'save') {
-    try { await saveContent(message, owner, content, { groupMode: true }); }
-    catch (error) { log('error', 'telegram_group_import_failed', { error, userId: owner.id, chatId }); await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text'))); }
+    await saveContent(message, owner, content, { groupMode: true });
     return;
   }
   await send(chatId, 'Не понял цель. Для поиска напишите <code>/find запрос</code>, для сохранения — <code>/save рецепт</code>.');

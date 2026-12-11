@@ -36,4 +36,7 @@ test('chat reports a readable link error and retains the diagnostic on the faile
   assert.match(replies.at(-1), /Не удалось открыть ссылку/);
   assert.doesNotMatch(replies.join(' '), /socket|TLS|ECONNRESET/);
   assert.equal(db.prepare('SELECT error_code FROM import_jobs WHERE user_id=?').get(user.id).error_code, 'ECONNRESET');
+  assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(user.id).n, 0);
+  const result = db.prepare("SELECT detail_json FROM product_events WHERE user_id=? AND event='operation_finished' AND step='import'").get(user.id);
+  assert.equal(JSON.parse(result.detail_json).status, 500);
 });

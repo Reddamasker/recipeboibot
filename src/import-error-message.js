@@ -17,13 +17,18 @@ const messages = {
   PROCESS_INTERRUPTED: 'Сохранение прервалось. Отправьте рецепт ещё раз.'
 };
 
+export function isNetworkError(error) {
+  return networkCodes.has(error?.code || error?.errorCode) || networkCodes.has(error?.cause?.code)
+    || /socket disconnected|fetch failed|socket hang up/i.test(error?.message || '');
+}
+
 export function importErrorMessage(error, kind = 'url') {
   const code = error?.code || error?.errorCode;
   if (error?.status === 402 && error.offerPath) return error.message;
   if (code === 'INVALID_SOCIAL_VIDEO_URL' && error.message === 'Скопируйте полную ссылку через «Поделиться» у нужного клипа в Одноклассниках.') return 'Для Одноклассников нужна ссылка на клип. Откройте клип и скопируйте ссылку через «Поделиться». Можно также прислать скриншот рецепта.';
   if (messages[code]) return messages[code];
   if (error?.errorCode === 'request_timeout' || code === 'request_timeout') return 'Рецепт не успел обработаться. Попробуйте ещё раз чуть позже.';
-  if (networkCodes.has(code) || networkCodes.has(error?.cause?.code) || /socket disconnected|fetch failed|socket hang up/i.test(error?.message || '')) {
+  if (isNetworkError(error)) {
     return kind === 'url' ? sourceUnavailable : 'Связь с сервисом прервалась. Попробуйте сохранить рецепт чуть позже.';
   }
   if (/^(?:SOCIAL_VIDEO|YOUTUBE_MEDIA)_(?:TOO_LARGE|TOO_LONG|UNSUPPORTED)$/.test(code || '')) {
