@@ -37,6 +37,7 @@ test('approved product choices filter real recipes; individual removal preserves
   b.click({visualFilter:'cuisine',value:'japanese'});await settle();
   assert.equal(b.get('#result-count').textContent,'Найдено: 0');
   assert.match(b.get('#cards').innerHTML,/data-remove="cuisine"/);
+  assert.match(b.get('#cards').innerHTML,/Убрать «Японская» — 3 рецепта/);
   b.click({remove:'cuisine'});await settle();
   assert.equal(b.get('#result-count').textContent,'Найдено: 3');
   b.click({remove:'include',product:'картофель'});await settle();

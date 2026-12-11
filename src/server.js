@@ -57,7 +57,7 @@ import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters 
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
 import { telegramOpenDocument } from './telegram-open.js';
-import { catalogSearch, catalogRecipe, catalogDaily } from './web-catalog.js';
+import { catalogSearch, catalogRecipe, catalogDaily, catalogPreview } from './web-catalog.js';
 import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser } from './catalog-handoff.js';
 import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, catalogHandoffResolveForTarget, acceptCatalogHandoffOutcome, registerCatalogAcquisitionVisit } from './catalog-handoff-transport.js';
@@ -642,8 +642,9 @@ async function handleRequest(request, response) {
         enqueueMaxUpdate(update);
         return json(response, 200, { ok: true });
       }
-      // Browsing a photo-rich taste catalog must not consume the account/API budget.
-      const dishPhoto = request.method === 'GET' && /^\/assets\/dinner\/[a-z0-9-]+\.jpg$/.test(url.pathname);
+      // Reopening the filter grid in a WebView without cache can fetch 24
+      // product photos each time. Share the existing static photo budget.
+      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[234]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
       rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
@@ -723,6 +724,7 @@ async function handleRequest(request, response) {
         if (request.method !== 'GET') return json(response, 405, { error: 'Метод не поддерживается' });
         rateLimit(`catalog:${clientIp(request)}`, 180);
         if (url.pathname === '/api/catalog/daily') return json(response, 200, catalogDaily());
+        if (url.pathname === '/api/catalog/preview') return json(response, 200, catalogPreview(url.searchParams));
         if (url.pathname === '/api/catalog') return json(response, 200, catalogSearch(url.searchParams));
         const recipe = catalogRecipe(url.pathname.slice('/api/catalog/'.length));
         return json(response, recipe ? 200 : 404, recipe || { error: 'Рецепт не найден' });

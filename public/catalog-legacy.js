@@ -129,6 +129,7 @@
     document.title='Выбрать рецепт — Твои рецепты';
     $('#search').value=p.get('q')||'';
     for(const name of filterNames) $(`#filters [name="${name}"]`).value=p.get(name)||'';
+    $('#sort option[value="recommended"]').textContent=p.get('q')?.trim()?'По совпадению':'Сначала с фото';
     $('#sort').value=p.get('sort')||'recommended';
     $('#cards').setAttribute('aria-busy','true'); $('#result-count').textContent='Загружаем каталог…';
     const apiParams=new URLSearchParams(p);
@@ -149,6 +150,11 @@
       const filters=filterNames.filter(k=>p.get(k)).length;
       if(filters)window.RecipeAnalytics?.event('catalog_filter','catalog',{...analyticsDetail(),filters,resultsTotal:result.total});
       $('#cards').innerHTML=result.recipes.length?result.recipes.map(card).join(''):`<div class="empty"><h3>${p.get('favorites')==='1'&&!favorites.size?'Здесь будут любимые рецепты':'Подходящих рецептов пока нет'}</h3><p>${p.get('favorites')==='1'&&!favorites.size?'Нажмите «В избранное» на понравившейся карточке.':'Попробуйте убрать часть фильтров или увеличить время приготовления.'}</p><button data-reset>Показать все рецепты</button></div>`;
+      const hint=result.suggestion;
+      if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){
+        const n=hint.total,unit=n%100>=11&&n%100<=14?'рецептов':n%10===1?'рецепт':n%10>=2&&n%10<=4?'рецепта':'рецептов';
+        $('#cards').innerHTML=`<div class="empty"><h3>Подходящих рецептов пока нет</h3><button class="primary" data-remove="${escape(hint.group)}" data-product="${escape(hint.id)}">Убрать «${escape(hint.label)}» — ${n} ${unit}</button><button class="empty-reset" data-reset>Сбросить все фильтры</button></div>`;
+      }
       $('#pagination').innerHTML=result.pages>1?`<button data-page="${result.page-1}" ${result.page===1?'disabled':''}>Назад</button><span>${result.page} из ${result.pages}</span><button data-page="${result.page+1}" ${result.page===result.pages?'disabled':''}>Далее</button>`:'';
     } catch(error) { if(error.name!=='AbortError') { try{window.RecipeAnalytics?.event('client_error','catalog',{...analyticsDetail(),code:error.code==='http'?'http':'network'});}catch{} $('#result-count').textContent='Каталог недоступен'; $('#pagination').innerHTML=''; $('#cards').innerHTML=`<div class="empty"><p>${escape(error.message)}</p><button data-retry>Повторить</button></div>`; } }
     finally { if(!signal.aborted) { $('#cards').setAttribute('aria-busy','false'); journey('mount'); } }
@@ -183,7 +189,15 @@
       p.delete('page');navigate(searchUrl(p));
     }
     else if(target.dataset.quick) {const p=params(),[name,value]=target.dataset.quick.split(':');p.set(name,value);p.delete('page');navigate(searchUrl(p));}
-    else if(target.dataset.remove){const p=params();p.delete(target.dataset.remove);p.delete('page');navigate(searchUrl(p));}
+    else if(target.dataset.remove){
+      const p=params(),key=target.dataset.remove;
+      journey('action','filter_change',{control:key});
+      if(key==='include'&&target.dataset.product){
+        const next=selectedProducts(p).filter(v=>v!==target.dataset.product);
+        if(next.length)p.set(key,next.join(','));else p.delete(key);
+      }else p.delete(key);
+      p.delete('page');navigate(searchUrl(p));
+    }
     else if(target.dataset.page){const p=params();p.set('page',target.dataset.page);navigate(searchUrl(p));$('.results').scrollIntoView({block:'start'});}
   });
   const mobile = matchMedia('(max-width:760px)');
