@@ -63,6 +63,18 @@ test('late daily response cannot overwrite a newer search and refresh leaves fil
   assert.equal(h.ui.catalogBusy,false);
 });
 
+test('eleven repeated submissions share one request, a different search supersedes it and retry is available',async()=>{
+  const h=harness();let release;
+  h.respond(()=>new Promise(resolve=>{release=resolve;}));
+  h.ui.catalogQuery='оливье';const pending=h.loadCatalog(true);
+  for(let i=1;i<11;i++)await h.loadCatalog(true);
+  assert.equal(h.requests.length,1);assert.equal(h.events.filter(e=>e==='request_started').length,1);
+  h.ui.catalogQuery='оладьи';h.respond(async()=>({recipes:[{id:'pancakes',title:'Оладьи',minutes:15}],total:1,page:1,pages:1}));
+  await h.loadCatalog(true);release({recipes:[],total:0});await pending;
+  assert.equal(h.requests.length,2);assert.equal(h.ui.catalog.recipes[0].title,'Оладьи');
+  await h.loadCatalog(true);assert.equal(h.requests.length,3);
+});
+
 test('failed automatic refresh shows retry, backs off and recovers without losing the daily actions',async()=>{
   const h=harness();h.respond(async()=>{throw Error('Нет сети');});await h.loadCatalog(false);
   assert.match(h.content.innerHTML,/Нет сети/);assert.match(h.content.innerHTML,/retry-catalog/);

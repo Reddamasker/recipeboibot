@@ -19,6 +19,29 @@ const user=()=>{const u=upsertTelegramUser({id:++next});allowUser(u.id);return u
 const batch=(event='screen_view',step='home')=>({visitor:randomUUID(),events:[{id:randomUUID(),event,step,version:'product-1',session:randomUUID()}]});
 test.after(()=>{db.close();for(const suffix of ['','-wal','-shm'])fs.rmSync(file+suffix,{force:true});});
 
+test('filter actions exclude text, retries, unrelated users and pre-campaign results and require visible recovery',()=>{
+ const u=user(),other=user(),flowId=randomUUID();
+ const make=phase=>({event:'filter_action',id:randomUUID(),step:'other',flowId,phase,...(['count','zero'].includes(phase)?{durationMs:430}:{})});
+ const data={events:['open','zero','hint','accept'].map(make)};
+ accept(u.id,data);accept(u.id,data);accept(u.id,{events:[make('accept')]});
+ assert.equal(report([u]).catalogFilters.recovered,0);
+ const visible={id:randomUUID(),event:'request_visible',step:'other',presentation:'selection',durationMs:980,flowId};
+ accept(other.id,{events:[visible]});assert.equal(report([u,other]).catalogFilters.recovered,0);
+ accept(u.id,{events:[visible]});accept(u.id,{events:[{...visible,id:randomUUID()}]});
+ const r=report([u]).catalogFilters;
+ assert.deepEqual([r.open,r.zero,r.hint,r.accept,r.recovered,r.p95],[1,1,1,1,1,430]);
+ assert.equal(report([other]).catalogFilters.hint,0);
+ assert.equal(report([{...u,started_at:new Date(Date.now()+5000).toISOString()}],true).catalogFilters.accept,0);
+ for(const extra of [{query:'секрет'},{phase:'unknown'},{step:'import'},{flowId:'not-valid'},{durationMs:-1}]){
+   assert.throws(()=>accept(u.id,{events:[{...make('zero'),...extra}]}),{status:400});
+ }
+ assert.throws(()=>accept(null,{visitor:randomUUID(),events:[make('open')]}),{status:400});
+ const base=maxFunnelSnapshot().all.productAnalytics.platforms[0];
+ assert.ok(validProductReport({...base,catalogFilters:r}));
+ const {catalogFilters,...older}=base;
+ assert.ok(validProductReport(older));assert.ok(validProductReport({...base,catalogFilters:null}));
+ for(const bad of [{recovered:2},{p95:null},{accept:-1},{query:'не сохранять'}])assert.equal(validProductReport({...base,catalogFilters:{...r,...bad}}),false);
+});
 test('latency separates full views, selections, slow generation and failures without dropping missing views',()=>{
  const u=user(),other=user(),at=new Date(Date.now()+1000).toISOString();
  const add=(who,mode,ms,presentation,status=200)=>{

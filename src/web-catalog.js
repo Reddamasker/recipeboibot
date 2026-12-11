@@ -1,5 +1,5 @@
 import { SEED_RECIPES, recipeCategories, hasExcludedIngredient } from './dinner.js';
-import { discoveryGroups, matchesDiscovery } from './catalog-discovery.js';
+import { discoveryGroups, discoveryConditions } from './catalog-discovery.js';
 import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogSearchIndex } from './catalog-search.js';
 
@@ -66,7 +66,10 @@ entries = recipes.map(recipe => {
   steps: recipe.steps.map(step=>step.text), nutrition: recipe.nutrition
 }; });
 searchIndex = createCatalogSearchIndex(entries);
-availableDiscoveryGroups=discoveryGroups.map(g=>({...g,choices:g.choices.map(c=>({...c,count:entries.filter(r=>g.id==='include'?hasCookingProduct(r,c.id):matchesDiscovery(r,new URLSearchParams({[g.id]:c.id}))).length}))}));
+availableDiscoveryGroups=discoveryGroups.map(g=>({...g,choices:g.choices.map(c=>{
+  const match=g.id==='include'?r=>hasCookingProduct(r,c.id):discoveryConditions(new URLSearchParams({[g.id]:c.id}))[0].matches;
+  return {...c,count:entries.filter(match).length};
+})}));
 dailyEntries = [...entries].sort((a,b)=>a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 indexedRecipes = recipes;
 }
@@ -86,7 +89,7 @@ export function catalogDaily(now = new Date()) {
     recipe: selected ? {...summary,ingredientCount:ingredients.length} : null,
   };
 }
-export function catalogSearch(params = new URLSearchParams()) {
+function selectCatalog(params) {
   refreshCatalog();
   const query = params.get('q')?.trim();
   const split = key => String(params.get(key)||'').slice(0,250).split(',').map(s=>s.trim()).filter(Boolean).slice(0,12);
@@ -95,19 +98,52 @@ export function catalogSearch(params = new URLSearchParams()) {
   const exactCuisine = cuisineChoices.some(([id])=>id===cuisine);
   const max = Number(params.get('time')) || Infinity;
   const saved = params.has('saved') ? new Set(String(params.get('saved')).split(',').slice(0,250)) : null;
-  const recipes = searchIndex(query).filter(recipe => {
-    return (!cuisine || (exactCuisine ? recipe.cuisineId===cuisine : recipe.categories.includes(cuisine))) &&
-      (!category || recipe.categories.includes(category)) && recipe.minutes <= max &&
-      include.every(ingredient=>hasCookingProduct(recipe,ingredient)) &&
-      !hasExcludedIngredient(recipe,exclude) && (!saved || saved.has(recipe.id)) && matchesDiscovery(recipe,params);
-  });
+  const conditions=discoveryConditions(params);
+  const option=(group,values,id,matches)=>{
+    const label=values.find(([key])=>key===id)?.[1];
+    conditions.push({group,choice:label?{id,label}:null,matches});
+  };
+  if(cuisine)option('cuisine',cuisineChoices,cuisine,r=>exactCuisine?r.cuisineId===cuisine:r.categories.includes(cuisine));
+  if(category)option('category',categories,category,r=>r.categories.includes(category));
+  if(max!==Infinity)conditions.push({group:'time',choice:Number.isSafeInteger(max)&&max>0&&max<=1440?{id:String(max),label:'До '+max+' мин'}:null,matches:r=>r.minutes<=max});
+  const products=[...discoveryGroups.find(g=>g.id==='include').choices,{id:'лапша',label:'Лапша'},{id:'овощи',label:'Овощи'}];
+  for(const id of new Set(include))conditions.push({group:'include',choice:products.find(c=>c.id===id),matches:r=>hasCookingProduct(r,id)});
+  // Count each recipe once. A single removable mismatch tells us exactly
+  // which change would make this recipe appear, with all other criteria intact.
+  const recipes=[], alternatives=new Map();
+  next: for(const recipe of searchIndex(query)){
+    if((saved&&!saved.has(recipe.id))||hasExcludedIngredient(recipe,exclude))continue;
+    let failed=null;
+    for(const condition of conditions){
+      if(condition.matches(recipe))continue;
+      if(failed || !condition.choice || recipes.length)continue next;
+      failed=condition;
+    }
+    if(!failed)recipes.push(recipe);
+    else alternatives.set(failed,(alternatives.get(failed)||0)+1);
+  }
+  // Prefer loosening the occasion or cooking method over dropping a product.
+  if(!recipes.length){
+    for(const group of ['occasion','method','time','cuisine','cuisines','category','meal','include']){
+      const candidate=conditions.find(c=>c.group===group && alternatives.has(c));
+      if(candidate)return {recipes,query,suggestion:{group,...candidate.choice,total:alternatives.get(candidate)}};
+    }
+  }
+  return {recipes,query};
+}
+export function catalogPreview(params = new URLSearchParams()) {
+  const {recipes,suggestion}=selectCatalog(params);
+  return {total:recipes.length,...(suggestion?{suggestion}:{})};
+}
+export function catalogSearch(params = new URLSearchParams()) {
+  const {recipes,query,suggestion}=selectCatalog(params);
   if (params.get('sort') === 'fast') recipes.sort((a,b)=>a.minutes-b.minutes);
   else if (params.get('sort') === 'name') recipes.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
   else if (!query) recipes.sort((a,b)=>Number(Boolean(b.image))-Number(Boolean(a.image)));
   const total = recipes.length, pages = Math.max(1,Math.ceil(total/24));
   const page = Math.min(pages,Math.max(1,Math.floor(Number(params.get('page')))||1));
   const facets = list => list.map(([id,label])=>({id,label,count:entries.filter(r=>r.categories.includes(id)).length})).filter(f=>f.count);
-  return { discoveryGroups:availableDiscoveryGroups, total, page, pages, catalogTotal: entries.length, cuisines: facets(cuisines), categories: facets(categories),
+  return { discoveryGroups:availableDiscoveryGroups, total, page, pages, ...(suggestion?{suggestion}:{}), catalogTotal: entries.length, cuisines: facets(cuisines), categories: facets(categories),
     cuisineChoices: cuisineChoices.map(([id,label])=>({id,label,count:entries.filter(r=>r.cuisineId===id).length})).filter(c=>c.count),
     recipes: recipes.slice((page-1)*24,page*24).map(({ingredients,steps,nutrition,...recipe})=>({...recipe,ingredientCount:ingredients.length})) };
 }

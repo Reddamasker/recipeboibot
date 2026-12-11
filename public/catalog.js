@@ -178,6 +178,7 @@
     document.title=adEntry?'Что приготовить на ужин — Твои рецепты':'Выбрать рецепт — Твои рецепты';
     $('#search').value=p.get('q')||'';
     for(const name of filterNames) $(`#filters [name="${name}"]`).value=p.get(name)||'';
+    $('#sort option[value="recommended"]').textContent=p.get('q')?.trim()?'По совпадению':'Сначала с фото';
     $('#sort').value=p.get('sort')||'recommended';
     $('#cards').setAttribute('aria-busy','true'); $('#result-count').textContent='Загружаем каталог…';
     if(dinnerVariant) {
@@ -203,9 +204,10 @@
       const filters=filterNames.filter(k=>p.get(k)).length;
       if(filters)window.RecipeAnalytics?.event('catalog_filter','catalog',{...analyticsDetail(),filters,resultsTotal:result.total});
       $('#cards').innerHTML=result.recipes.length?result.recipes.map(card).join(''):`<div class="empty"><h3>${p.get('favorites')==='1'&&!favorites.size?'Здесь будут любимые рецепты':'Подходящих рецептов пока нет'}</h3><p>${p.get('favorites')==='1'&&!favorites.size?'Нажмите «В избранное» на понравившейся карточке.':'Попробуйте убрать часть фильтров или увеличить время приготовления.'}</p><button data-reset>Показать все рецепты</button></div>`;
-      if(dinnerVariant&&!result.recipes.length&&p.get('favorites')!=='1') {
-        const cuisine=(result.cuisineChoices||result.cuisines).find(c=>c.id===p.get('cuisine'));
-        $('#cards').innerHTML=`<div class="empty"><h3>Ничего не нашли</h3><p>${cuisine?'С такой кухней и набором продуктов пока нет блюд.<br>Уберите кухню или один из продуктов.':'Попробуйте убрать один из фильтров или изменить запрос.'}</p>${cuisine?'<button class="primary" data-remove="cuisine">Убрать выбранную кухню</button>':''}<button class="empty-reset" data-reset>Сбросить все фильтры</button></div>`;
+      const hint=result.suggestion;
+      if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){
+        const n=hint.total,unit=n%100>=11&&n%100<=14?'рецептов':n%10===1?'рецепт':n%10>=2&&n%10<=4?'рецепта':'рецептов';
+        $('#cards').innerHTML=`<div class="empty"><h3>Подходящих рецептов пока нет</h3><button class="primary" data-remove="${escape(hint.group)}" data-product="${escape(hint.id)}">Убрать «${escape(hint.label)}» — ${n} ${unit}</button><button class="empty-reset" data-reset>Сбросить все фильтры</button></div>`;
       }
       window.RecipeAnalytics?.observe($('#cards'),'catalog_list','catalog',{...analyticsDetail(),results:result.recipes.length,resultsTotal:result.total,_started:startedAt});
       $('#pagination').innerHTML=result.pages>1?`<button data-page="${result.page-1}" ${result.page===1?'disabled':''}>Назад</button><span>${result.page} из ${result.pages}</span><button data-page="${result.page+1}" ${result.page===result.pages?'disabled':''}>Далее</button>`:'';

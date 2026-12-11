@@ -1,9 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {catalogSearch,catalogRecipe,catalogDaily} from '../src/web-catalog.js';
+import {catalogSearch,catalogRecipe,catalogDaily,catalogPreview} from '../src/web-catalog.js';
 import {matchesDiscovery} from '../src/catalog-discovery.js';
 const search=p=>catalogSearch(new URLSearchParams(p));
 const all=p=>Array.from({length:search(p).pages},(_,i)=>search({...p,page:String(i+1)}).recipes).flat();
+test('draft and applied counts agree and the proposed change really restores exactly that many cards',()=>{
+ const forecast=p=>catalogPreview(new URLSearchParams(p));
+ const cuisine={cuisines:'belarusian'},pan={...cuisine,method:'pan'},batch={...pan,occasion:'batch'};
+ assert.deepEqual([cuisine,pan,batch].map(p=>forecast(p).total),[8,2,0]);
+ assert.deepEqual(forecast(batch).suggestion,{group:'occasion',id:'batch',label:'На несколько дней',total:2});
+ const peas={q:'оливе',include:'горох'};
+ assert.deepEqual(forecast(peas),{total:1});
+ assert.equal(forecast({...peas,include:'гречка,горох'}).suggestion.id,'гречка');
+ for(const p of [{},pan,batch,peas,{...peas,method:'pan'},{...peas,include:'гречка,горох'},{...peas,cuisine:'japanese'},{...peas,time:'10'},
+    {...peas,method:'oven,pan'},{...peas,saved:'ru-vinegret'},{...peas,exclude:'горох'},{q:'оливье',diet:'vegetarian'},
+    {q:'оливье',include:'личный-продукт'}, {q:'абракадабра',method:'pan'}, {q:'оливье',method:'pan',occasion:'batch'}]){
+   const {total,suggestion}=forecast(p),result=search({...p,page:'7'});
+   assert.equal(total,result.total);assert.deepEqual(suggestion,result.suggestion);
+   if(!suggestion)continue;
+   assert.equal(total,0);const {group,id}=suggestion;
+   assert.ok(!['diet','exclude','q','saved'].includes(group));
+   const copy={...p,[group]:p[group].split(',').filter(x=>x!==id).join(',')};
+   assert.ok(suggestion.total>0);assert.equal(search(copy).total,suggestion.total);
+ }
+ for(const p of [{...peas,diet:'vegetarian'},{...peas,exclude:'горох'},{...peas,saved:''},{...peas,occasion:'batch',method:'pan'},
+   {q:'оливье',method:'oven,pan'},{q:'оливье',include:'личный-продукт'},{q:'абракадабра',method:'pan'}])assert.deepEqual(forecast(p),{total:0});
+});
 test('discovery exposes six bounded groups with accurate availability',()=>{
  const groups=search({}).discoveryGroups;
  assert.equal(groups.length,6);assert.deepEqual(catalogDaily().discoveryGroups,groups);

@@ -85,6 +85,19 @@ test('anonymous browser gets catalog and full house recipe; private API still re
   assert.equal((await fetch(base+'/api/dinner/recipes/seed:pasta-tomato')).status,401);
   assert.equal((await fetch(base+'/api/catalog',{method:'POST'})).status,405);
 });
+test('filter preview is read-only, uncached and returns counts and a verified single change only',async()=>{
+  for(let i=0;i<96;i++){
+    const image=await fetch(base+'/assets/filters/ingredients-v4/peas.webp');
+    assert.equal(image.status,200);await image.arrayBuffer();
+  }
+  const url=base+'/api/catalog/preview?cuisines=belarusian&method=pan&occasion=batch';
+  const response=await fetch(url);
+  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{total:0,suggestion:{group:'occasion',id:'batch',label:'На несколько дней',total:2}});
+  assert.equal((await fetch(url,{method:'POST'})).status,405);
+  const plain=await fetch(base+'/api/catalog/preview?'+new URLSearchParams({q:'оливе',include:'горох'}));
+  assert.deepEqual(await plain.json(),{total:1});
+});
 test('daily catalog API is uncached, read-only and resolves to an existing public recipe',async()=>{
   const response = await fetch(base+'/api/catalog/daily');
   assert.equal(response.status,200);

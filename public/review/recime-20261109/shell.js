@@ -6,7 +6,7 @@
   const ui={section:'collection',tab:'books',book:null,query:'',list:false,sort:false,week:0,catalog:null,catalogQuery:'',catalogFilter:null,catalogBusy:false,catalogError:'',catalogRevision:0,detailRevision:0};
   Object.assign(ui,{workspace:null,workspaceError:'',workspaceLoading:null,saving:false,uncertain:null,navigation:null,visibleOutcomes:[],toastObservation:null,dialog:null});
   ui.discoverySelected={};ui.discoveryGroups=[];ui.catalogPage=1;
-  const hasDiscovery=()=>Object.values(ui.discoverySelected).some(values=>values.length);
+  const hasDiscovery=()=>ui.catalogBrowse||Object.values(ui.discoverySelected).some(values=>values.length);
   const meals={breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',snack:'Перекус'};
   const featureFor=action=>action.startsWith('collections.')?'collections':action.startsWith('plan.')?'meal_plan':'groceries';
   const currentFeature=()=>({collection:'collections','meal-plan':'meal_plan',groceries:'groceries'})[ui.section];
@@ -483,23 +483,77 @@
   document.addEventListener('visibilitychange',refreshDailyCatalog);
   window.addEventListener('focus',refreshDailyCatalog);
   window.addEventListener('pageshow',refreshDailyCatalog);
-  function catalogContent(){if(ui.catalogError)return `<div class="r-error"><p>${esc(ui.catalogError)}</p>${button('retry-catalog','Попробовать ещё раз','plus')}</div>`;if(ui.catalogBusy)return '<p class="r-empty-library">Загружаем рецепты…</p>';const list=ui.catalog?.recipes||[];if(!list.length)return '<p class="r-empty-library">По этим условиям рецептов пока нет. Убери часть фильтров или измени запрос.</p>';if(ui.catalogQuery||ui.catalogFilter||hasDiscovery())return `<p class="d-result-count" role="status">Найдено: ${ui.catalog.total}. Страница ${ui.catalog.page} из ${ui.catalog.pages}</p><div class="r-grid">${list.map(r=>`<button class="r-book" data-review="catalog-recipe" data-recipe-id="${esc(r.id)}"><img class="r-recipe-cover" src="${safeImage(r.image)}" alt="" loading="lazy"><span><strong>${esc(r.title)}</strong><small>${r.minutes} мин</small></span></button>`).join('')}</div>${ui.catalog.pages>1?`<div class="d-pagination"><button type="button" data-review="catalog-prev" ${ui.catalog.page<=1?'disabled':''}>Назад</button><button type="button" data-review="catalog-next" ${ui.catalog.page>=ui.catalog.pages?'disabled':''}>Дальше</button></div>`:''}`;const r=ui.catalog.daily?.recipe;if(!r)return '<p class="r-empty-library">Рецепт дня пока недоступен</p>';return `<article class="r-feature"><p class="r-script">Рецепт дня</p><h2>${esc(r.title)}</h2><p class="r-feature-meta"><span>Твои рецепты</span><span>·</span><span>${r.minutes} мин</span><span>·</span><span>${num(r.servings||2,['порция','порции','порций'])}</span></p><p class="r-feature-description">${esc(r.description||'Простой рецепт из нашей коллекции. Сохрани и приготовь, когда захочется.')}</p><div class="r-feature-photo"><button data-review="catalog-recipe" data-recipe-id="${esc(r.id)}" aria-label="Открыть ${esc(r.title)}"><img src="${safeImage(r.image)}" alt="${esc(r.title)}"></button><div class="r-feature-actions">${button('catalog-share','Поделиться','share','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Поделиться рецептом"`)}${button('catalog-save','Сохранить','bookmark','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Сохранить рецепт"`)}</div></div></article>`;}
+  function discoveryParams(selected,query,chip){
+    const params=new URLSearchParams();
+    if(query)params.set('q',query);
+    for(const [key,values] of Object.entries(selected))if(values.length)params.set(key,values.join(','));
+    const popular=chips.find(c=>c[0]===chip);
+    if(popular){
+      const [,group,value]=popular;
+      params.set(group,[...new Set([value,...(selected[group]||[])])].join(','));
+    }
+    return params;
+  }
+  function applyDiscovery(selected,query,suggestion,fromSheet){
+    if(suggestion){
+      const {group,id}=suggestion;
+      if(['diet','exclude'].includes(group))return;
+      const chip=chips.find(c=>c[0]===ui.catalogFilter);
+      if(chip&&chip[1]===group&&chip[2]===id)ui.catalogFilter=null;
+      else if(!selected[group]?.includes(id))return;
+      if(selected[group])selected={...selected,[group]:selected[group].filter(value=>value!==id)};
+    }
+    ui.discoverySelected=selected;ui.catalogQuery=query;ui.catalogBrowse=true;
+    ui.catalog=null;ui.catalogBusy=true;ui.catalogError='';discover();
+    void loadCatalog(true,false,suggestion?'accept':fromSheet?'apply':null);
+  }
+  function openDiscovery(group){
+    const query=root.querySelector('#r-catalog-search').value.trim();
+    const draft=values=>({...ui.discoverySelected,[group.id]:values});
+    RecipeDiscovery.open(group,ui.discoverySelected[group.id],
+      (values,suggestion)=>applyDiscovery(draft(values),query,suggestion,true),
+      async(values,signal)=>{
+        const params=discoveryParams(draft(values),query,ui.catalogFilter);
+        const response=await fetch('/api/catalog/preview?'+params,{signal});
+        if(!response.ok)throw Error('preview');
+        return response.json();
+      });
+  }
+  function revealResults(rev){
+    const content=document.querySelector('#r-catalog-content');
+    if(!content?.scrollIntoView || rev!==ui.catalogRevision || document.hidden || ui.section!=='discover')return;
+    if(document.querySelector('dialog[open]')||document.activeElement?.id==='r-catalog-search')return;
+    content.scrollIntoView({block:'start',behavior:'instant'});
+  }
+  function noResults(){
+    const hint=ui.catalog?.suggestion;
+    return '<div class="d-empty"><p class="r-empty-library" role="status">По этим условиям рецептов пока нет.</p>'+
+      (hint?'<button type="button" class="d-relax" data-review="discovery-relax">'+esc(RecipeDiscovery.suggestionLabel(hint))+'</button>':
+        '<p>Попробуй изменить запрос или условия подбора.</p>')+
+      '<button type="button" class="d-edit" data-review="discovery-edit">Изменить условия</button></div>';
+  }
+  function catalogContent(){if(ui.catalogError)return `<div class="r-error"><p>${esc(ui.catalogError)}</p>${button('retry-catalog','Попробовать ещё раз','plus')}</div>`;if(ui.catalogBusy)return '<p class="r-empty-library" role="status">Загружаем рецепты…</p>';const list=ui.catalog?.recipes||[];if(!list.length)return noResults();if(ui.catalogQuery||ui.catalogFilter||hasDiscovery())return `<p class="d-result-count" role="status">Найдено: ${ui.catalog.total}. Страница ${ui.catalog.page} из ${ui.catalog.pages}</p><div class="r-grid">${list.map(r=>`<button class="r-book" data-review="catalog-recipe" data-recipe-id="${esc(r.id)}"><img class="r-recipe-cover" src="${safeImage(r.image)}" alt="" loading="lazy"><span><strong>${esc(r.title)}</strong><small>${r.minutes} мин</small></span></button>`).join('')}</div>${ui.catalog.pages>1?`<div class="d-pagination"><button type="button" data-review="catalog-prev" ${ui.catalog.page<=1?'disabled':''}>Назад</button><button type="button" data-review="catalog-next" ${ui.catalog.page>=ui.catalog.pages?'disabled':''}>Дальше</button></div>`:''}`;const r=ui.catalog.daily?.recipe;if(!r)return '<p class="r-empty-library">Рецепт дня пока недоступен</p>';return `<article class="r-feature"><p class="r-script">Рецепт дня</p><h2>${esc(r.title)}</h2><p class="r-feature-meta"><span>Твои рецепты</span><span>·</span><span>${r.minutes} мин</span><span>·</span><span>${num(r.servings||2,['порция','порции','порций'])}</span></p><p class="r-feature-description">${esc(r.description||'Простой рецепт из нашей коллекции. Сохрани и приготовь, когда захочется.')}</p><div class="r-feature-photo"><button data-review="catalog-recipe" data-recipe-id="${esc(r.id)}" aria-label="Открыть ${esc(r.title)}"><img src="${safeImage(r.image)}" alt="${esc(r.title)}"></button><div class="r-feature-actions">${button('catalog-share','Поделиться','share','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Поделиться рецептом"`)}${button('catalog-save','Сохранить','bookmark','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Сохранить рецепт"`)}</div></div></article>`;}
   function discover(){ui.section='discover';setMarkup(`${title('Подобрать',null,'r-discover-header')}<main class="r-panel r-discover">${workspaceNotice()}<form id="r-catalog-form">${searchField('r-catalog-search',ui.catalogQuery,'Что хочешь приготовить?')}</form>${RecipeDiscovery.render(ui.discoveryGroups,ui.discoverySelected)}<section class="r-popular"><p>Популярные запросы</p><div class="r-chip-scroller">${[chips.slice(0,4),chips.slice(4)].map(row=>`<div class="r-chip-row">${row.map(([name],i)=>`<button class="r-chip" data-review="chip" data-chip="${esc(name)}" aria-pressed="${ui.catalogFilter===name}">${name}</button>`).join('')}</div>`).join('')}</div></section><div id="r-catalog-content">${catalogContent()}</div></main>`);if(!ui.catalog&&!ui.catalogBusy&&!ui.catalogError)void loadCatalog(false);else if(!ui.catalogQuery&&!ui.catalogFilter&&!hasDiscovery())refreshDailyCatalog();}
-  async function loadCatalog(observed,keepPage=false){
+  async function loadCatalog(observed,keepPage=false,filterPhase=null){
     if(!keepPage)ui.catalogPage=1;
-    const rev=++ui.catalogRevision,daily=!ui.catalogQuery&&!ui.catalogFilter&&!hasDiscovery(),started=Date.now();
+    const daily=!ui.catalogQuery&&!ui.catalogFilter&&!hasDiscovery(),started=Date.now();
+    const params=discoveryParams(ui.discoverySelected,ui.catalogQuery,ui.catalogFilter);
+    params.set('page',String(ui.catalogPage));
+    const url=daily?'/api/catalog/daily':'/api/catalog?'+params;
+    if(ui.pendingCatalog===url)return;
+    const rev=++ui.catalogRevision;
+    ui.pendingCatalog=url;
     clearTimeout(ui.catalogTimer);ui.catalogBusy=true;ui.catalogError='';
-    const params=new URLSearchParams({page:String(ui.catalogPage)});if(ui.catalogQuery)params.set('q',ui.catalogQuery);
-    const c=chips.find(x=>x[0]===ui.catalogFilter);if(c)params.set(c[1],c[2]);
-    for(const [key,values] of Object.entries(ui.discoverySelected))if(values.length)params.set(key,values.join(','));
     // Automatic spotlight refresh is not a user request for a full recipe.
     const flow=observed&&!daily?crypto.randomUUID():null;
     if(observed)RecipeAnalytics?.event('step_submit','other',flow?{flowId:flow}:{});
     if(flow)RecipeAnalytics?.requestStarted(flow,'other');
+    if(flow&&filterPhase)RecipeDiscovery.track(filterPhase,flow);
     const loading=document.querySelector('#r-catalog-content');if(loading)loading.innerHTML=catalogContent();
+    if(flow)revealResults(rev);
     let received=false;
     try{
-      const response=await api(daily?'/api/catalog/daily':'/api/catalog?'+params,{signal:AbortSignal.timeout(12000),recipeFlow:flow});
+      const response=await api(url,{signal:AbortSignal.timeout(12000),recipeFlow:flow});
       received=true;
       if(rev!==ui.catalogRevision)return;
       ui.catalog=daily?{recipes:response.recipe?[response.recipe]:[],daily:response}:response;ui.catalogBusy=false;ui.discoveryGroups=response.discoveryGroups||ui.discoveryGroups;
@@ -508,7 +562,19 @@
         // Populate initial facets without replacing a search field being edited.
         if(!document.querySelector('.d-discovery'))document.querySelector('#r-catalog-form')?.insertAdjacentHTML('afterend',RecipeDiscovery.render(ui.discoveryGroups,ui.discoverySelected));
         const el=document.querySelector('#r-catalog-content');
-        if(el){el.innerHTML=catalogContent();if(flow&&ui.catalog.recipes.length)RecipeAnalytics?.requestVisible(el,flow,false,'selection');if(flow&&!ui.catalog.recipes.length)RecipeAnalytics?.observe(el,'screen_view','other',{flowId:flow,results:0});}
+        if(el){
+          el.innerHTML=catalogContent();
+          if(flow){
+            revealResults(rev);
+            const visible=el.querySelector?.('[data-review="catalog-recipe"]')||el.firstElementChild||el;
+            if(ui.catalog.recipes.length)RecipeAnalytics?.requestVisible(visible,flow,false,'selection');
+            else{
+              RecipeAnalytics?.observe(visible,'screen_view','other',{flowId:flow,results:0});
+              const hint=el.querySelector?.('[data-review="discovery-relax"]');
+              if(hint)RecipeDiscovery.track('hint',flow,hint);
+            }
+          }
+        }
       }
       if(daily)scheduleDailyCatalog();
     }catch(error){
@@ -516,9 +582,13 @@
       ui.catalogError=error.message;ui.catalogBusy=false;
       // api() already reports a transport, HTTP or decoding failure once.
       if(observed&&received)RecipeAnalytics?.event('client_error','other',{code:'script',flowId:flow});
-      if(daily)ui.catalogExpiresAt=Date.now()+60000;
-      if(ui.section==='discover')discover();
-    }
+      if(daily){ui.catalogExpiresAt=Date.now()+60000;scheduleDailyCatalog();}
+      if(ui.section==='discover'){
+        const el=document.querySelector('#r-catalog-content');
+        if(el)el.innerHTML=catalogContent();
+        if(observed)revealResults(rev);
+      }
+    }finally{if(rev===ui.catalogRevision)ui.pendingCatalog=null;}
   }
   function note(titleText,text,action=null){const dialog=document.createElement('dialog');dialog.className='r-review-dialog';dialog.innerHTML=`<h2>${esc(titleText)}</h2><p>${esc(text)}</p>${action?`<a href="${esc(action.href)}">${esc(action.label)}</a>`:''}<button type="button">Понятно</button>`;document.body.append(dialog);dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();RecipeAnalytics?.step(root.dataset.analyticsStep||'other')},{once:true});dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});dialog.showModal();RecipeAnalytics?.observe(dialog,'screen_view','other');}
   async function showCatalog(id){const rev=++ui.detailRevision;try{const raw=await api('/api/catalog/'+encodeURIComponent(id),{signal:AbortSignal.timeout(12000)});if(rev!==ui.detailRevision||ui.section!=='discover')return;const recipe={...raw,thumbnailUrl:raw.image,totalMinutes:raw.minutes,warnings:raw.warnings||[],tags:raw.tags||[]};closeOverlay();showReferenceCard(recipe,{catalogId:id});}catch(error){if(rev===ui.detailRevision)toast(error.message);}}
@@ -710,16 +780,18 @@
     case 'reload-workspace':await ensureWorkspace(true);break;
     case 'retry-workspace-operation':if(ui.uncertain&&!ui.saving){const flow=ui.uncertain;await mutate(flow,null);if(flow.payload?.smartWeek){void refresh().then(redrawWorkspace).catch(()=>{});}else if(flow.action==='collections.saveCatalog'){await refresh();flow.inlineConfirmation=false;redrawWorkspace();actionEvent(flow,'success');}else if(flow.groceryCompletion){closeOverlay();ui.cardReturn=null;flow.inlineConfirmation=false;showGroceryResult();actionEvent(flow,'success');}}break;
     case 'catalog-prev':case 'catalog-next':ui.catalogPage=Math.max(1,Math.min(ui.catalog.pages,ui.catalogPage+(a==='catalog-next'?1:-1)));void loadCatalog(true,true);break;
-    case 'discovery-filter':{const group=ui.discoveryGroups.find(g=>g.id===el.dataset.group);if(group)RecipeDiscovery.open(group,ui.discoverySelected[group.id],values=>{ui.discoverySelected[group.id]=values;ui.catalogFilter=null;ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);});break;}
-    case 'discovery-clear':ui.discoverySelected={};ui.catalogFilter=null;ui.catalogQuery='';ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
-    case 'chip':ui.discoverySelected={};ui.catalogFilter=ui.catalogFilter===el.dataset.chip?null:el.dataset.chip;ui.catalogQuery='';ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
+    case 'discovery-filter':{const group=ui.discoveryGroups.find(g=>g.id===el.dataset.group);if(group)openDiscovery(group);break;}
+    case 'discovery-relax':if(ui.catalog?.suggestion)applyDiscovery(ui.discoverySelected,ui.catalogQuery,ui.catalog.suggestion,false);break;
+    case 'discovery-edit':root.querySelector('#r-catalog-form')?.scrollIntoView({block:'start'});break;
+    case 'discovery-clear':ui.discoverySelected={};ui.catalogFilter=null;ui.catalogBrowse=false;ui.catalogQuery=root.querySelector('#r-catalog-search').value.trim();ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
+    case 'chip':ui.catalogFilter=ui.catalogFilter===el.dataset.chip?null:el.dataset.chip;ui.catalogBrowse=false;ui.catalogQuery=root.querySelector('#r-catalog-search').value.trim();ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
     case 'retry-catalog':ui.catalogError='';ui.catalog=null;void loadCatalog(true);break;
     case 'catalog-recipe':await showCatalog(el.dataset.recipeId);break;
     case 'catalog-save':await saveCatalogHere(el.dataset.recipeId,el);break;
     case 'catalog-share':{const url=new URL('/dinner/'+encodeURIComponent(el.dataset.recipeId),location.origin).href;try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);toast('Ссылка скопирована')}}catch(error){if(error.name!=='AbortError')toast('Открой рецепт и скопируй ссылку на него')}break;}
   }}catch(error){toast(error.message||'Не удалось выполнить действие.');}});
   root.addEventListener('input',event=>{if(event.target.id==='r-library-search'){ui.query=event.target.value;const list=root.querySelector('#r-library-items');if(list){list.innerHTML=libraryItems();root.querySelector('.r-collection-onboarding')?.remove();list.insertAdjacentHTML('beforebegin',collectionOnboarding());}}});
-  root.addEventListener('submit',event=>{if(event.target.id==='r-catalog-form'){event.preventDefault();ui.catalogQuery=root.querySelector('#r-catalog-search').value.trim();ui.catalogFilter=null;ui.catalog=null;void loadCatalog(true);}});
+  root.addEventListener('submit',event=>{if(event.target.id==='r-catalog-form'){event.preventDefault();const field=root.querySelector('#r-catalog-search');field.blur();ui.catalogQuery=field.value.trim();ui.catalogBrowse=false;ui.catalog=null;void loadCatalog(true);}});
   window.RecipeReview={version:'workspace-4',resetView:()=>{ui.tab='books';ui.book=null;ui.query='';setRoute({view:'collection'});return render();}};
   // A direct browser opening provides the same honest entry error as the regular Mini App.
   if(!tg?.initData){const landing=document.querySelector('#landing');if(landing)landing.hidden=true;root.hidden=false;root.innerHTML=`<main class="outside"><div class="brand-mark">Р</div><h1>Открой приложение в боте</h1><p>Нажми кнопку «Меню» в ${esc(window.RecipePlatform?.label||'Telegram')}.</p><a class="primary accent" href="${esc(window.RecipePlatform.botUrl())}">Открыть бота</a></main>`;window.__miniRendered=true;}
