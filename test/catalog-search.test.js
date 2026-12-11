@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCatalogSearchIndex } from '../src/catalog-search.js';
-import { catalogSearch, catalogRecipe, catalogDaily } from '../src/web-catalog.js';
+import { catalogSearch, catalogRecipe, catalogDaily, catalogPreview } from '../src/web-catalog.js';
 import { setPublicCatalogProvider } from '../src/public-catalog.js';
 import { SEED_RECIPES } from '../src/dinner-seeds.js';
 
@@ -98,10 +98,13 @@ test('explicit sorts, paging and the unfiltered catalog remain independent of re
 test('index follows republished public cards even when IDs do not change', t => {
   t.after(() => setPublicCatalogProvider(() => []));
   const id = 'community-test';
-  let addition = { ...SEED_RECIPES[0], id:'seed:'+id, title:'Моркосуп' };
+  const peas = () => catalogPreview(new URLSearchParams({ saved:id,include:'горох' }));
+  let addition = { ...SEED_RECIPES[0], id:'seed:'+id, title:'Моркосуп', ingredients:[{name:'Горох'}] };
   setPublicCatalogProvider(() => [addition]);
   assert.equal(first('моркосуп'), id);
-  addition = {...addition, title:'Свеклосуп'};
+  assert.deepEqual(peas(),{total:1});
+  addition = {...addition, title:'Свеклосуп',ingredients:[{name:'Свёкла'}]};
+  assert.deepEqual(peas(),{total:0,suggestion:{group:'include',id:'горох',label:'Горох',total:1}});
   assert.equal(first('свеклосуп'), id);
   assert.equal(first('моркосуп'), undefined);
 });

@@ -44,6 +44,9 @@ function catalogCategories(recipe) {
 }
 let entries=[], availableDiscoveryGroups=[], dailyEntries=[], indexedRecipes=[];
 let searchIndex;
+// Reuse the product matches already computed for the 24 filter cards. Only
+// the fixed catalogue choices are indexed, never arbitrary user input.
+const productMatches=new Map();
 function refreshCatalog() {
 const recipes=publicCatalogRecipes();
 // A reviewed card can be republished with the same id but an edited title.
@@ -66,8 +69,14 @@ entries = recipes.map(recipe => {
   steps: recipe.steps.map(step=>step.text), nutrition: recipe.nutrition
 }; });
 searchIndex = createCatalogSearchIndex(entries);
+productMatches.clear();
 availableDiscoveryGroups=discoveryGroups.map(g=>({...g,choices:g.choices.map(c=>{
-  const match=g.id==='include'?r=>hasCookingProduct(r,c.id):discoveryConditions(new URLSearchParams({[g.id]:c.id}))[0].matches;
+  if(g.id==='include'){
+    const matches=new Set(entries.filter(r=>hasCookingProduct(r,c.id)));
+    productMatches.set(c.id,matches);
+    return {...c,count:matches.size};
+  }
+  const match=discoveryConditions(new URLSearchParams({[g.id]:c.id}))[0].matches;
   return {...c,count:entries.filter(match).length};
 })}));
 dailyEntries = [...entries].sort((a,b)=>a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -107,18 +116,22 @@ function selectCatalog(params) {
   if(category)option('category',categories,category,r=>r.categories.includes(category));
   if(max!==Infinity)conditions.push({group:'time',choice:Number.isSafeInteger(max)&&max>0&&max<=1440?{id:String(max),label:'До '+max+' мин'}:null,matches:r=>r.minutes<=max});
   const products=[...discoveryGroups.find(g=>g.id==='include').choices,{id:'лапша',label:'Лапша'},{id:'овощи',label:'Овощи'}];
-  for(const id of new Set(include))conditions.push({group:'include',choice:products.find(c=>c.id===id),matches:r=>hasCookingProduct(r,id)});
+  for(const id of new Set(include)){
+    const matches=productMatches.get(id);
+    conditions.push({group:'include',choice:products.find(c=>c.id===id),matches:r=>matches?matches.has(r):hasCookingProduct(r,id)});
+  }
   // Count each recipe once. A single removable mismatch tells us exactly
   // which change would make this recipe appear, with all other criteria intact.
   const recipes=[], alternatives=new Map();
   next: for(const recipe of searchIndex(query)){
-    if((saved&&!saved.has(recipe.id))||hasExcludedIngredient(recipe,exclude))continue;
+    if(saved&&!saved.has(recipe.id))continue;
     let failed=null;
     for(const condition of conditions){
       if(condition.matches(recipe))continue;
       if(failed || !condition.choice || recipes.length)continue next;
       failed=condition;
     }
+    if(exclude.length&&hasExcludedIngredient(recipe,exclude))continue;
     if(!failed)recipes.push(recipe);
     else alternatives.set(failed,(alternatives.get(failed)||0)+1);
   }
