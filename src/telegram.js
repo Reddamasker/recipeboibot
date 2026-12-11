@@ -7,6 +7,7 @@ import { setPhotoImportCount } from './product-context.js';
 import { assertMaxDeliveryAvailable } from './max-api-error.js';
 import { config } from './config.js';
 import { handleWebLoginUpdate } from './web-login-prototype.js';
+import { handleOwnerSurvey, inviteOwnerSurvey } from './owner-survey.js';
 import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, claimUpdate, clearPendingIntent, completeUpdate, createSearchOffer, deactivateTelegramGroup, deleteUserData, failUpdate, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
 import { importTextWithAccess as importText, importUrlWithAccess as importUrl, importYoutubePlaylist } from './importer.js';
 import { extractDinnerIntake, transcribeAudio, interpretRecipeDialogue } from './openai.js';
@@ -1593,7 +1594,13 @@ export function stopTelegramPolling() { pollingReady = false; running = false; }
 
 // Both transports execute the same recipe workflow. MAX normalizes events only
 // after verifying the private chat binding; external IDs remain namespaced.
+export function sendOwnerSurveyPreview() {
+  return inviteOwnerSurvey(telegram, webAppUrl({ view: 'collection' }));
+}
+
 export async function handleChatUpdate(update) {
+  if (config.testContour && config.botPlatform === 'telegram'
+      && await handleOwnerSurvey(update, telegram, webAppUrl({ view: 'collection' }))) return;
   if (await handleWebLoginUpdate(update, telegram)) return;
   const callback = update.callback_query;
   const category = String(callback?.data || '');

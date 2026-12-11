@@ -1,4 +1,5 @@
 import { generatedCatalog } from './db.js';
+import { ownerSurveyReport } from './owner-survey.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
 import { importErrorMessage } from './import-error-message.js';
 import http from 'node:http';
@@ -779,6 +780,10 @@ async function handleRequest(request, response) {
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/funnel') {
           const report = await mergeMaxFunnelReport(dashboardFunnelReport(url.searchParams.get('campaign') || 'all'));
+          if (config.testContour && (!url.searchParams.get('campaign') || url.searchParams.get('campaign') === 'all')) {
+            const preview = ownerSurveyReport();
+            if (preview?.runs) report.ownerSurveyPreview = preview;
+          }
           report.landingStats = report.campaign?.slug === MAX_AD_PLACEMENT ? null : landingReport(report.campaign?.slug || 'all');
           if (report.landingStats) report.landingStats.startOutcomes = await landingStartOutcomes(report.campaign?.slug || 'all');
           return json(response, 200, report);
