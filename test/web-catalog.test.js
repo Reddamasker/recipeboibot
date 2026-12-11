@@ -62,11 +62,21 @@ test('favorites are limited to explicit catalog IDs and fast sorting is monotoni
 
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'web-catalog-'));
 Object.assign(process.env,{DATABASE_PATH:path.join(directory,'recipes.sqlite'),TELEGRAM_BOT_TOKEN:'123:catalog-test',TELEGRAM_POLLING:'false',DINNER_LLM_ENABLED:'false',DINNER_IMAGES_ENABLED:'false',OPENAI_API_KEY:'unused',BOT_PLATFORM:'telegram'});
-const {createServer}=await import('../src/server.js');
-const {db}=await import('../src/db.js');
-let server,base;
-test.before(async()=>{server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+server.address().port;});
-test.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();fs.rmSync(directory,{recursive:true,force:true});});
+// Register every case synchronously. An import between test registrations can
+// let node:test finish the first batch before the HTTP fixtures are registered.
+let server,base,db;
+test.before(async()=>{
+  const {createServer}=await import('../src/server.js');
+  ({db}=await import('../src/db.js'));
+  server=createServer();
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  base='http://127.0.0.1:'+server.address().port;
+});
+test.after(async()=>{
+  if(server?.listening)await new Promise(resolve=>server.close(resolve));
+  db?.close();
+  fs.rmSync(directory,{recursive:true,force:true});
+});
 test('anonymous browser gets catalog and full house recipe; private API still requires authentication',async()=>{
   const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,345);
   const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);assert.ok((await recipe.json()).steps.length);
