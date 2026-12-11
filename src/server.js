@@ -1,5 +1,6 @@
 import { generatedCatalog } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
+import { pilotReport, pilotDashboard } from './survey-report.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
 import { importErrorMessage } from './import-error-message.js';
 import http from 'node:http';
@@ -648,6 +649,10 @@ async function handleRequest(request, response) {
       rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
+      if (url.pathname === '/api/internal/survey-pilot') {
+        if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
+        return json(response, 200, pilotReport());
+      }
       if (url.pathname === '/api/internal/max-funnel') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         return json(response, 200, maxFunnelSnapshot(url.searchParams.has('campaign') ? url.searchParams.get('campaign') : null));
@@ -750,6 +755,9 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         if (!dashboardSessionValid(cookie)) return json(response, 401, { error: 'Войдите в дашборд' });
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/survey-pilot') {
+          return json(response,200,await pilotDashboard());
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/generated-catalog') {
           const report=generatedCatalog.diagnostics();
           return json(response,200,{version:1,available:Boolean(report)&&Date.now()-Date.parse(report.generatedAt)<15*60000,report,count:generatedCatalog.read().length});
