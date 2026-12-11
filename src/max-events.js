@@ -21,6 +21,7 @@ export function normalizeMaxUpdate(event, { store = maxStore, botId, eventId } =
     const forwarded = source.link?.type === 'forward' ? source.link.message : null;
     const mid = source.body?.mid || `event:${eventId || maxEventId(event)}`;
     const message = { ...privateMessage(source.sender, mid), date: Math.floor(Number(source.timestamp || event.timestamp) / 1000), text: [source.body?.text, forwarded?.text].filter(Boolean).join('\n\n') };
+    if (forwarded || source.body?.attachments?.length) message.maxLinkedContent = true;
     for (const attachment of [...(source.body?.attachments || []), ...(forwarded?.attachments || [])]) {
       if (['file', 'video'].includes(attachment.type)) {
         message.maxUnsupportedMedia ||= [];
