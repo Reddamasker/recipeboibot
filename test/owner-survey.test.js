@@ -14,7 +14,7 @@ Object.assign(process.env, {
 const { db, upsertTelegramUser, getPendingIntent, setPendingIntent } = await import('../src/db.js');
 const { inviteOwnerSurvey, handleOwnerSurvey, ownerSurveyReport } = await import('../src/owner-survey.js');
 const { sendOwnerSurveyPreview, handleChatUpdate } = await import('../src/telegram.js');
-const { surveyGoals, surveyQuestion } = await import('../src/survey-copy.js');
+const { surveyGoals, surveySources, surveyResults } = await import('../src/survey-copy.js');
 const { grantSubscription } = await import('../src/subscriptions.js');
 test.after(() => { db.close(); rmSync(directory, { recursive:true, force:true }); });
 
@@ -55,30 +55,61 @@ test('one verified test invitation; foreign chats, forwarded buttons and other i
   await assert.rejects(inviteOwnerSurvey(async m => m==='getMe' ? telegram(m) : {type:'private',id:10},app),/mismatch/);
   assert.equal(await sendOwnerSurveyPreview(),panel.message_id);
   assert.match(panel.text,/команда бота «Твои рецепты»/);
+  assert.match(panel.text,/Хочешь поучаствовать/);
+  assert.match(panel.text,/👋/);
+  assert.deepEqual(buttons().map(b=>b.text), ['✅ Да, участвую','Нет, спасибо']);
   assert.doesNotMatch(panel.text,/Никита|промокод|подар|бесплатно/i);
   await assert.rejects(sendOwnerSurveyPreview(),/already/);
   assert.equal(calls.filter(c=>c.method==='sendMessage').length,1);
-  const foreign=callback('social');
+  const foreign=callback('yes');
   foreign.callback_query.from={id:1};
   assert.equal(await handleOwnerSurvey(foreign,telegram,app),false);
-  const group=structuredClone(callback('social'));
+  const group=structuredClone(callback('yes'));
   group.callback_query.message.chat.type='group';
   assert.equal(await handleOwnerSurvey(group,telegram,app),false);
-  const fake=structuredClone(callback('social'));
+  const fake=structuredClone(callback('yes'));
   fake.callback_query.message.message_id++;
   await handleOwnerSurvey(fake,telegram,app);
-  assert.equal(state().step,'goal');
+  assert.equal(state().step,'consent');
+});
+
+test('refusal ends the survey with no questions, text capture or gift; stale consent is inert',async()=>{
+  const yes=callback('yes');
+  const forged=structuredClone(yes);
+  forged.callback_query.data=forged.callback_query.data.replace(/:yes$/,':save');
+  await handleChatUpdate(forged);
+  assert.equal(state().step,'consent');
+  await handleChatUpdate(callback('no'));
+  assert.equal(state().step,'declined');
+  assert.match(panel.text,/Опрос закрыт/);
+  assert.equal(buttons().length,0);
+  assert.equal(state().goal,undefined);
+  assert.equal(state().accepted,undefined);
+  await handleChatUpdate(yes);
+  assert.equal(state().step,'declined');
+  assert.equal(await handleOwnerSurvey({message:{chat,from:owner,text:'борщ'}},telegram,app),false);
+  assert.equal(ownerSurveyReport().declined,1);
+  assert.equal(ownerSurveyReport().answered,0);
+  assert.equal(ownerSurveyReport().activated,0);
+  assert.equal(count('owner_survey_notes'),0);
+  await handleChatUpdate({message:{from:owner,chat,text:'/survey'}});
+  assert.equal(state().step,'consent');
 });
 
 test('real update handler takes a comment, rejects stale input and simulates a month without touching recipes, quota or billing', async () => {
   setPendingIntent(user.id,{kind:'recipe-save'});
   const before = ['product_events','recipes','import_jobs','ai_reservations','user_subscriptions','promo_redemptions','payment_orders'].map(count);
-  const first = callback('social');
+  const first = callback('yes');
   await handleChatUpdate(first);
   await handleChatUpdate(first);
+  assert.match(panel.text,/1 из 2/);
+  await handleChatUpdate(callback('save'));
   assert.match(panel.text,/сохранить рецепт/);
+  await handleChatUpdate(callback('screenshot'));
+  assert.equal(state().source,'screenshot');
+  assert.match(panel.text,/2 из 2/);
   await handleChatUpdate(callback('wrong'));
-  assert.match(panel.text,/что не получилось/);
+  assert.match(panel.text,/возникла сложность/);
   await handleChatUpdate(callback('write'));
   assert.ok(prompt.reply_markup.force_reply);
   await handleChatUpdate(reply('x'.repeat(3001)));
@@ -103,44 +134,66 @@ test('real update handler takes a comment, rejects stale input and simulates a m
   assert.doesNotMatch(JSON.stringify([state(),ownerSurveyReport()]),/Не увидел/);
 });
 
-test('both groups, all 15 goals, every answer, skip, simulated activation, back and retry on edit failure', async () => {
+test('one short questionnaire, every source and outcome, back, skip, retry and simulated gifts', async () => {
   await click('restart');
+  assert.equal(state().step,'consent');
+  await click('yes');
   failEdit = true;
-  await click('discover');
+  await click('find');
   failEdit = false;
   assert.equal(state().step,'goal');
   assert.equal(ownerSurveyReport().failures,1);
-  await click('discover');
+  await click('save');
+  assert.equal(state().step,'source');
+  assert.deepEqual(surveySources.map(([id])=>id),['social','web','screenshot','paper','other']);
+  assert.match(JSON.stringify(buttons()),/С сайта.*Со скриншота.*С бумажной страницы/);
+  await click('paper');
   await click('back');
-  for (const group of ['empty','saved']) {
-    if (group==='saved') await click('switch');
-    for (const [goal] of surveyGoals[group]) {
-      const {title,options}=surveyQuestion(group,goal);
-      for (const [answer,,tone='negative'] of options) {
-        await click(goal);
-        assert.ok(panel.text.includes(title));
-        await click(answer);
-        assert.equal(state().tone,tone);
-        await click('skip');
-        assert.match(panel.text,tone==='negative' ? /месяц полного доступа/ : /7 дней полного доступа/);
-        await click('activate');
-        assert.equal(state().step,'activated');
-        assert.ok(Date.parse(state().expires)>state().activated);
-        await click('restart');
+  assert.equal(state().step,'source');
+  assert.equal(state().source,undefined);
+  await click('back');
+  assert.equal(state().step,'goal');
+  assert.equal(state().goal,undefined);
+  assert.equal(surveyGoals.length,5);
+  assert.equal(surveyResults.length,5);
+  const routes=surveyGoals.flatMap(([goal])=>goal==='save'?surveySources.map(([source])=>[goal,source]):[[goal]]);
+  const started=ownerSurveyReport().finished;
+  for (const [goal,source] of routes) {
+    for (const [answer,,tone] of surveyResults) {
+      if (state().step==='consent') await click('yes');
+      assert.ok(state().accepted);
+      assert.equal(buttons().length,5);
+      assert.doesNotMatch(JSON.stringify(buttons()),/Тест ·|подписк|оформля/i);
+      await click(goal);
+      if (source) {
+        assert.equal(state().step,'source');
+        await click(source);
       }
+      assert.equal(state().source,source);
+      assert.equal(state().step,'result');
+      assert.equal(buttons().length,6);
+      assert.doesNotMatch(JSON.stringify(buttons()),/подписк|оформля/i);
+      await click(answer);
+      assert.equal(state().tone,tone);
+      await click('skip');
+      assert.match(panel.text,tone==='negative' ? /месяц полного доступа/ : /7 дней полного доступа/);
+      await click('activate');
+      assert.equal(state().step,'activated');
+      assert.ok(Date.parse(state().expires)>state().activated);
+      await click('restart');
     }
   }
-  assert.ok(ownerSurveyReport().finished>100);
+  assert.equal(ownerSurveyReport().finished-started,45);
 });
 
 test('free form issue, cancellation, normal chat handoff, restart, expiry and active access extension', async () => {
-  await click('other'); await click('other'); await click('write');
+  await click('yes'); await click('other'); await click('later'); await click('write');
   await handleOwnerSurvey(reply('Проблема'),telegram,app);
   await click('problem');
   assert.equal(state().tone,'negative');
   await click('activate',state().finished + 14*86400000);
   assert.equal(state().step,'expired');
-  await click('restart'); await click('today'); await click('cooked'); await click('write');
+  await click('restart'); await click('yes'); await click('find'); await click('ok'); await click('write');
   await handleOwnerSurvey(reply('/cancel'),telegram,app);
   assert.equal(state().skipped,1);
   assert.equal(await handleOwnerSurvey({message:{chat,from:owner,text:'борщ'}},telegram,app),false);
@@ -150,8 +203,29 @@ test('free form issue, cancellation, normal chat handoff, restart, expiry and ac
   assert.equal(Date.parse(state().expires),now+12*86400000);
   assert.equal(Date.parse(db.prepare('SELECT expires_at FROM user_subscriptions').get().expires_at),now+5*86400000);
   await handleChatUpdate({message:{from:owner,chat,text:'/survey'}});
-  assert.equal(state().group,'empty');
-  assert.equal(state().step,'goal');
+  assert.equal(state().step,'consent');
+});
+
+test('upgrade edits an existing invitation once, protects old results and makes old callbacks inert',async()=>{
+  const old=callback('yes');
+  const oldMid=panel.message_id;
+  const legacy={id:state().id,nonce:state().nonce,step:'result',mid:oldMid,group:'saved',goal:'social'};
+  const runs=ownerSurveyReport().runs;
+  db.prepare('UPDATE owner_survey_preview SET state=? WHERE session=?').run(JSON.stringify(legacy),legacy.id);
+  assert.equal(ownerSurveyReport().runs,runs-1);
+  const before=calls.length;
+  failEdit=true;
+  await assert.rejects(sendOwnerSurveyPreview(),/unreachable/);
+  assert.equal(state().id,legacy.id);
+  failEdit=false;
+  await sendOwnerSurveyPreview();
+  assert.equal(panel.message_id,oldMid);
+  assert.equal(calls.slice(before).filter(c=>c.method==='sendMessage').length,0);
+  assert.equal(ownerSurveyReport().runs,runs);
+  await handleChatUpdate(old);
+  assert.equal(state().step,'consent');
+  assert.equal(state().goal,undefined);
+  await assert.rejects(sendOwnerSurveyPreview(),/already/);
 });
 
 test('main Telegram, MAX and misconfigured test owner have no survey tables, report, send or callback', () => {

@@ -18,11 +18,12 @@ function render(data) {
     panel.hidden = !preview;
     if (preview) {
       const [counts, note] = panel.querySelectorAll('p');
-      counts.textContent = 'Запуски — ' + preview.runs + '. Первый вопрос доставлен — ' + preview.delivered
+      counts.textContent = 'Запуски — ' + preview.runs + '. Приглашение доставлено — ' + preview.delivered
+        + '. Согласились — ' + preview.accepted + '. Отказались — ' + preview.declined
         + '. Ответили на первый вопрос — ' + preview.answered + '. Завершили — ' + preview.finished
         + '. Пропустили отзыв — ' + preview.skipped + '. Пробные активации — ' + preview.activated + '.';
       note.textContent = 'С ' + new Date(preview.since).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
-        + ' МСК. Считаем прохождения одного владельца. Среднее время до завершения — '
+        + ' МСК. Считаем прохождения одного владельца. Среднее время от согласия до завершения — '
         + (preview.seconds == null ? 'нет данных' : number(preview.seconds) + ' с')
         + '. Устаревшие нажатия — ' + preview.rejected + '. Ошибки — ' + preview.failures + '.';
     }
