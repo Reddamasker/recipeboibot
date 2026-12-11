@@ -13,6 +13,20 @@ function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text;
 function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#login').hidden = false; }
 function render(data) {
   report = data;
+  const preview = data.ownerSurveyPreview, panel = $('#owner-survey');
+  if (panel) {
+    panel.hidden = !preview;
+    if (preview) {
+      const [counts, note] = panel.querySelectorAll('p');
+      counts.textContent = 'Запуски — ' + preview.runs + '. Первый вопрос доставлен — ' + preview.delivered
+        + '. Ответили на первый вопрос — ' + preview.answered + '. Завершили — ' + preview.finished
+        + '. Пропустили отзыв — ' + preview.skipped + '. Пробные активации — ' + preview.activated + '.';
+      note.textContent = 'С ' + new Date(preview.since).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
+        + ' МСК. Считаем прохождения одного владельца. Среднее время до завершения — '
+        + (preview.seconds == null ? 'нет данных' : number(preview.seconds) + ' с')
+        + '. Устаревшие нажатия — ' + preview.rejected + '. Ошибки — ' + preview.failures + '.';
+    }
+  }
   window.CampaignJourneyDashboard?.refresh(data);
   window.UserAdJourneysDashboard?.refresh(data);
   window.CatalogVisitsDashboard?.refresh(data);
