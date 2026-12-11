@@ -153,7 +153,7 @@
       const hint=result.suggestion;
       if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){
         const n=hint.total,unit=n%100>=11&&n%100<=14?'рецептов':n%10===1?'рецепт':n%10>=2&&n%10<=4?'рецепта':'рецептов';
-        $('#cards').innerHTML=`<div class="empty"><h3>Подходящих рецептов пока нет</h3><button class="primary" data-remove="${escape(hint.group)}" data-product="${escape(hint.id)}">Убрать «${escape(hint.label)}» — ${n} ${unit}</button><button class="empty-reset" data-reset>Сбросить все фильтры</button></div>`;
+        $('#cards').innerHTML=`<div class="empty"><h3>Подходящих рецептов пока нет</h3><p><button class="primary" data-remove="${escape(hint.group)}" data-product="${escape(hint.id)}">Убрать «${escape(hint.label)}» — ${n} ${unit}</button></p><button class="empty-reset" data-reset>Сбросить все фильтры</button></div>`;
       }
       $('#pagination').innerHTML=result.pages>1?`<button data-page="${result.page-1}" ${result.page===1?'disabled':''}>Назад</button><span>${result.page} из ${result.pages}</span><button data-page="${result.page+1}" ${result.page===result.pages?'disabled':''}>Далее</button>`:'';
     } catch(error) { if(error.name!=='AbortError') { try{window.RecipeAnalytics?.event('client_error','catalog',{...analyticsDetail(),code:error.code==='http'?'http':'network'});}catch{} $('#result-count').textContent='Каталог недоступен'; $('#pagination').innerHTML=''; $('#cards').innerHTML=`<div class="empty"><p>${escape(error.message)}</p><button data-retry>Повторить</button></div>`; } }

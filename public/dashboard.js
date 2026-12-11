@@ -286,6 +286,7 @@ function renderProductAnalytics(data) {
       ['Закрыли без применения',filters.cancel],['Применили без подсказки',filters.apply],
       ['Показы подсказки',filters.hint],['Воспользовались подсказкой',filters.accept],['Увидели рецепты после неё',filters.recovered]
     ]:[],filters?'Сбор с '+new Date(filters.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Считаем действия, а не аккаунты. Прогноз появляется до применения условий. Подсказка может появиться в фильтре и в пустой выдаче. Успех означает показ непустого списка по запросу после нажатия. Открытие и сохранение блюда считаются отдельно.':'Данные о фильтрах этой версии недоступны.',true);
+    container.lastElementChild.classList.add('filter-counts-report');
     const guide=a.forwardGuide;
     table('Как переслать рецепт боту',['Открыли, аккаунтов','Увидели инструкцию','Ошибка загрузки','95% показов быстрее'],guide?[[guide.opened,guide.visible,guide.errors,seconds(guide.p95)]]:[],guide?'Сбор с '+new Date(guide.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Показ подтверждается после загрузки кадров.':'Данные этой версии недоступны.',true);
     const workspace=a.workspace;
