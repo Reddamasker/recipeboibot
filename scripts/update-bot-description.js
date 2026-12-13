@@ -52,7 +52,7 @@ if (!['--check', '--apply'].includes(mode) || !['--test', '--main'].includes(con
   if (existsSync(identity)) options.push('-i', identity);
   const [container, bot] = contour === '--test' ? ['recipeboibot-test', 'recipeboi_test_bot'] : ['recipeboibot', 'Recipeboibot'];
   const source = `const update = ${update.toString()}; await update(${JSON.stringify(bot)}, ${JSON.stringify(requestedDescription)}, ${mode === '--apply'});`;
-  const result = spawnSync('ssh', [...options, 'root@195.58.34.184', `docker exec -i -w /app ${container} node --input-type=module`], {
+  const result = spawnSync('ssh', [...options, 'root@45.130.43.174', `docker exec -i -w /app ${container} node --input-type=module`], {
     input: Buffer.from(source, 'utf8'), encoding: 'utf8', timeout: 90000, maxBuffer: 1024 * 1024
   });
   if (result.error || result.status !== 0) {

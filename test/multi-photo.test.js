@@ -15,7 +15,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     const env = { ...process.env, MULTIPHOTO_PLATFORM: platform }; delete env.NODE_TEST_CONTEXT;
     const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /tests 9/, result.stdout);
+    assert.match(result.stdout, /tests 10/, result.stdout);
   });
 } else {
   const platform = process.env.MULTIPHOTO_PLATFORM, file = path.resolve('data', 'multi-photo-' + randomUUID() + '.sqlite');
@@ -31,6 +31,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
   const { createServer } = await import('../src/server.js');
   const { recipePhotos } = await import('../src/photo-sources.js');
   let serial = 971000, responseSerial = 0, output, ai = [], sent = [], downloads = [], providerGate = null;
+  let failConfirmation = false;
   const originals = { fetch: globalThis.fetch, request: https.request, lookup: dns.lookup };
   const bytes = n => Buffer.from([255, 216, 255, 224, 0, 16, n]);
   const photo = n => ({ buffer: bytes(n), mime: 'image/jpeg' });
@@ -66,6 +67,10 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
       if (parsed.hostname === '127.0.0.1') return originals.fetch(url, options);
       if (parsed.hostname === 'api.openai.com') { ai.push(JSON.parse(options.body)); if (providerGate) await providerGate; return Response.json({ status: 'completed', output_text: JSON.stringify(output), usage: { input_tokens: 10, output_tokens: 20 } }); }
       const body = options.body ? JSON.parse(options.body) : {};
+      if (failConfirmation && body.text?.startsWith('Сохранено:')) {
+        sent.push(body);
+        throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      }
       if (parsed.hostname === 'api.telegram.org') {
         if (parsed.pathname.includes('/file/')) { downloads.push(parsed.pathname.split('/').at(-1)); return new Response(bytes(Number(parsed.pathname.split('/').at(-1)))); }
         const method = parsed.pathname.split('/').at(-1);
@@ -86,7 +91,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
       return req;
     };
   });
-  test.beforeEach(() => { output = complete(); ai = []; sent = []; downloads = []; });
+  test.beforeEach(() => { output = complete(); ai = []; sent = []; downloads = []; failConfirmation = false; });
   test.after(async () => { globalThis.fetch = originals.fetch; https.request = originals.request; dns.lookup = originals.lookup; await new Promise(resolve => server.close(resolve)); db.close(); for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true }); });
 
   test('HTTP sends all ordered originals; repeated source and duplicate bytes create one recipe', async () => {
@@ -122,6 +127,20 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     assert.equal(getPhotoDraft(who.user.id, who.chat.id, who.from.id), null);
     await callback(who, draft); assert.equal(ai.length, 1);
     assert.equal(productReport([who.user]).photoImports.drafts, 1);
+  });
+  test('lost photo confirmation closes the saved draft without suggesting reassembly', async () => {
+    const who = fresh();
+    await handleChatUpdate({ message: message(who, 27) });
+    const draft = getPhotoDraft(who.user.id, who.chat.id, who.from.id);
+    failConfirmation = true;
+    await callback(who, draft);
+    assert.equal(ai.length, 1);
+    assert.equal(sent.filter(m => m.text?.startsWith('Сохранено:')).length, 2);
+    assert.doesNotMatch(JSON.stringify(sent), /повторить сборку|Связь с сервисом|Не удалось/);
+    assert.equal(getPhotoDraft(who.user.id, who.chat.id, who.from.id), null);
+    const report = productReport([who.user]);
+    assert.equal(report.photoImports.ready, 1);
+    assert.equal(report.steps.find(s => s.step === 'import').errors, 0);
   });
   test('MAX message with several attachments retains every photo; Telegram sizes remain one photo', async () => {
     const who = fresh(); let m = message(who, 31);

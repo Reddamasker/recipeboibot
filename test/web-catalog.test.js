@@ -6,12 +6,36 @@ import path from 'node:path';
 import { catalogSearch, catalogRecipe } from '../src/web-catalog.js';
 
 const search = values => catalogSearch(new URLSearchParams(values));
+test('Russian classics are discoverable by name, products and dish type with complete recipe cards', () => {
+  for (const [q, id, meal, include] of [
+    ['Оливье', 'ru-olivier', 'salad', 'горох'],
+    ['Селёдка под шубой', 'ru-herring-fur-coat', 'salad', 'свёкла'],
+    ['Мимоза', 'ru-mimosa-salad', 'salad', 'рыба'],
+    ['Окрошка', 'ru-okroshka-kefir', 'soup', 'огурцы'],
+    ['Блины', 'ru-kefir-blini', 'breakfast', 'яйца']
+  ]) {
+    assert.equal(search({q}).recipes[0]?.id, id, q);
+    assert.ok(search({q, meal, include, cuisines:'russian'}).recipes.some(r => r.id === id), q);
+    const card = catalogRecipe(id);
+    assert.equal(card.image, '/assets/dinner/' + id + '.jpg');
+    assert.ok(card.steps.length >= 4 && card.ingredients.every(i => i.quantity > 0 && i.unit), q);
+    assert.equal(card.nutrition.basis, 'serving');
+    assert.equal(card.nutrition.servings, card.servings);
+    const { calories, protein, fat, carbs } = card.nutrition;
+    assert.ok(calories > 0 && Math.abs(4 * (protein + carbs) + 9 * fat - calories) < calories * .15, q);
+  }
+  assert.equal(search({q:'СЕЛЕДКА под шубой'}).recipes[0]?.id, 'ru-herring-fur-coat');
+  assert.equal(search({q:'Салат оливье', include:'горох', diet:'vegetarian'}).total, 0);
+  assert.equal(search({q:'Окрошка', diet:'dairy_free'}).total, 0);
+  assert.equal(search({q:'Мимоза', exclude:'рыба'}).total, 0);
+  assert.equal(search({q:'Блины', method:'pan', diet:'vegetarian'}).recipes[0]?.id, 'ru-kefir-blini');
+});
 test('public catalog paginates every house recipe once without returning full instructions in lists',()=>{
   const ids=[];
   for(let page=1;page<=search({}).pages;page++) for(const r of search({page}).recipes) {
     ids.push(r.id); assert.ok(!r.steps && !r.ingredients); assert.ok(catalogRecipe(r.id).steps.length);
   }
-  assert.equal(ids.length,340); assert.equal(new Set(ids).size,340);
+  assert.equal(ids.length,345); assert.equal(new Set(ids).size,345);
   assert.equal(search({page:-1}).page,1); assert.equal(search({page:999}).page,15);
 });
 test('cuisine, category and time compose and unknown values never silently widen results',()=>{
@@ -38,18 +62,45 @@ test('favorites are limited to explicit catalog IDs and fast sorting is monotoni
 
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'web-catalog-'));
 Object.assign(process.env,{DATABASE_PATH:path.join(directory,'recipes.sqlite'),TELEGRAM_BOT_TOKEN:'123:catalog-test',TELEGRAM_POLLING:'false',DINNER_LLM_ENABLED:'false',DINNER_IMAGES_ENABLED:'false',OPENAI_API_KEY:'unused',BOT_PLATFORM:'telegram'});
-const {createServer}=await import('../src/server.js');
-const {db}=await import('../src/db.js');
-let server,base;
-test.before(async()=>{server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+server.address().port;});
-test.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();fs.rmSync(directory,{recursive:true,force:true});});
+// Register every case synchronously. An import between test registrations can
+// let node:test finish the first batch before the HTTP fixtures are registered.
+let server,base,db;
+test.before(async()=>{
+  const {createServer}=await import('../src/server.js');
+  ({db}=await import('../src/db.js'));
+  server=createServer();
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  base='http://127.0.0.1:'+server.address().port;
+});
+test.after(async()=>{
+  if(server?.listening)await new Promise(resolve=>server.close(resolve));
+  db?.close();
+  fs.rmSync(directory,{recursive:true,force:true});
+});
 test('anonymous browser gets catalog and full house recipe; private API still requires authentication',async()=>{
-  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,340);
+  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,345);
   const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);assert.ok((await recipe.json()).steps.length);
   assert.equal((await fetch(base+'/api/catalog/private-recipe')).status,404);
   assert.equal((await fetch(base+'/api/recipes')).status,401);
   assert.equal((await fetch(base+'/api/dinner/recipes/seed:pasta-tomato')).status,401);
   assert.equal((await fetch(base+'/api/catalog',{method:'POST'})).status,405);
+});
+test('filter preview is read-only, uncached and returns counts and a verified single change only',async()=>{
+  for(let i=0;i<96;i++){
+    const image=await fetch(base+'/assets/filters/ingredients-v4/peas.webp');
+    assert.equal(image.status,200);await image.arrayBuffer();
+  }
+  for(let i=0;i<94;i++){
+    const bundle=await fetch(base+'/review/recime-20261109/discovery.js');
+    assert.equal(bundle.status,200);await bundle.arrayBuffer();
+  }
+  const url=base+'/api/catalog/preview?cuisines=belarusian&method=pan&occasion=batch';
+  const response=await fetch(url);
+  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{total:0,suggestion:{group:'occasion',id:'batch',label:'На несколько дней',total:2}});
+  assert.equal((await fetch(url,{method:'POST'})).status,405);
+  const plain=await fetch(base+'/api/catalog/preview?'+new URLSearchParams({q:'оливе',include:'горох'}));
+  assert.deepEqual(await plain.json(),{total:1});
 });
 test('daily catalog API is uncached, read-only and resolves to an existing public recipe',async()=>{
   const response = await fetch(base+'/api/catalog/daily');

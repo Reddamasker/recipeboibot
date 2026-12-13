@@ -18,7 +18,7 @@ import datetime, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfil
 
 ROOT = pathlib.Path('/opt/recipeboibot-test')
 NAMES = ('recipeboibot-test', 'recipeboibot', 'recipeboibot-max')
-ORIGIN = 'https://recipeboibot-test.195-58-34-184.sslip.io'
+ORIGIN = 'https://test.dishfinder.ru'
 LIMIT = 64 * 1024 * 1024
 TYPES = {'.html','.css','.js','.json','.txt','.svg','.png','.jpg','.jpeg','.webp','.avif','.gif','.woff','.woff2','.ttf','.otf'}
 

@@ -1,10 +1,14 @@
-import { generatedCatalog } from './db.js';
+import { generatedCatalog, getSearchOffer } from './db.js';
+import { ownerSurveyReport } from './owner-survey.js';
+import { pilotReport, pilotDashboard } from './survey-report.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
 import { importErrorMessage } from './import-error-message.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { buildWebDocument, buildMiniAppDocument, acceptsGzip } from './web-document.js';
 import { config } from './config.js';
 import { webLoginRoute, webLoginStore, webLoginPreviewDocument } from './web-login-prototype.js';
@@ -20,9 +24,10 @@ import { enqueueMaxUpdate } from './max-events.js';
 import { log } from './log.js';
 import { ensureRecipeImage, ensureSuggestionImage } from './recipe-images.js';
 import { transcribeAudio, answerRecipeQuestion } from './openai.js';
-import { getDinnerContext, getFoodProfile, getDinnerOptionImage, addDinnerEvent } from './dinner-store.js';
+import { getDinnerContext, getFoodProfile, getDinnerOptionImage, getDislikedDinnerTitles, addDinnerEvent } from './dinner-store.js';
 import { pantryCoverage, SEED_RECIPES } from './dinner.js';
-import { getTasteCatalog } from './taste-profile.js';
+import { getTasteCatalog, namedDishRatings, withoutCatalogDishes } from './taste-profile.js';
+import { normalizedRecipeTitle } from './recipe-rejection.js';
 import { changeDinnerRequest, decideDinner, finishDinner, getDinnerRecipe, nextDinner, prefetchDinner, recommendDinner, rejectDinnerBatch, replaceDinner, setDinnerRejectionReason, startDinner, startDinnerOnboarding, updateDinnerProfile } from './dinner-service.js';
 import { cancelMockAutoRenew, claimMockOffer, createMockOrder, finishMockOrder, mockPaymentStatus, resetTestUser } from './contour-sandbox.js';
 import { getNotificationSchedule, markChoiceFailed, markChoiceSent, saveNotificationSchedule } from './notification-store.js';
@@ -31,7 +36,7 @@ import { sendNotificationRecipeLink, sendFeedbackNotification, telegramPollingRe
 import { submitFeedback, restoreFeedbackConversation } from './feedback.js';
 import { billingAvailable, cancelAutoRenew, createPaymentOrder, getBillingOffer, getPaymentOrder, paymentRedirectDocument, paymentReturnDocument, processRobokassaResult, processRobokassaResultJws, recordBillingExposure } from './billing.js';
 import { promoQuote, redeemFreePromo } from './promos.js';
-import { getSubscriptionAccess, getPendingFirstRecipe, startTrial, getTrialStatus, requireRecipeEntry, protectFirstRecipeResponse, assertFirstRecipeReadable } from './subscriptions.js';
+import { getSubscriptionAccess, getPendingFirstRecipe, startTrial, getTrialStatus, requireRecipeEntry, protectFirstRecipeResponse, assertFirstRecipeReadable, firstRecipePreviewLocked } from './subscriptions.js';
 import { queueTrialWelcome, deliverTrialWelcome, markFirstRecipeReadForWelcome } from './trial-welcome.js';
 import { digestMember } from './trial-digest-store.js';
 import { youtubePlaylist } from './youtube.js';
@@ -53,8 +58,9 @@ import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters 
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
 import { telegramOpenDocument } from './telegram-open.js';
-import { catalogSearch, catalogRecipe, catalogDaily } from './web-catalog.js';
-import { isPublicCatalogRecipe, saveCatalogRecipeForUser } from './catalog-handoff.js';
+import { catalogSearch, catalogRecipe, catalogDaily, catalogPreview } from './web-catalog.js';
+import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser } from './catalog-handoff.js';
+import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, catalogHandoffResolveForTarget, acceptCatalogHandoffOutcome, registerCatalogAcquisitionVisit } from './catalog-handoff-transport.js';
 import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from './recipe-engagement.js';
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
@@ -65,6 +71,7 @@ import { isImportFailureOwner, importFailureReport, removeImportFailure } from '
 import { createMiniAppHealth, isIphoneWebView } from './mini-app-health.js';
 
 const publicDir = path.resolve('public');
+const gzipAsync = promisify(gzip);
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
 const rate = new Map();
 let webDocument;
@@ -76,8 +83,26 @@ const recipeCards = createRecipeCardStore(db, {
   answer: input => answerRecipeQuestion({ ...input, profile: getFoodProfile(input.userId) })
 });
 const recipeWorkspace = createRecipeWorkspace(db, {
+  archiveRecipe,
   cardStore: recipeCards,
   saveCatalogRecipe: saveCatalogRecipeForUser,
+  planner: {
+    saved(userId) {
+      const granted = firstRecipePreviewLocked(userId) ? new Set(publicCatalogRecipeIds(userId)) : null;
+      return listRecipes(userId).filter(recipe => recipe.status === 'ready' && (!granted || granted.has(recipe.id)));
+    },
+    catalog: publicCatalogRecipes,
+    context(userId) {
+      const profile = getFoodProfile(userId);
+      // Weekly shopping scales known source portions to the household size.
+      // Smaller recipe yields need not be rejected by the dinner engine.
+      // Catalog ratings already supply taste features and exact liked titles.
+      // Only legacy free-text choices need lexical matching per candidate.
+      const favoriteTitles = Object.entries(namedDishRatings(profile.dishRatings)).filter(([, rating]) => rating > 0).map(([title]) => normalizedRecipeTitle(title));
+      return { profile: { ...profile, householdSize: null, dishPreferences: withoutCatalogDishes(profile.dishPreferences) },
+        favoriteTitles: new Set(favoriteTitles), portions: profile.householdSize, feedback: { avoidTitles: getDislikedDinnerTitles(userId) } };
+    }
+  },
   getRecipe(userId, id, { readOnly = false } = {}) {
     // Active access is already sufficient; preview must not persist the
     // incidental first-recipe unlock performed by the normal read gate.
@@ -95,10 +120,20 @@ function securityHeaders(response, scriptHashes = '', metrika = false) {
   response.setHeader('content-security-policy', `default-src 'self'; script-src 'self' ${sdkOrigin} ${scriptHashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors ${frameOrigins}`);
   if (metrika) response.setHeader('content-security-policy', `default-src 'self'; script-src 'self' ${sdkOrigin} ${scriptHashes} ${metrikaSources} https://yastatic.net https://tracker.metricool.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ${metrikaConnections}; child-src 'self' blob: ${metrikaSources}; frame-src 'self' blob: ${metrikaSources}; frame-ancestors 'self' ${frameOrigins} ${metrikaFrames}`);
 }
+function serializeJson(response, value) {
+  if (response.recipeGateUserId) {
+    value = protectFirstRecipeResponse(response.recipeGateUserId, value);
+    value = withEngagementReceipts(response.recipeGateUserId, value);
+  }
+  return JSON.stringify(value);
+}
+function sendJson(response, status, body, headers = {}) {
+  securityHeaders(response);
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+  response.end(body);
+}
 function json(response, status, value) {
-  if(response.recipeGateUserId)value=protectFirstRecipeResponse(response.recipeGateUserId,value);
-  if(response.recipeGateUserId)value=withEngagementReceipts(response.recipeGateUserId,value);
-  securityHeaders(response); response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); response.end(JSON.stringify(value));
+  sendJson(response, status, serializeJson(response, value));
 }
 async function bodyJson(request, maxBytes = Math.ceil(config.maxUploadBytes * 4 / 3) + 100_000) {
   const chunks = []; let size = 0;
@@ -183,15 +218,15 @@ function detectedImageMime(buffer) {
 
 async function api(request, response, url) {
   const previewGroceries = url.pathname === '/api/workspace/groceries-preview';
-  const user = authenticate(request, { readOnly: previewGroceries });
+  const previewPlan = url.pathname === '/api/workspace/smart-plan-preview';
+  const user = authenticate(request, { readOnly: previewGroceries || previewPlan });
   identifyProductUser(user.id);
   if (!config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(url.pathname, request.method)) throw Object.assign(new Error('Этот сценарий отключён. Откройте коллекцию или каталог рецептов.'), { status: 410 });
-  if (previewGroceries) {
+  if (previewGroceries || previewPlan) {
     if (request.method !== 'POST') return json(response, 405, { error: 'Метод не поддерживается' });
     try {
-      // Every source has passed ownership and the recipe read gate in the
-      // store. This is a shopping DTO, not a recipe/engagement receipt.
-      return json(response, 200, recipeWorkspace.groceriesPreview(user.id, await bodyJson(request, 16000)));
+      const input = await bodyJson(request, 16000);
+      return json(response, 200, previewPlan ? await recipeWorkspace.smartPlanPreview(user.id, input) : recipeWorkspace.groceriesPreview(user.id, input));
     } catch (error) {
       if ([400, 402, 404, 409, 413, 422].includes(error.status)) return json(response, error.status, {
         error: error.message, ...(/^[A-Z_]{1,50}$/.test(error.code || '') ? { code: error.code } : {}),
@@ -199,6 +234,13 @@ async function api(request, response, url) {
       });
       throw error;
     }
+  }
+  if (url.pathname === '/api/chat-catalog') {
+    if (request.method !== 'GET') return json(response,405,{error:'Метод не поддерживается'});
+    const ref=url.searchParams.get('ref');
+    const offer=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref||'') && getSearchOffer(user.id,ref);
+    if (!offer || offer.query.length>100) return json(response,404,{error:'Срок поиска истёк. Введи название блюда ещё раз.'});
+    return json(response,200,{query:offer.query,result:catalogSearch(new URLSearchParams({q:offer.query}))});
   }
   response.recipeGateUserId=user.id;
   if (request.method === 'POST' && url.pathname === '/api/analytics') {
@@ -362,7 +404,15 @@ async function api(request, response, url) {
     return json(response, 200, { status: selected.status, sessionId: selected.delivery.sessionId, recipe: selected.recipe, savedRecipe: selected.savedRecipe || null, telegramSent });
   }
   if (request.method === 'GET' && url.pathname === '/api/recipes') return json(response, 200, listRecipes(user.id));
-  if (request.method === 'GET' && url.pathname === '/api/library') return json(response, 200, { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) });
+  if (request.method === 'GET' && url.pathname === '/api/library') {
+    const library = { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) };
+    const plain = Buffer.from(serializeJson(response, library));
+    const compress = plain.length >= 1024 && acceptsGzip(request.headers['accept-encoding']);
+    const body = compress ? await gzipAsync(plain) : plain;
+    return sendJson(response, 200, body, {
+      vary: 'Accept-Encoding', 'content-length': body.length, ...(compress ? { 'content-encoding': 'gzip' } : {})
+    });
+  }
   if (request.method === 'GET' && url.pathname === '/api/dinner/tastes') return json(response, 200, { ...getTasteCatalog(), profile: getFoodProfile(user.id) });
   if (request.method === 'PUT' && url.pathname === '/api/dinner/tastes') return json(response, 200, updateDinnerProfile(user.id, await bodyJson(request, 64000)));
   if (request.method === 'GET' && url.pathname === '/api/dinner/profile') return json(response, 200, getFoodProfile(user.id));
@@ -470,7 +520,7 @@ async function api(request, response, url) {
   }
   if (request.method === 'GET' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
     const found=getRecipe(user.id,decodeURIComponent(url.pathname.split('/').at(-1)));
-    if(!found)return json(response,404,{error:'Рецепт не найден'});
+    if(!found||found.status==='archived')return json(response,404,{error:'Рецепт не найден'});
     assertFirstRecipeReadable(user.id,{recipeId:found.id});
     const recipe = isPublicCatalogRecipe(user.id,found.id) ? found : await ensureNutrition(user.id, found);
     if(recipe)response.once('finish',()=>markFirstRecipeReadForWelcome(user.id,recipe.id));
@@ -479,7 +529,7 @@ async function api(request, response, url) {
   if (request.method === 'POST' && /^\/api\/recipes\/[^/]+\/share$/.test(url.pathname)) {
     const id = decodeURIComponent(url.pathname.split('/').at(-2));
     const recipe = getRecipe(user.id, id);
-    if (!recipe) return json(response, 404, { error: 'Рецепт не найден' });
+    if (!recipe || recipe.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
     if(!isPublicCatalogRecipe(user.id,id))await ensureNutrition(user.id, recipe);
     const token = createRecipeShare(user.id, id);
@@ -521,7 +571,7 @@ async function api(request, response, url) {
   }
   if (request.method === 'PUT' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
     const id = decodeURIComponent(url.pathname.split('/').at(-1)), existing = getRecipe(user.id, id);
-    if (!existing) return json(response, 404, { error: 'Рецепт не найден' });
+    if (!existing || existing.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
     const input = cleanRecipeInput(await bodyJson(request), existing);
     const changed = input.servings !== existing.servings || JSON.stringify(input.ingredients) !== JSON.stringify(existing.ingredients) || JSON.stringify(input.steps) !== JSON.stringify(existing.steps);
@@ -600,11 +650,20 @@ async function handleRequest(request, response) {
         enqueueMaxUpdate(update);
         return json(response, 200, { ok: true });
       }
-      // Browsing a photo-rich taste catalog must not consume the account/API budget.
-      const dishPhoto = request.method === 'GET' && /^\/assets\/dinner\/[a-z0-9-]+\.jpg$/.test(url.pathname);
-      rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
+      // Reopening the filter grid in a WebView without cache can fetch 24
+      // product photos each time. Share the existing static photo budget.
+      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[234]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
+      // Several dish buttons can open separate uncached WebViews in one minute.
+      // Charge only the static Mini App bundles to this bucket, never API calls.
+      const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
+      if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
+      else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
+      if (url.pathname === '/api/internal/survey-pilot') {
+        if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
+        return json(response, 200, pilotReport());
+      }
       if (url.pathname === '/api/internal/max-funnel') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         return json(response, 200, maxFunnelSnapshot(url.searchParams.has('campaign') ? url.searchParams.get('campaign') : null));
@@ -681,6 +740,7 @@ async function handleRequest(request, response) {
         if (request.method !== 'GET') return json(response, 405, { error: 'Метод не поддерживается' });
         rateLimit(`catalog:${clientIp(request)}`, 180);
         if (url.pathname === '/api/catalog/daily') return json(response, 200, catalogDaily());
+        if (url.pathname === '/api/catalog/preview') return json(response, 200, catalogPreview(url.searchParams));
         if (url.pathname === '/api/catalog') return json(response, 200, catalogSearch(url.searchParams));
         const recipe = catalogRecipe(url.pathname.slice('/api/catalog/'.length));
         return json(response, recipe ? 200 : 404, recipe || { error: 'Рецепт не найден' });
@@ -706,6 +766,9 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         if (!dashboardSessionValid(cookie)) return json(response, 401, { error: 'Войдите в дашборд' });
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/survey-pilot') {
+          return json(response,200,await pilotDashboard());
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/generated-catalog') {
           const report=generatedCatalog.diagnostics();
           return json(response,200,{version:1,available:Boolean(report)&&Date.now()-Date.parse(report.generatedAt)<15*60000,report,count:generatedCatalog.read().length});
@@ -738,6 +801,10 @@ async function handleRequest(request, response) {
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/funnel') {
           const report = await mergeMaxFunnelReport(dashboardFunnelReport(url.searchParams.get('campaign') || 'all'));
+          if (config.testContour && (!url.searchParams.get('campaign') || url.searchParams.get('campaign') === 'all')) {
+            const preview = ownerSurveyReport();
+            if (preview?.runs) report.ownerSurveyPreview = preview;
+          }
           report.landingStats = report.campaign?.slug === MAX_AD_PLACEMENT ? null : landingReport(report.campaign?.slug || 'all');
           if (report.landingStats) report.landingStats.startOutcomes = await landingStartOutcomes(report.campaign?.slug || 'all');
           return json(response, 200, report);

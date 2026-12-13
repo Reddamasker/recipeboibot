@@ -10,8 +10,13 @@ export const nutritionSchema = { type: 'object', additionalProperties: false, pr
 export const nutritionInstructions = `КБЖУ обязательно: nutrition содержит calories (ккал), protein, fat, carbs (г). Если все четыре значения есть в источнике, сохрани их с source=recipe и исходной basis=serving|total|100g. Не смешивай разные базы. Иначе рассчитай все четыре по фактическим количествам ингредиентов, включая масло, соусы и гарнир; source=calculated, basis=serving. Никогда не подставляй нули вместо неизвестного. servings — число порций (совпадает с servings рецепта, когда оно известно), weightGrams — масса всего готового блюда, если необходима для пересчёта с 100 г. Если количества или число порций не указаны, оцени их по составу и шагам и перечисли допущения в assumptions; исходные ингредиенты не меняй. Для создания новых рецептов числа nutrition должны соответствовать составу; числовые mealRequest.nutritionLimits обязательны и относятся к одной порции. Оценка не является точным лабораторным измерением.`;
 const keys = ['calories', 'protein', 'fat', 'carbs'];
 const clean = value => String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
+export function waterOrSaltOnly(recipe) {
+  return recipe.ingredients?.length > 0 && recipe.ingredients.every(item =>
+    /^(?:вода|соль)$/iu.test(String(item.name || item.raw || item).trim()));
+}
 export function normalizeNutrition(value, recipe = {}) {
   if (!value || typeof value !== 'object' || keys.some(k => !Number.isFinite(value[k]) || value[k] < 0)) return null;
+  if (keys.every(key => value[key] === 0) && !waterOrSaltOnly(recipe)) return null;
   const servings = Number.isInteger(recipe.servings) && recipe.servings > 0 ? recipe.servings : value.servings;
   if (!Number.isInteger(servings) || servings < 1 || servings > 100) return null;
   const basis = value.basis || 'serving';
@@ -39,6 +44,12 @@ const foods = [
   // dairy, cooked meat and vegetable entries precede broad legacy patterns.
   [/сыр.*фета|сыр.*брынз/u, [264, 14.2, 21.3, 4.1], 30, 10],
   [/сыр.*сулугуни/u, [286, 20, 22, 0.4], 30, 10],
+  [/колбаса вареная .*докторская/u, [228, 12, 20, 0], 50, 15],
+  [/майонез 67\s*%/u, [607, 0, 67, 1], 15, 15],
+  [/филе слабосоленой сельди/u, [185.1, 13.2, 14.3, .9], 100, 15],
+  [/консервированный лосось \(горбуша\)/u, [136, 20.9, 5.8, 0], 100, 15],
+  [/горох зеленый консервированный/u, [34.4, 3, .1, 4.7], 80, 15],
+  [/пищевая сода/u, [0, 0, 0, 0], 5, 15],
   [/колбаса.*готов/u, [320, 16, 28, 1], 50, 15],
   [/бекон/u, [417, 13, 40, 1], 30, 15],
   [/квашен.*капуст/u, [19, .9, .1, 4.3], 100, 15],
@@ -85,6 +96,9 @@ const foods = [
   [/овсян/u, [379, 13, 6.5, 68], 40, 10],
   [/перлов/u, [352, 9.9, 1.2, 77.7], 80, 15],
   [/кускус|кус-кус/u, [376, 12.8, .6, 77.4], 80, 15],
+  [/лавровый лист/u, [313, 7.6, 8.4, 75], .2, 1],
+  [/душистый перец/u, [263, 6, 8.7, 72], .1, 2],
+  [/паст.*томат|томат.*паст/u, [82, 4.3, .5, 19], 30, 15],
   [/макарон|паста|спагет|лапш/u, [371, 13, 1.5, 75], 80, 15],
   [/мука|мук[иу]/u, [364, 10.3, 1, 76], 100, 10],
   [/хлеб|сухар|лаваш/u, [265, 9, 3.2, 49], 30, 10],
@@ -100,7 +114,6 @@ const foods = [
   [/морков/u, [41, .9, .2, 10], 80, 15],
   [/лук/u, [40, 1.1, .1, 9.3], 100, 15],
   [/чеснок/u, [149, 6.4, .5, 33], 5, 5],
-  [/паст.*томат|томат.*паст/u, [82, 4.3, .5, 19], 30, 15],
   [/томат|помидор/u, [18, .9, .2, 3.9], 120, 15],
   [/яблок/u, [52, .3, .2, 14], 150, 15],
   [/тыкв/u, [26, 1, .1, 6.5], 200, 15],
@@ -135,6 +148,7 @@ export function estimateNutrition(recipe) {
       const text = String(item.raw || item.name || item);
       const parsed = text.match(/(\d+(?:[.,]\d+)?)\s*(кг|г|гр|мл|л|шт\.?|ст\.?\s*л\.?|ч\.?\s*л\.?)/iu);
       if (parsed) { quantity = Number(parsed[1].replace(',', '.')); unit = clean(parsed[2]).replace(/\s|\./g, ''); }
+      else if (/по вкусу/u.test(name) && /перец/u.test(name)) { quantity = 1; unit = 'г'; assumptions.push('Перец по вкусу: для расчёта принят 1 г.'); }
       else if (/соль|специ|укроп|петруш|базилик|мят|орегано|кориандр|паприк|зира/u.test(name)) { quantity = 1; unit = 'шт'; assumptions.push(`${item.name || item.raw}: небольшое количество по вкусу.`); }
       else {
         quantity = /куриц|курин|индейк|говяд|говяж|свин|фарш|рыб|минта/u.test(name) ? Math.max(1, recipe.servings || 1) : 1;

@@ -20,7 +20,7 @@ function signed(payload) {
   return params.toString();
 }
 
-async function bootFixture({ route, payload = route && encode(route), search = '?view=dinner', hash = '', platform = 'max', unsafe = true, authFails = false, shared = false, pendingTrial = false, paymentStatus, trialEligible = false, firstGate = false, firstUnlocked = false, guide = false, chatStarted } = {}) {
+async function bootFixture({ route, payload = route && encode(route), search = '?view=dinner', hash = '', platform = 'max', unsafe = true, authFails = false, shared = false, pendingTrial = false, paymentStatus, trialEligible = false, firstGate = false, firstUnlocked = false, guide = false, chatStarted, intercept } = {}) {
   const location = new URL(`https://recipes.test/${shared ? 'share/' + 'a'.repeat(32) : ''}${search}`);
   location.hash = hash;
   const requests = [], pages = [], details = [], probes = [], navigations = [];
@@ -30,7 +30,7 @@ async function bootFixture({ route, payload = route && encode(route), search = '
   const window = { __recipePlatform: { name: platform }, WebApp: sdk, Telegram: { WebApp: sdk }, addEventListener() {}, miniProbe(stage) { probes.push(stage); } };
   if (pendingTrial) window.localStorage = { getItem() { return 'notifications'; } };
   const sandbox = {
-    window, location, URL, URLSearchParams, TextDecoder, Uint8Array, atob, AbortSignal, navigator: {},
+    window, location, URL, URLSearchParams, TextDecoder, Uint8Array, atob, AbortSignal, crypto, navigator: {},
     document: { querySelector(selector) { return selector === '#app' ? root : selector === '#landing' ? landing : null; } },
     history: { state: {}, replaceState(state, unused, url) { navigations.push(String(url)); location.href = String(url); }, pushState() { assert.fail('Launch should replace rather than push history'); } },
     recordPage(value) { pages.push(value); }, recordDetail(value) { details.push(value); },
@@ -42,6 +42,8 @@ async function bootFixture({ route, payload = route && encode(route), search = '
       // The mock API checks the actual signed data; unsafe SDK identity is never trusted.
       const identity = validateMaxInitData(authorization.slice(4), secret);
       assert.equal(identity.id, 'max:123');
+      const overridden = intercept?.(path, options);
+      if (overridden) return overridden;
       if (authFails) return { ok: false, status: 401, json: async () => ({ error: 'Авторизация отклонена' }) };
       let response;
       if (path === '/api/me') response = { id: identity.id, displayName: identity.first_name, platform, chatStarted };
@@ -77,7 +79,8 @@ async function bootFixture({ route, payload = route && encode(route), search = '
   const initialRoute = window.RecipePlatform.initialRoute;
   window.RecipePlatform = { ...window.RecipePlatform, initialRoute() { assert.equal(window.getAuthenticatedId(), 'max:123'); return initialRoute(); } };
   await window.runBoot();
-  return { location, requests, pages, details, probes, navigations, root, window };
+  const client = vm.runInContext('({ refresh, api, state })', sandbox);
+  return { location, requests, pages, details, probes, navigations, root, window, client };
 }
 
 test('MAX generated recipe payload replaces registered dinner URL after signed authentication and opens that recipe', async () => {
@@ -277,4 +280,40 @@ test('entry failure has retry and a platform chat link without discarding reques
     assert.equal(f.location.search, '?view=collection&recipe=private-recipe');
     assert.equal(f.navigations.length, 0);
   }
+});
+
+test('a truncated library is fetched again and an incomplete refresh preserves both previous lists', async () => {
+  const library = { recipes: [{ id: 'saved' }], jobs: [{ id: 'processing' }] };
+  const replies = [
+    new Response('{"recipes":['), Response.json(library),
+    Response.json({ recipes: [] }), Response.json({ recipes: [], jobs: null })
+  ];
+  const f = await bootFixture({
+    search: '?view=collection',
+    intercept(path) { if (path === '/api/library') return replies.shift(); }
+  });
+  assert.deepEqual(f.pages, ['collection']);
+  assert.equal(f.client.state.recipes[0].id, 'saved');
+  assert.equal(f.client.state.jobs[0].id, 'processing');
+  const { recipes, jobs } = f.client.state;
+  await assert.rejects(f.client.refresh(), /коллекцию/);
+  assert.equal(f.client.state.recipes, recipes);
+  assert.equal(f.client.state.jobs, jobs);
+  assert.deepEqual(f.requests.map(({ path }) => path), [
+    '/api/me', '/api/library', '/api/library', '/api/billing/offer', '/api/library', '/api/library'
+  ]);
+});
+
+test('authorization failures and mutations with an unreadable response are never replayed', async () => {
+  const f = await bootFixture({
+    search: '?view=collection',
+    intercept(path) {
+      if (path === '/api/library') return new Response('html', { status: 401 });
+      if (path === '/api/import') return new Response('{"recipe":');
+    }
+  });
+  assert.match(f.root.innerHTML, /Не получилось войти/);
+  assert.deepEqual(f.pages, []);
+  await assert.rejects(f.client.api('/api/import', { method: 'POST' }));
+  assert.deepEqual(f.requests.map(({ path }) => path), ['/api/me', '/api/library', '/api/import']);
 });

@@ -5,6 +5,7 @@ const messages = {
   VOICE_TOO_LONG: 'Пришлите голосовое длительностью до двух минут.',
   VOICE_UNCLEAR: 'Не удалось разобрать речь. Запишите голосовое ещё раз или пришлите рецепт текстом.',
   SOURCE_TOO_SHORT: 'Пришлите ингредиенты и шаги приготовления.',
+  INSTAGRAM_SHARE_UNAVAILABLE: 'Не удалось открыть публикацию по короткой ссылке Instagram. Попробуйте ещё раз чуть позже или пришлите скриншот рецепта.',
   YOUTUBE_ACCESS_REQUIRED: 'YouTube не дал доступ к ролику. Пришлите текст рецепта или скриншот.',
   SOCIAL_VIDEO_UNAVAILABLE: 'Не удалось загрузить ролик. Попробуйте позже или пришлите скриншот с рецептом.',
   SOCIAL_VIDEO_TIMEOUT: 'Ролик не успел загрузиться. Отправьте ссылку чуть позже или пришлите скриншот с рецептом.',
@@ -17,13 +18,18 @@ const messages = {
   PROCESS_INTERRUPTED: 'Сохранение прервалось. Отправьте рецепт ещё раз.'
 };
 
+export function isNetworkError(error) {
+  return networkCodes.has(error?.code || error?.errorCode) || networkCodes.has(error?.cause?.code)
+    || /socket disconnected|fetch failed|socket hang up/i.test(error?.message || '');
+}
+
 export function importErrorMessage(error, kind = 'url') {
   const code = error?.code || error?.errorCode;
   if (error?.status === 402 && error.offerPath) return error.message;
   if (code === 'INVALID_SOCIAL_VIDEO_URL' && error.message === 'Скопируйте полную ссылку через «Поделиться» у нужного клипа в Одноклассниках.') return 'Для Одноклассников нужна ссылка на клип. Откройте клип и скопируйте ссылку через «Поделиться». Можно также прислать скриншот рецепта.';
   if (messages[code]) return messages[code];
   if (error?.errorCode === 'request_timeout' || code === 'request_timeout') return 'Рецепт не успел обработаться. Попробуйте ещё раз чуть позже.';
-  if (networkCodes.has(code) || networkCodes.has(error?.cause?.code) || /socket disconnected|fetch failed|socket hang up/i.test(error?.message || '')) {
+  if (isNetworkError(error)) {
     return kind === 'url' ? sourceUnavailable : 'Связь с сервисом прервалась. Попробуйте сохранить рецепт чуть позже.';
   }
   if (/^(?:SOCIAL_VIDEO|YOUTUBE_MEDIA)_(?:TOO_LARGE|TOO_LONG|UNSUPPORTED)$/.test(code || '')) {
