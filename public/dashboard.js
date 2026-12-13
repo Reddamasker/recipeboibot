@@ -11,8 +11,62 @@ async function api(path, method = 'GET', body) {
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
 function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#login').hidden = false; }
+async function renderPilot(data) {
+  const panel = $('#survey-pilot');
+  if (!panel) return;
+  panel.hidden = true;
+  if (data.campaign?.slug && data.campaign.slug !== 'all') return;
+  const snapshot = await api('survey-pilot').catch(() => undefined);
+  if (data !== report || snapshot === null || $('#login').hidden === false && !snapshot) return;
+  const content = panel.querySelector('div');
+  content.replaceChildren();
+  panel.hidden = false;
+  const line = text => content.append(node('p','',text));
+  if (!snapshot) return line('Не удалось загрузить результаты опроса.');
+  const labels = {
+    save:'сохранить', find:'найти блюдо', menu:'составить меню', explore:'посмотреть', other:'другое',
+    social:'соцсети или чат', web:'сайт', screenshot:'скриншот', paper:'бумага',
+    ok:'получилось', how:'непонятно', error:'не сработало', wrong:'не подошло', later:'пока без оценки'
+  };
+  const choices = values => Object.entries(values).filter(([,n]) => n).map(([k,n]) => labels[k]+' — '+n).join(', ');
+  line('С '+new Date(snapshot.telegram.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Отправку подтверждает площадка. Данных о прочтении нет.');
+  for (const [platform,source] of [['Telegram',snapshot.telegram],['MAX',snapshot.max]]) {
+    if (!source) { line(platform+' · нет данных'); continue; }
+    for (const [title,g] of [['без сохранений',source.empty],['с сохранениями',source.saved]]) {
+      content.append(node('h3','',platform+' · '+title));
+      line('Отправлено '+g.sent+' из '+g.selected+'. В очереди или отправляется — '+(g.queued+g.sending)+
+        '. Отказ площадки — '+g.failed+'. Без подтверждения — '+g.unknown+'. Исключено — '+g.skipped+'.');
+      line('Согласились — '+g.accepted+'. Отказались — '+g.declined+'. Выбрали цель — '+g.first+
+        '. Дали оценку — '+g.second+'. Завершили — '+g.finished+'. С комментарием — '+g.comments+
+        '. Сообщили о проблеме — '+g.problems+'. Активировали подарок — '+g.activated+'.');
+      if (g.first) line('Цель · '+choices(g.goals));
+      if (g.goals.save) line('Источник · '+choices(g.sources));
+      if (g.second) line('Результат · '+choices(g.results));
+      line((g.finished ? 'Среднее время от согласия до завершения — '+number(Math.round(g.seconds/g.finished))+' с. ' : '')+
+        'Ошибки — '+g.failures+'. Устаревшие нажатия — '+g.rejected+'.');
+      line(g.observed24h ? 'За полные сутки после отправки у '+g.observed24h+' участников открыли приложение или действовали в нём — '+
+        g.returned24h+', сохранили рецепт — '+g.saved24h+', оплатили — '+g.paid24h+'.' : 'Пока нет полных суток наблюдения.');
+    }
+  }
+}
 function render(data) {
   report = data;
+  void renderPilot(data);
+  const preview = data.ownerSurveyPreview, panel = $('#owner-survey');
+  if (panel) {
+    panel.hidden = !preview;
+    if (preview) {
+      const [counts, note] = panel.querySelectorAll('p');
+      counts.textContent = 'Запуски — ' + preview.runs + '. Приглашение доставлено — ' + preview.delivered
+        + '. Согласились — ' + preview.accepted + '. Отказались — ' + preview.declined
+        + '. Ответили на первый вопрос — ' + preview.answered + '. Завершили — ' + preview.finished
+        + '. Пропустили отзыв — ' + preview.skipped + '. Пробные активации — ' + preview.activated + '.';
+      note.textContent = 'С ' + new Date(preview.since).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
+        + ' МСК. Считаем прохождения одного владельца. Среднее время от согласия до завершения — '
+        + (preview.seconds == null ? 'нет данных' : number(preview.seconds) + ' с')
+        + '. Устаревшие нажатия — ' + preview.rejected + '. Ошибки — ' + preview.failures + '.';
+    }
+  }
   window.CampaignJourneyDashboard?.refresh(data);
   window.UserAdJourneysDashboard?.refresh(data);
   window.CatalogVisitsDashboard?.refresh(data);
@@ -261,16 +315,34 @@ function renderProductAnalytics(data) {
       ['Попытки входа, запросов',entry.attempts],['Успешные ответы входа',entry.successes],['Успешно вошли, аккаунтов',entry.users],
       ['После входа увидели экран, аккаунтов',entry.visibleUsers],['Ошибки входа, запросов',entry.errors],['Из них до определения аккаунта',entry.unidentifiedErrors],
       ['Время ответа входа: медиана / 95% быстрее',seconds(entry.timing.p50)+' / '+seconds(entry.timing.p95)]
-    ]:[],entry?'Сбор с '+new Date(entry.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Вход в приложение не означает запуск чата бота. Повторное открытие увеличивает запросы, но не число аккаунтов. Успешный ответ сервера не подтверждает видимый экран; учитывается отдельное событие его показа. Время измеряется до ответа сервера. При фильтре размещения показаны только подтверждённые аккаунты этого размещения; ошибки неизвестных аккаунтов доступны только без фильтра. Внутренние определённые аккаунты исключены; до определения аккаунта отделить внутреннюю попытку невозможно.':'Данные входа этой версии недоступны.',true);
+    ]:[],entry?'Сбор с '+new Date(entry.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Вход в приложение не означает запуск чата бота. Повторное открытие увеличивает запросы, но не число аккаунтов. Показ раздела учитывается отдельно. С версии от 8 декабря 2026 года экран загрузки и сообщение об ошибке входа исключены из показов. Время измеряется до ответа сервера. При фильтре размещения показаны только подтверждённые аккаунты этого размещения; ошибки неизвестных аккаунтов доступны только без фильтра. Внутренние определённые аккаунты исключены; до определения аккаунта отделить внутреннюю попытку невозможно.':'Данные входа этой версии недоступны.',true);
     table('Шаги и ошибки',['Шаг','Видели, аккаунтов','Отправлено в чат, аккаунтов','Действовали, аккаунтов','Без действия 24 ч','Операции','Ошибки','Медиана','95% быстрее'],[...a.steps,...(a.welcomeSteps||[])].map(r=>[labels[r.step],r.viewed,r.prompts,r.submitted,r.inactive,r.operations,r.errors,seconds(r.p50),seconds(r.p95)]),
-      'Единый вход с сайта: приглашение — шаг «Главная», кнопки приветствия открывают коллекцию или подбор. Выбор источника и форма импорта учитываются отдельно. Переход в чат не подтверждает отправку рецепта. Показ — видимый экран Mini App; отправка в чат не означает прочтение. Действие — отправка формы, переход шага или запрос. Строки отражают разные маршруты, не одну линейную воронку. «Без действия 24 ч» — после последнего показа минимум сутки не зарегистрировано действие или переход на другой экран; это сигнал для разбора, а не доказанный уход. Ошибки включают отказы доступа. Время операций измеряется на сервере.',true);
+      'Единый вход с сайта: приглашение — шаг «Главная», кнопки приветствия открывают коллекцию или подбор. Выбор источника и форма импорта учитываются отдельно. Переход в чат не подтверждает отправку рецепта. Показ — видимый экран Mini App; отправка в чат не означает прочтение. Действие — отправка формы, переход шага или запрос. Строки отражают разные маршруты, не одну линейную воронку. «Без действия 24 ч» — после последнего показа минимум сутки не зарегистрировано действие или переход на другой экран; это сигнал для разбора, а не доказанный уход. Ошибки включают отказы доступа. Время импорта включает раскрытие коротких ссылок Instagram. Если получить адрес публикации не удалось, попытка учитывается как ошибка. Если рецепт сохранён, обрыв связи при отправке подтверждения в чат не считается ошибкой импорта. Время операций измеряется на сервере.',true);
+    const chat=a.chatCatalog;
+    table('Поиск блюда в чате',['Показатель','Количество'],chat?[
+      ['Поиски по названию',chat.search],['Доставлены кнопки с блюдами',chat.matched],['Доставлена кнопка уточнения',chat.missing],
+      ['Увидели пустую выдачу',chat.emptyVisible],['Открыли карточку',chat.opened],['Сохранили рецепт',chat.saved],
+      ['После пустой выдачи открыли карточку за 10 минут, аккаунтов',chat.eligible?chat.recovered+' из '+chat.eligible:'Нет данных'],
+      ['Предложен выбор при сохранении',chat.choice],['Выбрали «Найти рецепт»',chat.find],['Выбрали «Добавить свой»',chat.add],
+      ['Закрыли выбор без ответа',chat.cancel],['Получили пояснение',chat.help],['Ошибки доставки',chat.error],
+      ['Ошибки открытия',chat.launchErrors],['95% ответов доставлены за',chat.p95==null?'Нет данных':seconds(chat.p95)]
+    ]:[],chat?'Сбор с '+new Date(chat.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Открытие и сохранение считаем один раз на поиск после показа карточки или записи в коллекцию. Для доли за 10 минут берём первую видимую пустую выдачу из чата каждого аккаунта и только завершённые интервалы.':'Данные о поиске в чате для этой версии недоступны.',true);
+    container.lastElementChild.classList.add('filter-counts-report');
+    const filters=a.catalogFilters;
+    table('Подбор по условиям в Mini App',['Показатель','Количество'],filters?[
+      ['Открыли фильтр',filters.open],['Увидели ненулевой прогноз',filters.count],['Увидели нулевой прогноз',filters.zero],
+      ['95% прогнозов показаны за',seconds(filters.p95)],['Ошибки подсчёта',filters.error],
+      ['Закрыли без применения',filters.cancel],['Применили без подсказки',filters.apply],
+      ['Показы подсказки',filters.hint],['Воспользовались подсказкой',filters.accept],['Увидели рецепты после неё',filters.recovered]
+    ]:[],filters?'Сбор с '+new Date(filters.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Считаем действия, а не аккаунты. Прогноз появляется до применения условий. Подсказка может появиться в фильтре и в пустой выдаче. Успех означает показ непустого списка по запросу после нажатия. Открытие и сохранение блюда считаются отдельно.':'Данные о фильтрах этой версии недоступны.',true);
+    container.lastElementChild.classList.add('filter-counts-report');
     const guide=a.forwardGuide;
     table('Как переслать рецепт боту',['Открыли, аккаунтов','Увидели инструкцию','Ошибка загрузки','95% показов быстрее'],guide?[[guide.opened,guide.visible,guide.errors,seconds(guide.p95)]]:[],guide?'Сбор с '+new Date(guide.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Показ подтверждается после загрузки кадров.':'Данные этой версии недоступны.',true);
     const workspace=a.workspace;
     const workspaceLabels={collections:'Подборки',meal_plan:'Меню питания',groceries:'Покупки'};
     const workspaceActionLabels={
       'collections.saveCatalog':'Сохранить из каталога','collections.create':'Создать подборку','collections.rename':'Переименовать подборку','collections.delete':'Удалить подборку','collections.setRecipes':'Изменить состав подборки',
-      'collections.updateCard':'Изменить личную карточку','collections.setPhoto':'Добавить личное фото','collections.removePhoto':'Убрать личное фото','collections.askRecipe':'Получить ответ о рецепте',
+      'collections.updateCard':'Изменить личную карточку','collections.setPhoto':'Добавить личное фото','collections.removePhoto':'Убрать личное фото','collections.askRecipe':'Получить ответ о рецепте','collections.archiveRecipe':'Удалить рецепт из коллекции',
       'plan.add':'Добавить запись в меню','plan.update':'Изменить запись в меню','plan.delete':'Удалить запись из меню','plan.apply':'Применить план',
       'groceries.addManual':'Добавить свой продукт','groceries.updateManual':'Изменить свой продукт','groceries.fromRecipe':'Добавить покупки из рецепта','groceries.fromPlan':'Добавить покупки из меню',
       'groceries.setChecked':'Изменить отметку покупки','groceries.removeItem':'Удалить позицию','groceries.removeSource':'Убрать источник покупок','groceries.clearChecked':'Убрать отмеченное'
@@ -289,6 +361,13 @@ function renderProductAnalytics(data) {
         'Сообщение клиента об успехе отдельно не подтверждает запись. Во второй колонке исходов — отмена или ошибка без наблюдаемого начала, либо успех без начала или серверной записи. Потеря телеметрии и отмена до отправки могут давать такие наблюдения; они не объявляются ошибками сохранения. Очередь не блокирует действия.');
     }
     const interactions=workspace?.interactions,preview=interactions?.kinds.groceries_preview,share=interactions?.kinds.groceries_share;
+    const plannerLabels={smart_plan_preview:'Открыть черновик',smart_plan_redo:'Подобрать заново',smart_plan_replace:'Заменить ужин',smart_plan_add:'Заполнить день',smart_plan_remove:'Освободить день'};
+    const plannerRows=interactions?.smartPlanSince ? Object.entries(plannerLabels).map(([kind,label])=>{
+      const r=interactions.kinds[kind];
+      return [label,r.started,r.matchedVisible,r.cancelled,r.errors,seconds(r.visibleTiming.p50),seconds(r.visibleTiming.p95)];
+    }) : [];
+    table('Умный план на неделю',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],plannerRows,
+      interactions?.smartPlanSince?'Сбор с '+new Date(interactions.smartPlanSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый показ связан с началом того же действия. Подтверждение недели учитывается в строке «Применить план», перенос продуктов — в строке «Добавить покупки из меню».':'Данные планировщика для этой версии платформы недоступны.');
     table('Предпросмотр продуктов',['Начали','Видимые показы / с началом','Отменили','Ошибки','Исходы без начала','Замеры','Медиана / 95% быстрее'],
       preview?[[preview.started,preview.visible+' / '+preview.matchedVisible,preview.cancelled,preview.errors,preview.unmatchedOutcomes,preview.visibleTiming.samples,seconds(preview.visibleTiming.p50)+' / '+seconds(preview.visibleTiming.p95)]]:[],
       interactions?'Отдельный сбор с '+new Date(interactions.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Один запрос предпросмотра — один случайный ID. Время считается только при начале и реально видимом результате с тем же ID и аккаунтом; повторы исхода не добавляют замер. Скрытый список не является показом. Предпросмотр ничего не сохраняет и не входит в ожидание полного рецепта. Старые данные не восстановлены; фильтры аккаунтов и размещения сохранены.':'Эта версия платформы ещё не передаёт отдельные данные предпросмотра; отсутствие данных не означает ноль.');

@@ -33,11 +33,22 @@ function classifications(r) {
   };
   cache.set(r,result);return result;
 }
-export function matchesDiscovery(recipe, params) {
-  const facets=classifications(recipe);
-  return discoveryGroups.filter(g=>g.id!=='include').every(g=>{
+export function discoveryConditions(params) {
+  const conditions=[];
+  for(const g of discoveryGroups){
+    if(g.id==='include')continue;
     const selected=String(params.get(g.id)||'').slice(0,250).split(',').filter(Boolean).slice(0,12);
-    const match=id=>g.choices.some(c=>c.id===id)&&(g.id==='cuisines'?recipe.cuisineId===id:Boolean(facets[g.id]?.[id]));
-    return !selected.length||(g.id==='diet'?selected.every(match):selected.some(match));
-  });
+    if(!selected.length)continue;
+    const choices=selected.map(id=>g.choices.find(c=>c.id===id));
+    // Removing one of several OR alternatives cannot broaden the result.
+    const choice=g.id!=='diet' && choices.length===1 ? choices[0] : null;
+    conditions.push({group:g.id,choice,matches(recipe){
+      const match=c=>Boolean(c && (g.id==='cuisines'?recipe.cuisineId===c.id:classifications(recipe)[g.id]?.[c.id]));
+      return g.id==='diet'?choices.every(match):choices.some(match);
+    }});
+  }
+  return conditions;
+}
+export function matchesDiscovery(recipe, params) {
+  return discoveryConditions(params).every(c=>c.matches(recipe));
 }

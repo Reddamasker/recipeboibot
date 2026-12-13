@@ -25,7 +25,7 @@ test('dish ratings roundtrip on two independent authenticated devices, isolated 
  const request=async(who,method='GET',body,path='/api/dinner/tastes')=>{const r=await fetch(origin+path,{method,headers:{authorization:`tma ${makeTelegramInitData(who.raw,'taste-test-only')}`,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};};
  try{
   assert.equal((await fetch(origin+'/api/dinner/tastes')).status,401);
-  const first=await request(u);assert.equal(first.data.items.length,340);assert.equal(first.data.profile.tasteRevision,0);
+  const first=await request(u);assert.equal(first.data.items.length,345);assert.equal(first.data.profile.tasteRevision,0);
   const input={dishRatings:sample,tasteRevision:0,tastePreferencesStatus:'completed'};
   const saved=await request(u,'PUT',input);assert.equal(saved.status,200);assert.equal(saved.data.tasteRevision,1);
   assert.deepEqual((await request(u)).data.profile.dishRatings,sample,'new auth session/device reads server profile');
@@ -65,7 +65,7 @@ test('legacy exact dish choices migrate without guessing categories; unrelated s
 
 test('all source dishes and mixed histories use compatible main ingredients, full composition and cooking methods',()=>{
  const {items,order}=getTasteCatalog(),m=tasteEngine();
- assert.equal(new Set(order).size,340);assert.equal(order.length,items.length);
+ assert.equal(new Set(order).size,345);assert.equal(order.length,items.length);
  assert.ok(items.every(i=>i.ingredients.length && i.methods.length && i.primary.every(Boolean) && i.photo));
  let pairs=0;
  for(const anchor of items){

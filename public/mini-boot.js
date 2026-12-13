@@ -63,7 +63,7 @@
   }, 10000);
 
   setTimeout(() => {
-    if (!window.__miniLaunch || window.__miniRendered) return;
+    if (!window.__miniLaunch || window.__miniRendered || window.__miniLoadingData) return;
     report('interface-timeout');
     const app = document.querySelector('#app');
     const landing = document.querySelector('#landing');

@@ -93,6 +93,27 @@ test('exact bridge schema accepts nullable legacy interactions and rejects inval
   const invalid=structuredClone(snapshot);invalid.all.productAnalytics.platforms[0].workspace.interactions.kinds.groceries_share.delivered=1;assert.equal((await merge(invalid)).remoteFunnel.status,'error');
 });
 
+test('smart planner counts visible draft edits after rollout once per user and action, and accepts the previous bridge',()=>{
+  const u=user(),flow=randomUUID(),start=at(500);
+  const events=['smart_plan_preview','smart_plan_replace','smart_plan_redo','smart_plan_remove','smart_plan_add'].flatMap(kind=>[
+    ['started',200,null],['visible',240,40],['started',800,null],['visible',1000,200],['visible',1100,300],
+  ].map(([outcome,time,duration_ms])=>({user_id:u.id,step:'other',flow_id:flow,event:'workspace_interaction',
+    detail_json:JSON.stringify({kind,outcome}),duration_ms,created_at:at(time)})));
+  const current=workspaceInteractionReport(events,since,start);
+  assert.equal(current.smartPlanSince,start);
+  for(const [kind,value] of Object.entries(current.kinds).filter(([kind])=>kind.startsWith('smart_plan_'))){
+    assert.equal(value.started,1,kind);
+    assert.equal(value.matchedVisible,1,kind);
+    assert.deepEqual(value.visibleTiming,{samples:1,p50:200,p95:200},kind);
+  }
+  assert.equal(validWorkspaceInteractions(current),true);
+  const legacy=workspaceInteractionReport(events,since);
+  assert.equal(validWorkspaceInteractions(legacy),true);
+  assert.equal(legacy.kinds.smart_plan_preview,undefined);
+  delete current.kinds.smart_plan_remove;
+  assert.equal(validWorkspaceInteractions(current),false);
+});
+
 test('actual client observer waits for visible preview/manual text and retries the same event ID without private payloads',async()=>{
   const u=user(),flow=randomUUID(),share=randomUUID(),storage=new Map(),listeners={},sent=[];let timer,hit=false,online=false;
   const element={isConnected:true,getBoundingClientRect:()=>({left:0,top:0,right:300,bottom:300}),contains:()=>hit};

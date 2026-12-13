@@ -73,7 +73,7 @@ function main() {
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24+ required');
-  const target = 'root@195.58.34.184';
+  const target = 'root@45.130.43.174';
   const options = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
   const identity = process.env.DEPLOY_IDENTITY || path.join(homedir(), '.ssh', 'recipeboibot_ed25519');
   if (existsSync(identity)) options.push('-i', identity);

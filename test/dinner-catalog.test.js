@@ -9,9 +9,9 @@ import { SEED_RECIPES } from '../src/dinner-seeds.js';
 import { rankCandidates, hasExcludedIngredient } from '../src/dinner.js';
 
 test('the catalog has unique identities, complete instructions and usable media references', () => {
-  assert.equal(SEED_RECIPES.length, 340);
-  assert.equal(new Set(SEED_RECIPES.map(r=>r.id)).size, 340);
-  assert.equal(new Set(SEED_RECIPES.map(r=>r.title.toLocaleLowerCase('ru'))).size, 340);
+  assert.equal(SEED_RECIPES.length, 345);
+  assert.equal(new Set(SEED_RECIPES.map(r=>r.id)).size, 345);
+  assert.equal(new Set(SEED_RECIPES.map(r=>r.title.toLocaleLowerCase('ru'))).size, 345);
   for (const recipe of SEED_RECIPES) {
     assert.ok(recipe.servings > 0 && Number.isInteger(recipe.servings), recipe.id);
     assert.ok(recipe.prepMinutes > 0 && recipe.cookMinutes > 0, recipe.id);
@@ -28,7 +28,7 @@ test('the catalog has unique identities, complete instructions and usable media 
   }
 });
 
-test('all 340 photographed catalog dishes have distinct valid compact JPEGs', () => {
+test('all 345 photographed catalog dishes have distinct valid compact JPEGs', () => {
   const hashes = new Set();
   const newIds = new Set([...catalog,...cuisineCatalog].map(recipe => `seed:${recipe.id}`));
   for (const recipe of SEED_RECIPES) {
@@ -41,7 +41,7 @@ test('all 340 photographed catalog dishes have distinct valid compact JPEGs', ()
     hashes.add(hash);
     if (newIds.has(recipe.id)) assert.ok(bytes.length < 250_000, `oversized card image: ${recipe.id}`);
   }
-  assert.equal(hashes.size, 340);
+  assert.equal(hashes.size, 345);
 });
 
 test('the expansion contains explicit recipes rather than duplicate ingredient lists or renamed dishes', () => {

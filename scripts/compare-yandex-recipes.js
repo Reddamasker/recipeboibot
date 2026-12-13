@@ -29,10 +29,17 @@ function summary(rows) {
     const group = rows.filter(r => r.arm === arm);
     const calls = group.flatMap(r => r.calls);
     const prices = calls.map(attemptCost);
-    const total = group.length === cases.length && prices.every(value => value !== null) ? prices.reduce((a,b) => a + b, 0) : null;
+    const complete = group.length === cases.length && cases.every(item => group.some(row => row.id === item.id))
+      && group.every(row => row.calls.length > 0) && prices.every(value => value !== null);
+    const total = complete ? prices.reduce((a,b) => a + b, 0) : null;
     const passed = group.filter(r => r.reviewOk === true).length;
     const pending = group.filter(r => typeof r.reviewOk !== 'boolean').length;
-    return { arm, cases: group.length, passed, pending, requests: calls.length,
+    const saved = group.filter(r => r.recipe).length;
+    const fallback = group.filter(r => r.calls.some(c => c.model === 'aliceai-llm-flash') &&
+      r.calls.some(c => c.model === 'aliceai-llm')).length;
+    return { arm, cases: group.length, saved, failed: group.length - saved, passed, pending, requests: calls.length,
+      failedRequests: calls.filter(c => c.status !== 'ok').length, fallback,
+      rubPerSaved: saved && total !== null ? total / saved : null,
       unpriced: prices.filter(p => p === null).length, totalRub: total,
       rubPerCorrect: passed && !pending && total !== null ? total / passed : null };
   });

@@ -169,7 +169,7 @@ def main(html_path=None):
 <title>A/B первого экрана · Твои рецепты</title><style>
 *{{box-sizing:border-box}}body{{max-width:800px;margin:32px auto;padding:0 16px;color:#302537;background:#faf8fb;font:16px/1.5 system-ui}}a{{color:#923750}}h1{{line-height:1.15}}table{{width:100%;border-collapse:collapse;background:white}}th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:right}}th:first-child{{text-align:left}}tr:nth-child(6){{background:#f5e7ec}}small{{color:#685e70}}
 </style><a href="/dashboard?campaign={CAMPAIGN}">К дашборду кампании</a><h1>A/B первого экрана</h1>
-<p>Кампания Директа 716018649 · 50/50 · Обновлено {stamp} МСК</p>
+<p>Кампания Директа 716018649 · Показ вариантов завершён 9 декабря 2026 года · Обновлено {stamp} МСК</p>
 <p><b>A</b> — «Все рецепты. В одном месте».<br><b>B</b> — «Тот самый рецепт — под рукой, когда пора готовить».</p>
 <table><thead><tr><th>Показатель</th><th>A</th><th>B</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p>Основное сравнение — конверсия за 7 суток. В знаменателе только браузеры с полным сроком наблюдения. Один браузер считается один раз, даже при переходах в оба мессенджера.</p>
