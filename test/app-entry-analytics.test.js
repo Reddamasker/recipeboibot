@@ -44,7 +44,7 @@ test('new entry aggregate has an explicit start date and validates missing/inval
 
 test('MAX bridge preserves app entry, reports absent data as null and rejects invalid counts',async()=>{
  const report=funnelReport(),snap=maxFunnelSnapshot();
- const merge=data=>mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'x'.repeat(48),transport:async()=>Response.json(data)});
+ const merge=data=>mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'x'.repeat(48),transport:async()=>Response.json(data)});
  const good=await merge(snap);assert.equal(good.remoteFunnel.status,'ready');assert.ok(good.productAnalytics.platforms.at(-1).appEntry);
  const legacy=structuredClone(snap);for(const scope of ['all','campaign'])delete legacy[scope].productAnalytics.platforms[0].appEntry;
  const old=await merge(legacy);assert.equal(old.remoteFunnel.status,'ready');assert.equal(old.productAnalytics.platforms.at(-1).appEntry,null);

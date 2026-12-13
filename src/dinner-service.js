@@ -199,7 +199,7 @@ function bufferResponse(userId, sessionId, buffer) {
   const fallback = recommendations.some((r) => r.method === 'deterministic');
   const preparingMessage = context.pantry.length ? 'Готовлю новые рецепты под твои продукты…' : 'Готовлю новые рецепты для тебя…';
   return { sessionId, pantry: context.pantry, mealRequest: context.mealRequest, requestedCategories: context.requestedCategories, recommendations, recommendation: recommendations[0] || null, reserve,
-    preparing: buffer.preparing, imagesPending: Boolean(config.dinnerLlmEnabled && config.dinnerImagesEnabled && config.openaiKey && config.imageModel) && [...buffer.current,...buffer.reserve].some((o) => o.recipe.dinnerGenerated && !o.recipe.thumbnailUrl && o.imageState !== 'failed'),
+    preparing: buffer.preparing, imagesPending: Boolean(config.dinnerLlmEnabled && config.dinnerImagesEnabled && config.aiKey && config.imageModel) && [...buffer.current,...buffer.reserve].some((o) => o.recipe.dinnerGenerated && !o.recipe.thumbnailUrl && o.imageState !== 'failed'),
     rejectedCount: context.rejected.length, retryCount: retryCountInSession(userId, sessionId),
     notice: fallback && getDinnerSession(userId, sessionId).buffer_retry_at > Date.now() && config.dinnerLlmEnabled ? 'Сейчас показываю подходящие готовые рецепты: новые варианты пока не удалось подготовить.' : null,
     message: recommendations.length ? null : buffer.preparing ? preparingMessage : context.mealRequest ? 'Не нашёл рецепт, который соответствует всем условиям. Уточни пожелание или попробуй позже.' : 'Пока не удалось подготовить новые рецепты, а подходящий готовый запас закончился. Можно повторить чуть позже или уточнить продукты.' };

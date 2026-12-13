@@ -180,7 +180,7 @@ export async function mergeMaxFunnelReport(report, { transport = fetch, origin =
 
 // Monitoring validates the actual remote aggregate without calculating Telegram history.
 export async function readMaxFunnelSnapshot({transport = fetch, origin = config.maxFunnelOrigin, token = config.maxFunnelToken, scopedCampaign = null} = {}) {
-    if (origin !== 'https://recipeboibot-max.89-223-123-75.sslip.io' || !/^[A-Za-z0-9_-]{43,128}$/.test(token)) throw new Error('MAX bridge unconfigured');
+    if (origin !== 'https://recipeboibot-max.195-58-34-184.sslip.io' || !/^[A-Za-z0-9_-]{43,128}$/.test(token)) throw new Error('MAX bridge unconfigured');
     if (scopedCampaign && (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(scopedCampaign) || scopedCampaign === 'all')) throw new Error('Invalid MAX campaign');
     const response = await transport(origin + '/api/internal/max-funnel' + (scopedCampaign ? '?campaign=' + encodeURIComponent(scopedCampaign) : ''), {
       headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(5000), redirect: 'error'

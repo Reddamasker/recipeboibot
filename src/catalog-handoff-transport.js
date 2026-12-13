@@ -8,7 +8,7 @@ import { analyticsExcludedIds } from './analytics-exclusions.js';
 import { registerCatalogJourneyHandoff, recordCatalogJourneyServer } from './catalog-journey-analytics.js';
 
 // Fixed origins are essential: a public request may never select a fetch destination.
-export const handoffOrigins = Object.freeze({m:'https://dishfinder.ru',t:'https://recipeboibot-test.89-223-123-75.sslip.io',x:'https://recipeboibot-max.89-223-123-75.sslip.io'});
+export const handoffOrigins = Object.freeze({m:'https://dishfinder.ru',t:'https://recipeboibot-test.195-58-34-184.sslip.io',x:'https://recipeboibot-max.195-58-34-184.sslip.io'});
 const own = config.botPlatform === 'max' ? 'x' : config.testContour ? 't' : 'm';
 const pattern = /^ch_([mtx])_([A-Za-z0-9_-]{24})$/;
 const idPattern = /^[A-Za-z0-9_-]{16,80}$/;

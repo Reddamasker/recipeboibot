@@ -85,12 +85,33 @@ test('exact bridge schema accepts nullable legacy interactions and rejects inval
     r=>{r.kinds.groceries_preview.visibleTiming.p50=0;},r=>{r.kinds.groceries_share.copied=1.5;},
     r=>{r.kinds.groceries_share.unmatchedOutcomes=1;},r=>{r.trackingSince='unknown';},r=>{delete r.kinds.groceries_share;}
   ]){const value=structuredClone(empty);change(value);assert.equal(validWorkspaceInteractions(value),false);assert.equal(validWorkspaceReport({...summary,interactions:value}),false);}
-  const snapshot=maxFunnelSnapshot(),options={enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const snapshot=maxFunnelSnapshot(),options={enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   const merge=value=>mergeMaxFunnelReport(funnelReport('all'),{...options,transport:async()=>Response.json(value)});
   let merged=await merge(snapshot);assert.equal(merged.remoteFunnel.status,'ready');assert.deepEqual(merged.productAnalytics.platforms.find(p=>p.platform==='max').workspace.interactions,snapshot.all.productAnalytics.platforms[0].workspace.interactions);
   const legacy=structuredClone(snapshot);for(const scope of['all','campaign'])delete legacy[scope].productAnalytics.platforms[0].workspace.interactions;
   merged=await merge(legacy);assert.equal(merged.remoteFunnel.status,'ready');assert.equal(merged.productAnalytics.platforms.find(p=>p.platform==='max').workspace.interactions,null);
   const invalid=structuredClone(snapshot);invalid.all.productAnalytics.platforms[0].workspace.interactions.kinds.groceries_share.delivered=1;assert.equal((await merge(invalid)).remoteFunnel.status,'error');
+});
+
+test('smart planner counts visible draft edits after rollout once per user and action, and accepts the previous bridge',()=>{
+  const u=user(),flow=randomUUID(),start=at(500);
+  const events=['smart_plan_preview','smart_plan_replace','smart_plan_redo','smart_plan_remove','smart_plan_add'].flatMap(kind=>[
+    ['started',200,null],['visible',240,40],['started',800,null],['visible',1000,200],['visible',1100,300],
+  ].map(([outcome,time,duration_ms])=>({user_id:u.id,step:'other',flow_id:flow,event:'workspace_interaction',
+    detail_json:JSON.stringify({kind,outcome}),duration_ms,created_at:at(time)})));
+  const current=workspaceInteractionReport(events,since,start);
+  assert.equal(current.smartPlanSince,start);
+  for(const [kind,value] of Object.entries(current.kinds).filter(([kind])=>kind.startsWith('smart_plan_'))){
+    assert.equal(value.started,1,kind);
+    assert.equal(value.matchedVisible,1,kind);
+    assert.deepEqual(value.visibleTiming,{samples:1,p50:200,p95:200},kind);
+  }
+  assert.equal(validWorkspaceInteractions(current),true);
+  const legacy=workspaceInteractionReport(events,since);
+  assert.equal(validWorkspaceInteractions(legacy),true);
+  assert.equal(legacy.kinds.smart_plan_preview,undefined);
+  delete current.kinds.smart_plan_remove;
+  assert.equal(validWorkspaceInteractions(current),false);
 });
 
 test('actual client observer waits for visible preview/manual text and retries the same event ID without private payloads',async()=>{

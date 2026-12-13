@@ -75,7 +75,7 @@ export async function campaignJourneyReport(filters, { transport=fetch, origin=c
       const tagged=clicks.filter(v=>v.token);
       if(tagged.length>10000)throw Error('Too many visits');
       const local=platform===config.botPlatform;
-      if(!local && (config.testContour || config.botPlatform!=='telegram' || origin!=='https://recipeboibot-max.89-223-123-75.sslip.io' || !/^[A-Za-z0-9_-]{43,128}$/.test(token)))throw Error('Bridge unavailable');
+      if(!local && (config.testContour || config.botPlatform!=='telegram' || origin!=='https://recipeboibot-max.195-58-34-184.sslip.io' || !/^[A-Za-z0-9_-]{43,128}$/.test(token)))throw Error('Bridge unavailable');
       const snapshots=[], signal=AbortSignal.timeout(5000);
       // Sequential bounded batches prevent an unbounded burst on MAX.
       for(let i=0;i<tagged.length || i===0;i+=500) {

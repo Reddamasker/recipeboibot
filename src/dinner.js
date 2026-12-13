@@ -125,7 +125,7 @@ export function recipeCategories(recipe) {
 
 export function isDinnerCandidate(recipe) {
   const text = [recipe.title, ...(recipe.tags || [])].join(' ').toLocaleLowerCase('ru');
-  if (/десерт|торт|чизкейк|печень[ея]|сырник|блин|завтрак|кекс|морожен|пирожн/iu.test(text)) return false;
+  if (/десерт|(?<!\p{L})торт(?:ы|а|ов|ик\p{L}*)?(?!\p{L})|чизкейк|печень[ея]|сырник|блин|завтрак|кекс|морожен|пирожн/iu.test(text)) return false;
   return Boolean(recipe.ingredients?.length && recipe.steps?.length);
 }
 

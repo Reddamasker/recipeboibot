@@ -1,9 +1,11 @@
+import { videoWorkerEnabled, prepareWithWorker } from './video-worker-client.js';
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { claimImport, createRecipe, updateJob } from './db.js';
-import { normalizeRecipe } from './openai.js';
-import { safeFetchText } from './security.js';
+import { retryableVideoResponse, inspectCookingFrames, normalizeRecipe, normalizeVideoRecipe } from './openai.js';
+import { safeFetchText, safeFetchTextHop } from './security.js';
 import { youtubePlaylist, youtubeVideo, extractYoutubePlaylist, YOUTUBE_PLAYLIST_LIMIT } from './youtube.js';
+import { validateVideoRecipe } from './video-recipe-validation.js';
 import { socialVideo, extractSocialVideoSource } from './social-video.js';
 import { extractYoutubeRecipe } from './youtube-recipe.js';
 import { pinterestPin, extractPinterestRecipe } from './pinterest.js';
@@ -12,6 +14,7 @@ import { recipePhotos, photoSourceKey } from './photo-sources.js';
 import { db } from './db.js';
 import { setPhotoImportCount } from './product-context.js';
 import { captureImportFailure, resolveImportFailure } from './import-failures.js';
+import { isNetworkError } from './import-error-message.js';
 
 function rememberFailedText(userId, text, options, error) {
   // An account may have been deleted while its AI request was in flight.
@@ -23,8 +26,9 @@ export function importTextWithAccess(userId, text, options = {}) {
   const key = options.sourceKey || (photos.length ? photoSourceKey(photos) : digest(String(text)));
   return withFirstRecipe(userId, `import:${key}`, () => importText(userId, text, options), result => ['created', 'existing'].includes(result.state));
 }
-export function importUrlWithAccess(userId, input) {
-  return withFirstRecipe(userId, `import-url:${normalizeSourceUrl(input).sourceKey}`, () => importUrl(userId, input), result => ['created', 'existing'].includes(result.state));
+export async function importUrlWithAccess(userId, input, onClaim) {
+  const source = await resolveSourceUrl(input);
+  return withFirstRecipe(userId, `import-url:${source.sourceKey}`, () => importResolvedUrl(userId, source, {}, onClaim), result => ['created', 'existing'].includes(result.state));
 }
 
 const decodeHtml = (text) => text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
@@ -55,6 +59,56 @@ function metaContent(html, names) {
     if (value) return decodeHtml(value.trim());
   }
   return null;
+}
+
+const instagramHost = url => ['instagram.com', 'www.instagram.com'].includes(url.hostname)
+  && !url.username && !url.password && !url.port;
+const instagramSharePath = /^\/share\/(?:(?:reel|reels|p|tv)\/)?[a-zA-Z0-9_-]{1,128}\/?$/;
+const instagramPostPath = /^\/(?:[a-zA-Z0-9._]{1,30}\/)?(reel|reels|p|tv)\/([a-zA-Z0-9_-]{1,128})\/?$/;
+
+async function instagramShareLocation(url, readHop) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const page = await readHop(url, 128 * 1024);
+      const location = page.redirect || metaContent(page.text || '', ['og:url']);
+      if (location) return location;
+    } catch (error) {
+      if (!isNetworkError(error) && error?.name !== 'TimeoutError') throw error;
+    }
+    // A connection reset or an empty preview can be transient. Only repeat
+    // this public GET, never the recipe extraction or a rejected redirect.
+    if (!attempt) await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  return null;
+}
+
+// A share token is not a media ID. Resolve it before the first-recipe lock,
+// deduplication and the worker handoff. Never persist the token or query string.
+export async function resolveSourceUrl(input, readHop = safeFetchTextHop) {
+  let url;
+  try { url = new URL(String(input).trim()); } catch { return normalizeSourceUrl(input); }
+  if (!instagramHost(url) || !['https:', 'http:'].includes(url.protocol) || !instagramSharePath.test(url.pathname)) {
+    return normalizeSourceUrl(input);
+  }
+  const visited = new Set();
+  try {
+    for (let hop = 0; hop < 3; hop++) {
+      const current = 'https://www.instagram.com' + url.pathname;
+      if (visited.has(current)) break;
+      visited.add(current);
+      const location = await instagramShareLocation(current, readHop);
+      if (!location) break;
+      url = new URL(location, current);
+      if (url.protocol !== 'https:' || !instagramHost(url)) break;
+      if (instagramSharePath.test(url.pathname)) continue;
+      const post = instagramPostPath.exec(url.pathname);
+      if (!post) break;
+      return normalizeSourceUrl(`https://www.instagram.com/${post[1]}/${post[2]}/`);
+    }
+  } catch {
+    // Transport errors can contain private share URLs. Return only product copy.
+  }
+  throw Object.assign(new Error('Не удалось получить публикацию Instagram по короткой ссылке.'), { code: 'INSTAGRAM_SHARE_UNAVAILABLE', status: 422 });
 }
 
 export function normalizeSourceUrl(input) {
@@ -134,6 +188,7 @@ export async function importText(userId, text, options = {}) {
   if (photos.length) db.prepare('UPDATE import_jobs SET image_count=? WHERE id=?').run(photos.length, job.id);
   try {
     updateJob(job.id, 'normalizing');
+    if (options.onClaim) await options.onClaim();
     const normalize = options.normalize || normalizeRecipe;
     const normalized = await normalize({ userId, text, ...(photos.length > 1 ? { photos } : { image: photos[0] }), sourceName: options.sourceName || label });
     const recipe = createRecipe(userId, { ...normalized, status: options.status || 'ready', origin: 'imported', sourceType, sourceUrl: options.sourceUrl || null, sourceKey, sourceName: normalized.sourceName || options.sourceName || label, thumbnailUrl: options.thumbnailUrl || null });
@@ -147,39 +202,26 @@ export async function importText(userId, text, options = {}) {
   }
 }
 
-export async function importUrl(userId, input, adapters = {}) {
-  const normalizedSource = normalizeSourceUrl(input);
+export async function importUrl(userId, input, adapters = {}, onClaim) {
+  const source = await resolveSourceUrl(input, adapters.readHop);
+  return importResolvedUrl(userId, source, adapters, onClaim);
+}
+
+async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
   const claim = claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
   const existing = outcomeFromClaim(claim); if (existing) return existing;
   const job = claim.job;
   try {
     updateJob(job.id, 'fetching');
-    const pin = pinterestPin(normalizedSource.url);
-    if (pin) {
-      const { source, recipe: normalized } = await extractPinterestRecipe(pin.url, { userId, onPhase: phase => updateJob(job.id, phase) });
-      const recipe = createRecipe(userId, { ...normalized, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl });
-      updateJob(job.id, 'ready', { recipeId: recipe.id, thumbnailUrl: source.thumbnailUrl });
-      return { state: 'created', recipe, job: { ...job, status: 'ready', recipeId: recipe.id, thumbnailUrl: source.thumbnailUrl } };
-    }
-    const youtube = youtubeVideo(normalizedSource.url);
-    const social = socialVideo(normalizedSource.url);
-    const youtubeResult = youtube ? await extractYoutubeRecipe(normalizedSource.url, { userId, onPhase: phase => updateJob(job.id, phase) }) : null;
-    const source = youtubeResult?.source || (social ? await (adapters.extractSocial || extractSocialVideoSource)(normalizedSource.url, { userId }) : null);
-    const page = source ? { url: source.url, text: '' } : await safeFetchText(normalizedSource.url, config.maxRemoteBytes);
-    updateJob(job.id, 'extracting');
-    const host = new URL(page.url).hostname.replace(/^www\./, '');
-    const structured = schemaRecipe(page.text);
-    const text = source?.text || (structured ? `Schema.org Recipe:\n${structured}\n\nТекст страницы:\n${htmlToText(page.text)}` : htmlToText(page.text));
-    if (text.length < 80) throw Object.assign(new Error('Источник не отдал достаточно текста рецепта. Пришлите скриншот или текст.'), { status: 422, code: 'SOURCE_UNAVAILABLE' });
-    let thumbnailUrl = source?.thumbnailUrl || normalizedSource.thumbnailUrl;
-    if (!thumbnailUrl && page.text) {
-      const rawPreview = metaContent(page.text, ['og:image', 'twitter:image', 'twitter:image:src']);
-      try { if (rawPreview) { const candidate = new URL(rawPreview, page.url); if (['http:', 'https:'].includes(candidate.protocol)) thumbnailUrl = candidate.toString(); } } catch { /* honest fallback */ }
-    }
-    updateJob(job.id, 'normalizing', { thumbnailUrl });
-    const normalized = youtubeResult?.recipe || await (adapters.normalize || normalizeRecipe)({ userId, text: text.slice(0, 24000), sourceName: source?.sourceName || host });
-    if (source) normalized.warnings = [...new Set([...(normalized.warnings || []), ...source.warnings])];
-    const recipe = createRecipe(userId, { ...normalized, status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: page.url, sourceKey: normalizedSource.sourceKey, sourceName: normalized.sourceName || source?.sourceName || host, thumbnailUrl });
+    if (onClaim) await onClaim();
+    const isVideo = /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(normalizedSource.sourceKey)
+      || socialVideo(normalizedSource.url) || pinterestPin(normalizedSource.url) || youtubeVideo(normalizedSource.url);
+    const phase = (name, data) => updateJob(job.id, name, data);
+    const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()
+      ? await prepareWithWorker(userId, normalizedSource.url, phase)
+      : await prepareUrlRecipe(userId, normalizedSource, adapters, phase);
+    const recipe = createRecipe(userId, prepared);
+    const thumbnailUrl = prepared.thumbnailUrl;
     updateJob(job.id, 'ready', { recipeId: recipe.id, thumbnailUrl });
     return { state: 'created', recipe, job: { ...job, status: 'ready', recipeId: recipe.id, thumbnailUrl } };
   } catch (error) {
@@ -187,4 +229,46 @@ export async function importUrl(userId, input, adapters = {}) {
     if (/youtube|instagram|tiktok|vk\.com/i.test(normalizedSource.url) && error.code === 'SOURCE_UNAVAILABLE') error.message += ' Соцсеть может скрывать содержимое; загрузите изображение или вставьте текст.';
     throw error;
   }
+}
+
+// Only the caller owns the import job and commits the finished card.
+export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase) {
+  const pin = pinterestPin(normalizedSource.url);
+  if (pin) {
+    const { source, recipe: normalized } = await extractPinterestRecipe(pin.url, { userId, onPhase: phase });
+    validateVideoRecipe(normalized);
+    return { ...normalized, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl };
+  }
+  const youtube = youtubeVideo(normalizedSource.url);
+  const social = socialVideo(normalizedSource.url);
+  const youtubeResult = youtube ? await extractYoutubeRecipe(normalizedSource.url, { userId, onPhase: phase }) : null;
+  const source = youtubeResult?.source || (social ? await (adapters.extractSocial || extractSocialVideoSource)(normalizedSource.url, { userId, visualFallback: true }) : null);
+  const page = source ? { url: source.url, text: '' } : await safeFetchText(normalizedSource.url, config.maxRemoteBytes);
+  phase('extracting');
+  const host = new URL(page.url).hostname.replace(/^www\./, '');
+  const structured = schemaRecipe(page.text);
+  const text = source?.text || (structured ? `Schema.org Recipe:\n${structured}\n\nТекст страницы:\n${htmlToText(page.text)}` : htmlToText(page.text));
+  if (text.length < 80) throw Object.assign(new Error('Источник не отдал достаточно текста рецепта. Пришлите скриншот или текст.'), { status: 422, code: 'SOURCE_UNAVAILABLE' });
+  let thumbnailUrl = source?.thumbnailUrl || normalizedSource.thumbnailUrl;
+  if (!thumbnailUrl && page.text) {
+    const rawPreview = metaContent(page.text, ['og:image', 'twitter:image', 'twitter:image:src']);
+    try { if (rawPreview) { const candidate = new URL(rawPreview, page.url); if (['http:', 'https:'].includes(candidate.protocol)) thumbnailUrl = candidate.toString(); } } catch { /* honest fallback */ }
+  }
+  phase('normalizing', { thumbnailUrl });
+  const normalize = adapters.normalize || normalizeRecipe;
+  const input = { userId, text: text.slice(0, 24000), sourceName: source?.sourceName || host };
+  let normalized;
+  try {
+    normalized = youtubeResult?.recipe || await normalize(input);
+    if (social || youtube) validateVideoRecipe(normalized);
+  } catch (error) {
+    if (!source?.readFrames || (error.code !== 'RECIPE_NOT_FOUND' && !retryableVideoResponse(error))) throw error;
+    const images = await source.readFrames();
+    const evidence = await (adapters.inspectFrames || inspectCookingFrames)({ ...input, images });
+    normalized = await normalizeVideoRecipe({ ...input, images, text: input.text + '\nНаблюдения из кадров: ' + evidence }, normalize);
+    validateVideoRecipe(normalized);
+    source.warnings = ['Использованы описание и выбранные кадры видео. Проверьте количества.'];
+  }
+  if (source) normalized.warnings = [...new Set([...(normalized.warnings || []), ...source.warnings])];
+  return { ...normalized, status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: page.url, sourceKey: normalizedSource.sourceKey, sourceName: normalized.sourceName || source?.sourceName || host, thumbnailUrl };
 }

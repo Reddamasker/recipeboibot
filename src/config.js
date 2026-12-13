@@ -33,7 +33,16 @@ const robokassaCredentials = {
   password2: process.env.ROBOKASSA_PASSWORD2 || ''
 };
 
+const yandexFolder = process.env.YANDEX_FOLDER_ID || '';
+const aiProvider = process.env.AI_PROVIDER || (process.env.OPENAI_API_KEY && !process.env.YANDEX_API_KEY ? 'openai' : 'yandex');
+const useYandex = aiProvider === 'yandex';
+const modelUri = (type, name) => yandexFolder ? `${type}://${yandexFolder}/${name}` : '';
+const yandexText = modelUri('gpt', process.env.YANDEX_TEXT_MODEL || 'aliceai-llm');
+
 export const config = Object.freeze({
+  aiProvider, useYandex, yandexFolder,
+  aiName: useYandex ? 'Яндекс' : 'OpenAI',
+  visionModel: modelUri('gpt', process.env.YANDEX_VISION_MODEL || 'qwen3.6-35b-a3b'),
   botPlatform,
   maxToken: process.env.MAX_BOT_TOKEN || '',
   maxBotUsername: process.env.MAX_BOT_USERNAME || '',
@@ -86,15 +95,15 @@ export const config = Object.freeze({
   robokassaTestResultUrl: (process.env.ROBOKASSA_TEST_RESULT_URL || '').replace(/\/$/, ''),
   robokassaMaxResultUrl: process.env.ROBOKASSA_MAX_RESULT_URL || MAX_RESULT_URL,
   robokassaConfigured: Object.values(robokassaCredentials).every(Boolean) && Boolean(process.env.PAYMENT_TAX),
-  openaiKey: process.env.OPENAI_API_KEY || '',
-  textModel: process.env.OPENAI_TEXT_MODEL || '',
-  dinnerTextModel: process.env.DINNER_TEXT_MODEL || process.env.OPENAI_TEXT_MODEL || '',
-  dinnerValidatorModel: process.env.DINNER_VALIDATOR_MODEL || process.env.DINNER_TEXT_MODEL || process.env.OPENAI_TEXT_MODEL || '',
+  aiKey: (useYandex ? process.env.YANDEX_API_KEY : process.env.OPENAI_API_KEY) || '',
+  textModel: useYandex ? yandexText : process.env.OPENAI_TEXT_MODEL || '',
+  dinnerTextModel: useYandex ? yandexText : process.env.DINNER_TEXT_MODEL || process.env.OPENAI_TEXT_MODEL || '',
+  dinnerValidatorModel: useYandex ? yandexText : process.env.DINNER_VALIDATOR_MODEL || process.env.DINNER_TEXT_MODEL || process.env.OPENAI_TEXT_MODEL || '',
   dinnerLlmEnabled: process.env.DINNER_LLM_ENABLED !== 'false',
   dinnerGenerationTimeoutMs: Math.min(120000, Math.max(10000, integer('DINNER_GENERATION_TIMEOUT_MS', 60000))),
   dinnerImagesEnabled: process.env.DINNER_IMAGES_ENABLED !== 'false',
-  imageModel: process.env.OPENAI_IMAGE_MODEL || '',
-  transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || '',
+  imageModel: useYandex ? modelUri('art', process.env.YANDEX_IMAGE_MODEL || 'aliceai-image-art-3.0') : process.env.OPENAI_IMAGE_MODEL || '',
+  transcribeModel: useYandex ? 'speechkit/general' : process.env.OPENAI_TRANSCRIBE_MODEL || '',
   ytDlpPath: process.env.YTDLP_PATH || 'yt-dlp',
   ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
   ffprobePath: process.env.FFPROBE_PATH || 'ffprobe',
@@ -112,7 +121,10 @@ export function assertConfig() {
   if (!['telegram', 'max'].includes(config.botPlatform)) throw new Error('Неверный BOT_PLATFORM');
   const missing = [];
   const transportCredential = config.botPlatform === 'max' ? ['MAX_BOT_TOKEN', config.maxToken] : ['TELEGRAM_BOT_TOKEN', config.telegramToken];
-  for (const [name, value] of [['OPENAI_API_KEY', config.openaiKey], ['OPENAI_TEXT_MODEL', config.textModel], ['OPENAI_TRANSCRIBE_MODEL', config.transcribeModel], transportCredential]) {
+  if (!['yandex', 'openai'].includes(aiProvider)) throw new Error('Неизвестный AI_PROVIDER');
+  const requiredAi = useYandex ? [['YANDEX_API_KEY', config.aiKey], ['YANDEX_FOLDER_ID', yandexFolder]]
+    : [['OPENAI_API_KEY', config.aiKey], ['OPENAI_TEXT_MODEL', config.textModel], ['OPENAI_TRANSCRIBE_MODEL', config.transcribeModel]];
+  for (const [name, value] of [...requiredAi, transportCredential]) {
     if (!value) missing.push(name);
   }
   if (missing.length) throw new Error(`Не настроены: ${missing.join(', ')}`);

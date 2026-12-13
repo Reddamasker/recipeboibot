@@ -7,7 +7,7 @@ payment_flag=${5:-}
 [[ -z "$payment_flag" || ( "$mode" = --apply && "$payment_flag" = --enable-payments ) ]] || { echo 'Payment activation requires --apply --enable-payments' >&2; exit 2; }
 [[ $# -le 5 ]] || exit 2
 root=/opt/recipeboibot-max
-host=recipeboibot-max.89-223-123-75.sslip.io
+host=recipeboibot-max.195-58-34-184.sslip.io
 container=recipeboibot-max
 image=recipeboibot-max-app
 
@@ -71,7 +71,7 @@ import socket
 with socket.socket() as probe: probe.bind(('127.0.0.1',3089))
 PY
   test -f /opt/recipeboibot/.env.local
-  test -d /var/www/letsencrypt
+  test -d /var/www/html
   echo 'MAX bootstrap prerequisites verified; no server changes made'
 }
 
@@ -144,10 +144,10 @@ assert re.fullmatch(r'[A-Za-z0-9._:-]+',local.get('MAX_BOT_TOKEN','')), 'Missing
 local.setdefault('MAX_WEBHOOK_SECRET',secrets.token_urlsafe(48))
 assert re.fullmatch(r'[A-Za-z0-9_-]{32,256}',local['MAX_WEBHOOK_SECRET']), 'Invalid MAX webhook secret'
 main=read('/opt/recipeboibot/.env.local')
-allowed=['OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_TRANSCRIBE_MODEL','OPENAI_IMAGE_MODEL','DINNER_TEXT_MODEL','DINNER_VALIDATOR_MODEL','DINNER_IMAGES_ENABLED','DINNER_LLM_ENABLED','DINNER_GENERATION_TIMEOUT_MS','AI_MAX_INPUT_CHARS','AI_MAX_DAILY_REQUESTS','MAX_UPLOAD_BYTES','MAX_REMOTE_BYTES']
+allowed=['YANDEX_API_KEY','YANDEX_FOLDER_ID','YANDEX_TEXT_MODEL','YANDEX_VISION_MODEL','YANDEX_IMAGE_MODEL','DINNER_IMAGES_ENABLED','DINNER_LLM_ENABLED','DINNER_GENERATION_TIMEOUT_MS','AI_MAX_INPUT_CHARS','AI_MAX_DAILY_REQUESTS','MAX_UPLOAD_BYTES','MAX_REMOTE_BYTES']
 effective=json.loads(subprocess.check_output(['docker','exec','recipeboibot','node','-e','console.log(JSON.stringify(Object.fromEntries('+json.dumps(allowed)+'.map(k=>[k,process.env[k]]))))'],text=True))
 values={key:effective.get(key) or main.get(key) for key in allowed if effective.get(key) or main.get(key)}
-assert all(values.get(key) for key in ['OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_TRANSCRIBE_MODEL']), 'Missing AI configuration'
+assert all(values.get(key) for key in ['YANDEX_API_KEY','YANDEX_FOLDER_ID']), 'Missing AI configuration'
 values.update(local)
 # Single quoted Compose env_file values preserve literals (including $).
 assert all('\n' not in v and '\r' not in v and "'" not in v for v in values.values()), 'Unsupported environment value encoding'
@@ -186,6 +186,8 @@ rollback() {
     docker tag "$previous" "$image:latest"
     export RELEASE_REVISION=$(cat DEPLOYED_REVISION)
     docker compose -f compose.max.yaml up -d --no-build app
+  if [ -f deploy/video-worker.py ] && docker exec recipeboibot-max test -f /app/src/video-worker-server.js; then python3 deploy/video-worker.py recipeboibot-max
+  elif [ "$(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' recipeboibot-max-media 2>/dev/null)" = recipeboibot-max ]; then docker rm -f recipeboibot-max-media; fi
     if [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") = healthy ]]; then
       bash deploy/retention.sh max --apply || echo 'Rollback restored runtime; retention needs retry' >&2
     else
@@ -247,8 +249,8 @@ if [[ "$mode" = --setup ]]; then
   cat > /etc/nginx/sites-available/recipeboibot-max <<'NGINX'
 server {
     listen 80;
-    server_name recipeboibot-max.89-223-123-75.sslip.io;
-    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; try_files $uri =404; }
+    server_name recipeboibot-max.195-58-34-184.sslip.io;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; try_files $uri =404; }
     location / { return 503; }
 }
 NGINX
@@ -256,7 +258,7 @@ NGINX
   ln -s /etc/nginx/sites-available/recipeboibot-max /etc/nginx/sites-enabled/recipeboibot-max
   nginx -t
   systemctl reload nginx
-  certbot certonly --webroot -w /var/www/letsencrypt --cert-name recipeboibot-max -d "$host" --non-interactive --agree-tos --register-unsafely-without-email
+  certbot certonly --webroot -w /var/www/html --cert-name quail-recipeboibot-max -d "$host" --non-interactive --agree-tos --register-unsafely-without-email
   install -m 644 deploy/nginx-max.conf /etc/nginx/sites-available/recipeboibot-max
   nginx -t
   systemctl reload nginx
@@ -335,6 +337,7 @@ docker exec -e EXPECTED_REVISION="$revision" "$container" node -e 'if(process.en
 runtime_tree=$(runtime_hash)
 [[ "$runtime_tree" = "$expected_tree" ]]
 docker exec "$container" node --input-type=module -e 'import {DatabaseSync} from "node:sqlite";const db=new DatabaseSync("/app/data/recipes.sqlite",{readOnly:true});if(db.prepare("PRAGMA integrity_check").get().integrity_check!=="ok"||db.prepare("PRAGMA foreign_key_check").all().length)process.exit(1);db.close();'
+python3 deploy/video-worker.py recipeboibot-max
 printf '%s\n' "$revision" > DEPLOYED_REVISION
 printf '%s\n' "$release" > DEPLOYED_ARCHIVE_SHA256
 printf '%s\n' "$expected_tree" > DEPLOYED_SOURCE_SHA256

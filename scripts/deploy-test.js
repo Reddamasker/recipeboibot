@@ -22,7 +22,7 @@ if (!['--check', '--apply'].includes(mode) || process.argv.length !== 3) {
   if (process.env.NODE_TEST_CONTEXT) process.exit(0);
   console.error('Usage: node scripts/deploy-test.js --check | --apply'); process.exit(2);
 }
-const target = 'root@89.223.123.75';
+const target = 'root@45.130.43.174';
 const options = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 const identity = process.env.DEPLOY_IDENTITY || path.join(homedir(), '.ssh', 'recipeboibot_ed25519');
 if (existsSync(identity)) options.push('-i', identity);
@@ -47,7 +47,7 @@ try {
     const archive = path.join(temp, 'release.tgz'), script = path.join(temp, 'apply.sh');
     run('git', ['archive', '--format=tar.gz', '-o', archive, 'HEAD',
       'src', 'public', 'Dockerfile', 'package.json', 'test', 'scripts',
-      'deploy/enable-persistent-logs.py', 'deploy/enable-monitor.sh', 'deploy/apply-release.sh', 'deploy/apply-test-release.sh', 'deploy/apply-max-release.sh', 'deploy/ops-monitor.sh', 'deploy/storage.py', 'deploy/apply-storage.sh', 'deploy/retention.sh', 'deploy/backup.sh',
+      'deploy/video-worker.py', 'deploy/enable-persistent-logs.py', 'deploy/enable-monitor.sh', 'deploy/apply-release.sh', 'deploy/apply-test-release.sh', 'deploy/apply-max-release.sh', 'deploy/ops-monitor.sh', 'deploy/storage.py', 'deploy/apply-storage.sh', 'deploy/retention.sh', 'deploy/backup.sh',
       'deploy/recipeboibot-retention.service', 'deploy/recipeboibot-retention.timer']);
     const hash = createHash('sha256').update(readFileSync(archive)).digest('hex');
     copyFileSync(path.join(root, 'deploy', 'apply-test-release.sh'), script);

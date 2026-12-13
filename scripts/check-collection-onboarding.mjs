@@ -56,12 +56,15 @@ try{
   await send('/start collection');assert.deepEqual(getPendingIntent(user.id).resumeIntent,null);
   await send('/cancel');assert.deepEqual(getPendingIntent(user.id),null);
   await send('/start collection_save');assert.match(messages.at(-1).text,/Добавить рецепт/);
-  failImport=true;await send('Семейный омлет');assert.equal(listRecipes(user.id).length,0);assert.equal(getPendingIntent(user.id).collectionOnboarding,true);
-  failImport=false;await send('Семейный омлет');assert.equal(listRecipes(user.id).length,1);assert.equal(getSubscriptionAccess(user.id).active,false);
-  const accessCalls=calls;await send('Ещё один рецепт');assert.equal(calls,accessCalls);
+  await send('Семейный омлет');assert.match(messages.at(-1).text,/Найти готовый рецепт/);assert.equal(calls,0);
+  const omelet='Семейный омлет. Взбить 2 яйца, вылить на сковороду и жарить до готовности.';
+  const second='Другой семейный рецепт. Взбить 2 яйца с молоком и обжарить на сковороде.';
+  failImport=true;await send(omelet);assert.equal(listRecipes(user.id).length,0);assert.equal(getPendingIntent(user.id).collectionOnboarding,true);
+  failImport=false;await send(omelet);assert.equal(listRecipes(user.id).length,1);assert.equal(getSubscriptionAccess(user.id).active,false);
+  const accessCalls=calls;await send(second);assert.equal(calls,accessCalls);
   await send('/cancel');assert.deepEqual(getPendingIntent(user.id),null);
   await send('/start collection');assert.equal(messages.at(-1).text,collectionWelcome);
-  startTrial(user.id);await send('Другой семейный рецепт');assert.equal(listRecipes(user.id).length,2);
+  startTrial(user.id);await send(second);assert.equal(listRecipes(user.id).length,2);
   if(platform==='max' && process.env.QA_LANDING === 'true') {
     const {funnelReport}=await fromRoot('funnel.js');
     const report=funnelReport('ya-product-landing-202611');
@@ -76,7 +79,7 @@ try{
     assert.equal(starts.launches,2);assert.ok(starts.newAt);assert.ok(starts.returningAt);
   }
   assert.ok(messages.some(m=>m.text?.includes(collectionSaved)));assert.equal(getPendingIntent(user.id).collectionOnboarding,true);
-  const before=calls;await send('Другой семейный рецепт');assert.equal(calls,before);assert.equal(listRecipes(user.id).length,2);
+  const before=calls;await send(second);assert.equal(calls,before);assert.equal(listRecipes(user.id).length,2);
   // The production update registry prevents replayed deliveries from duplicating prompts.
   const key=platform==='max'?'max:collection-onboarding-qa':987654321;let delivered=0;
   for(let i=0;i<2;i++)if(claimUpdate(key)){await send('/start collection');completeUpdate(key);delivered++;}

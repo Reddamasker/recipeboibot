@@ -18,9 +18,7 @@ read_env() {
 
 alert_chat_id="$(read_env OPS_ALERT_CHAT_ID)"
 telegram_token="$(read_env TELEGRAM_BOT_TOKEN)"
-telegram_origin="$(read_env OPS_TELEGRAM_API_ORIGIN)"
-[ -n "$telegram_origin" ] || telegram_origin="https://api.telegram.org"
-telegram_origin="${telegram_origin%/}"
+telegram_origin="https://api.telegram.org"
 
 send_alert() {
   text="$1"

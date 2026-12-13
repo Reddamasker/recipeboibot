@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { getRecipeImage, getRecipeSuggestion, getSuggestionImage, recordAiAttempt, recordProviderRequest, saveRecipeImage, saveSuggestionImage } from './db.js';
 import { log } from './log.js';
+import { yandexRequest } from './yandex-ai.js';
 import { openaiFetch } from './openai-fetch.js';
 
 const inFlight = new Map();
@@ -13,27 +14,33 @@ function imagePrompt(recipe) {
 }
 
 export async function generateRecipeImage(userId, recipe) {
-  if (!config.openaiKey || !config.imageModel) return null;
+  if (!config.aiKey || !config.imageModel) return null;
   recordAiAttempt();
   const clientRequestId = randomUUID();
   let response;
   let payload;
   try {
-    response = await openaiFetch('https://api.openai.com/v1/images/generations', {
+    const signal = AbortSignal.timeout(180000);
+    const prompt = imagePrompt(recipe);
+    response = config.useYandex ? await yandexRequest('images/generations', {
+      model: config.imageModel, prompt: [...prompt].slice(0, 500).join(''), size: '1024x1024'
+    }, clientRequestId, signal) : await openaiFetch('https://api.openai.com/v1/images/generations', {
       method: 'POST',
-      signal: AbortSignal.timeout(180000),
-      headers: { authorization: `Bearer ${config.openaiKey}`, 'content-type': 'application/json', 'x-client-request-id': clientRequestId },
-      body: JSON.stringify({ model: config.imageModel, prompt: imagePrompt(recipe), n: 1, size: '1024x1024', quality: 'medium', output_format: 'jpeg', output_compression: 70 })
+      signal,
+      headers: { authorization: `Bearer ${config.aiKey}`, 'content-type': 'application/json', 'x-client-request-id': clientRequestId },
+      body: JSON.stringify({ model: config.imageModel, prompt, n: 1, size: '1024x1024', quality: 'medium', output_format: 'jpeg', output_compression: 70 })
     });
     payload = await response.json();
-    if (!response.ok) throw new Error(`OpenAI image HTTP ${response.status}: ${String(payload?.error?.code || 'unknown_error').slice(0, 100)}`);
+    if (!response.ok) throw new Error(`${config.aiName} image HTTP ${response.status}: ${String(payload?.error?.code || 'unknown_error').slice(0, 100)}`);
     const encoded = payload?.data?.[0]?.b64_json;
-    if (typeof encoded !== 'string' || !encoded.length) throw new Error('OpenAI не вернул изображение');
+    if (typeof encoded !== 'string' || !encoded.length) throw new Error('Сервис не вернул изображение');
     const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff || bytes.length > 5 * 1024 * 1024) throw new Error('OpenAI вернул некорректный JPEG');
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+    if ((!isJpeg && !isPng) || bytes.length > 5 * 1024 * 1024) throw new Error('Некорректное изображение рецепта');
     const usage = payload?.usage || {};
     recordProviderRequest({ userId, operation: 'recipe_image', model: config.imageModel, inputUnits: usage.input_tokens || 0, outputUnits: usage.output_tokens || 0, totalUnits: usage.total_tokens || 0, usageComplete: Boolean(payload?.usage), status: 'ok', providerStatus: response.status, requestId: response.headers.get('x-request-id'), clientRequestId });
-    return { mime: 'image/jpeg', bytes };
+    return { mime: isJpeg ? 'image/jpeg' : 'image/png', bytes };
   } catch (error) {
     recordProviderRequest({ userId, operation: 'recipe_image', model: config.imageModel, status: 'error', providerStatus: response?.status || null, errorCode: payload?.error?.code || error.name || 'image_generation_failed', errorType: payload?.error?.type || null, errorMessage: String(error.message).slice(0, 300), requestId: response?.headers?.get('x-request-id') || null, clientRequestId });
     throw error;

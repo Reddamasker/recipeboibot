@@ -12,7 +12,7 @@ const { createCampaign, recordBotStart } = await import('../src/funnel.js');
 const { dashboardFunnelReport } = await import('../src/yandex-direct.js');
 const { maxFunnelSnapshot, mergeMaxFunnelReport } = await import('../src/max-funnel.js');
 const slug = 'quality-recipe-first';
-const options = { enabled: true, origin: 'https://recipeboibot-max.89-223-123-75.sslip.io', token: 'a'.repeat(43) };
+const options = { enabled: true, origin: 'https://recipeboibot-max.195-58-34-184.sslip.io', token: 'a'.repeat(43) };
 const startAt = Date.now() - 86400000, date = offset => new Date(startAt + offset).toISOString();
 let userId = 877000;
 function account(campaign, { trial = false, paid = false, testPayment = false, returning = false, early = false, identity = null } = {}) {

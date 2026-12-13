@@ -13,6 +13,20 @@ const makePlayer = (description = '#wings #chilioil', tracks = []) => ({
 const html = player => `<script>var ytInitialPlayerResponse = ${JSON.stringify(player)};</script><div>Unrelated navigation and recommended recipes</div>`;
 const track = { languageCode: 'en', kind: 'asr', baseUrl: 'https://www.youtube.com/api/timedtext?v=79aqvX4RnEU&lang=en' };
 
+test('network reset on the watch page recovers Russian captions from the public embed player', async () => {
+  const transcript = 'Обжарьте фарш и смешайте с отваренными макаронами.';
+  const source = await extractYoutubeSource(`https://youtu.be/${id}`, async url => {
+    if (url.startsWith('https://www.youtube.com/watch?')) throw Object.assign(new Error('reset'), { code: 'ECONNRESET' });
+    assert.equal(url, 'https://www.youtube-nocookie.com/api/timedtext?lang=ru');
+    return { text: `<timedtext><p>${transcript}</p></timedtext>` };
+  }, async (url, payload) => {
+    assert.equal(url, 'https://www.youtube-nocookie.com/youtubei/v1/player');
+    assert.equal(payload.videoId, id);
+    return makePlayer('', [{ languageCode: 'ru', baseUrl: '/api/timedtext?lang=ru' }]);
+  });
+  assert.ok(source.text.includes(transcript));
+});
+
 test('public YouTube IPv6 is allowed; reserved addresses stay blocked', () => {
   for (const ip of ['2001:4860:482a:400::', '2001:4860:4860::8888', '2a00:1450:400e:813::200e', '2606:4700:4700::1111']) assert.equal(isPrivateIp(ip), false, ip);
   for (const ip of ['2001::1', '2001:1ff:ffff::1', '2001:db8::1', '2002:7f00:1::', '3fff:fff::1', 'fc00::1', '::ffff:8.8.8.8', '::1', 'fe80::1']) assert.equal(isPrivateIp(ip), true, ip);

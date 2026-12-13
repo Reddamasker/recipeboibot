@@ -46,7 +46,7 @@ test('aggregate endpoint requires its own token, returns no identities and is re
 });
 const counters={starts:4,firstRecipe:2,selectedRecipe:1,trial:1,paid:0};
 const report=(slug=MAX_AD_PLACEMENT)=>({campaign:slug?{slug}:null,totals:{...counters},ordered:{...counters},selectedTrials:1,recipeActivity:{...emptyRecipeActivity(),returnRate:null},convertedClicks:4,clicks:20,impressions:100,campaigns:[],conversions:{startFromClick:20,firstRecipeFromStart:50,trialAfterRecipe:50,paidAfterTrial:0},priceExperiment:null,testPaidUsers:0,unclassifiedPaidUsers:0,historicalStartsWithoutDate:0,linkRequests:9});
-const options={enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+const options={enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
 test('specific MAX funnel uses MAX stages and Direct clicks, all-users adds MAX accounts exactly once',async()=>{
  const snapshot=maxFunnelSnapshot();
  const transport=async(url,init)=>{assert.equal(url,options.origin+'/api/internal/max-funnel');assert.equal(init.headers.authorization,'Bearer '+options.token);return Response.json(snapshot);};

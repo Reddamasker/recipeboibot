@@ -55,3 +55,12 @@ test('reduced motion shows the complete result and can interrupt or re-enable mo
   page.motion.matches = true; page.motion.change(); assert.equal(page.playing(), false);
   assert.equal(page.showcase.classes.has('is-complete'), true);
 });
+
+test('landing header retains its messenger dialog and four navigation links without a menu toggle', () => {
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const header = html.match(/<header class="lp-header[^]*?<\/header>/)[0];
+  assert.doesNotMatch(header, /lp-menu-toggle|>Меню</);
+  assert.match(header, /data-messenger-picker[^>]*aria-controls="lp-messenger-picker"/);
+  assert.deepEqual([...header.matchAll(/<a href="([^"]+)"/g)].map(m => m[1]),
+    ['#features', '#pricing', '#questions', '/recipes']);
+});

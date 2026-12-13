@@ -37,10 +37,10 @@ test('MAX start carries source and token through normalization; repeats and late
   const report=funnelReport(slug);assert.equal(report.totals.starts,1);assert.equal(report.totals.trial,1);assert.equal(report.returningStarts,1);
   assert.equal(report.totals.paid,1);
   const snapshot=maxFunnelSnapshot(slug);assert.equal(snapshot.version,9);assert.equal(snapshot.campaign.totals.trial,1);
-  const merged=await mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),transport:async()=>Response.json(snapshot)});
+  const merged=await mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43),transport:async()=>Response.json(snapshot)});
   assert.equal(merged.remoteFunnel.status,'ready');assert.equal(merged.campaignPlatformOutcomes.platforms[1].starts,1);assert.equal(merged.campaignPlatformOutcomes.platforms[1].trial,1);
   assert.equal(merged.campaignPlatformOutcomes.platforms[1].paid,1);
-  const failed=await mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),transport:async()=>{throw Error('offline');}});
+  const failed=await mergeMaxFunnelReport(report,{enabled:true,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43),transport:async()=>{throw Error('offline');}});
   assert.equal(failed.campaignPlatformOutcomes.platforms[1].starts,null);
 });
 test('malformed/unregistered sources cannot create cohorts; cross-source token reuse rolls back', () => {

@@ -19,6 +19,58 @@ const user=()=>{const u=upsertTelegramUser({id:++next});allowUser(u.id);return u
 const batch=(event='screen_view',step='home')=>({visitor:randomUUID(),events:[{id:randomUUID(),event,step,version:'product-1',session:randomUUID()}]});
 test.after(()=>{db.close();for(const suffix of ['','-wal','-shm'])fs.rmSync(file+suffix,{force:true});});
 
+test('chat dish offers, visible recipe, confirmed save and mature empty-result recovery stay separate',()=>{
+ const u=user(),other=user(),ref=randomUUID(),op=randomUUID(),time=Date.now()+1000,at=ms=>new Date(time+ms).toISOString();
+ const emit=(phase,ms)=>record(u.id,'chat_catalog',{step:'other',flowId:ref,at:at(ms),durationMs:120,detail:{phase}});
+ emit('search',0);emit('missing',80);emit('missing',88);
+ const view=(userId,step,ms,flowId=ref)=>record(userId,'screen_view',{step,flowId,at:at(ms),detail:step==='other'?{results:0}:{}});
+ view(u.id,'other',1000);view(other.id,'recipe',2000);view(u.id,'recipe',2100,randomUUID());
+ const metric=(ms=700000)=>report([u,other],false,at(ms)).chatCatalog;
+ assert.equal(metric().opened,0);assert.equal(metric().eligible,1);assert.equal(metric().recovered,0);
+ view(u.id,'recipe',10000);view(u.id,'recipe',15000);
+ assert.equal(metric(600999).eligible,0);assert.equal(metric(601000).recovered,1);
+ const started={id:randomUUID(),event:'workspace_action',step:'collection',action:'collections.saveCatalog',feature:'collections',outcome:'started',flowId:op,chatRef:ref};
+ accept(u.id,{events:[started]});accept(u.id,{events:[started]});
+ const saved={step:'collection',flowId:op,durationMs:244,detail:{feature:'collections',action:'collections.saveCatalog'}};
+ record(other.id,'workspace_saved',saved);assert.equal(metric().saved,0);
+ record(u.id,'workspace_saved',saved);
+ const r=metric();
+ assert.deepEqual([r.search,r.missing,r.matched,r.opened,r.saved,r.emptyVisible,r.eligible,r.recovered,r.p95],[1,1,0,1,1,1,1,1,120]);
+ assert.equal(report([other],false,at(700000)).chatCatalog.missing,0);
+ assert.equal(report([{...u,started_at:at(3000)}],true,at(700000)).chatCatalog.opened,0);
+ for(const extra of [{chatRef:'текст'},{query:'оливье'},{action:'collections.create'},{outcome:'success',durationMs:12}]){
+   assert.throws(()=>accept(u.id,{events:[{...started,...extra}]}),{status:400});
+ }
+ assert.throws(()=>accept(u.id,{events:[{id:randomUUID(),event:'chat_catalog',step:'other',flowId:ref}]}),{status:400});
+ const base=maxFunnelSnapshot().all.productAnalytics.platforms[0];
+ assert.ok(validProductReport({...base,chatCatalog:r}));
+ const {chatCatalog,...legacy}=base;assert.ok(validProductReport(legacy));
+ for(const bad of [{opened:2},{recovered:2},{error:-1},{query:'текст'}])assert.equal(validProductReport({...base,chatCatalog:{...r,...bad}}),false);
+});
+
+test('filter actions exclude text, retries, unrelated users and pre-campaign results and require visible recovery',()=>{
+ const u=user(),other=user(),flowId=randomUUID();
+ const make=phase=>({event:'filter_action',id:randomUUID(),step:'other',flowId,phase,...(['count','zero'].includes(phase)?{durationMs:430}:{})});
+ const data={events:['open','zero','hint','accept'].map(make)};
+ accept(u.id,data);accept(u.id,data);accept(u.id,{events:[make('accept')]});
+ assert.equal(report([u]).catalogFilters.recovered,0);
+ const visible={id:randomUUID(),event:'request_visible',step:'other',presentation:'selection',durationMs:980,flowId};
+ accept(other.id,{events:[visible]});assert.equal(report([u,other]).catalogFilters.recovered,0);
+ accept(u.id,{events:[visible]});accept(u.id,{events:[{...visible,id:randomUUID()}]});
+ const r=report([u]).catalogFilters;
+ assert.deepEqual([r.open,r.zero,r.hint,r.accept,r.recovered,r.p95],[1,1,1,1,1,430]);
+ assert.equal(report([other]).catalogFilters.hint,0);
+ assert.equal(report([{...u,started_at:new Date(Date.now()+5000).toISOString()}],true).catalogFilters.accept,0);
+ for(const extra of [{query:'секрет'},{phase:'unknown'},{step:'import'},{flowId:'not-valid'},{durationMs:-1}]){
+   assert.throws(()=>accept(u.id,{events:[{...make('zero'),...extra}]}),{status:400});
+ }
+ assert.throws(()=>accept(null,{visitor:randomUUID(),events:[make('open')]}),{status:400});
+ const base=maxFunnelSnapshot().all.productAnalytics.platforms[0];
+ assert.ok(validProductReport({...base,catalogFilters:r}));
+ const {catalogFilters,...older}=base;
+ assert.ok(validProductReport(older));assert.ok(validProductReport({...base,catalogFilters:null}));
+ for(const bad of [{recovered:2},{p95:null},{accept:-1},{query:'не сохранять'}])assert.equal(validProductReport({...base,catalogFilters:{...r,...bad}}),false);
+});
 test('latency separates full views, selections, slow generation and failures without dropping missing views',()=>{
  const u=user(),other=user(),at=new Date(Date.now()+1000).toISOString();
  const add=(who,mode,ms,presentation,status=200)=>{
@@ -250,6 +302,23 @@ test('browser timing waits for animation visibility and signed receipt retries p
  listeners.transitionend();await timer();assert.equal(events.filter(r=>r.event==='request_visible').length,1);
  api.receipt({eventId:randomUUID(),token:'signed-test-receipt'});await timer();await timer();await timer();await timer();
  assert.equal(receiptIds.length,3);assert.equal(new Set(receiptIds).size,1);assert.ok(events.some(r=>r.event==='telemetry_receipt'&&r.recoveredAttempts===3));
+});
+
+test('a visible chat card queued during boot gets a normal first send, backoff only on failure',async()=>{
+ let timer,delay,done;
+ const sent=[];
+ const sandbox={location:{pathname:'/app'},crypto:{randomUUID},Date,Promise,AbortSignal,navigator:{onLine:true},
+   sessionStorage:{getItem(){return null;},setItem(){}},window:{addEventListener(){}},document:{addEventListener(){}},
+   setInterval(){},clearTimeout(){},setTimeout(fn,ms){timer=fn;delay=ms;return 1;},
+   fetch:async(path,options)=>{const {events}=JSON.parse(options.body);sent.push(events);
+     if(sent.length===1)await new Promise(r=>{done=r;});
+     if(sent.length===2)throw Error('offline');
+     return {ok:true,json:async()=>({accepted:events.map(e=>e.id)})};}};
+ vm.createContext(sandbox);vm.runInContext(fs.readFileSync('public/analytics.js','utf8'),sandbox);
+ const a=sandbox.window.RecipeAnalytics;a.setUser('test-user');const pending=timer();
+ a.event('screen_view','recipe',{flowId:randomUUID()});done();await pending;
+ assert.equal(delay,300);await timer();assert.equal(delay,2000);await timer();
+ assert.equal(sent[1][0].id,sent[2][0].id);assert.equal(sent[2][0].event,'screen_view');
 });
 
 test('public benefits queue retries original event and flow IDs without storage or network',async()=>{

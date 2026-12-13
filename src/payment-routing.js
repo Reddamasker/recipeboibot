@@ -1,6 +1,6 @@
 // A separate invoice namespace keeps one merchant safe across independent DBs.
 export const MAX_INVOICE_FLOOR = 1_000_000_000_000;
-export const MAX_RESULT_URL = 'https://recipeboibot-max.89-223-123-75.sslip.io/api/payments/robokassa/result';
+export const MAX_RESULT_URL = 'https://recipeboibot-max.195-58-34-184.sslip.io/api/payments/robokassa/result';
 export const paymentContour = settings => settings.botPlatform === 'max' ? 'max' : settings.testContour ? 'test' : 'production';
 export function invoiceBelongsToContour(invId, settings) {
   return Number.isSafeInteger(invId) && invId > 0 && (settings.botPlatform === 'max' ? invId >= MAX_INVOICE_FLOOR : invId < MAX_INVOICE_FLOOR);

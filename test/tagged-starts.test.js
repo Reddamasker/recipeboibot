@@ -64,7 +64,7 @@ test('bridge rejects missing, duplicate, malformed and incompatible rows; unavai
     assert.throws(()=>validateTaggedSnapshot(changed,[t],'telegram'));
   }
   assert.throws(()=>taggedStartSnapshot([t,t]));assert.throws(()=>taggedStartSnapshot(['raw payload']));
-  const options={origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43)};
+  const options={origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43)};
   const ok=await landingStartOutcomes('qa-outcomes',{...options,transport:async(_url,req)=>{
     assert.equal(req.method,'POST');const tokens=JSON.parse(req.body).tokens;
     return Response.json({...taggedStartSnapshot(tokens),platform:'max'});

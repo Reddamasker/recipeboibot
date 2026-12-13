@@ -11,6 +11,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,10 +24,10 @@ PROBE = 'Dishfinder preview verification'
 HTTPS_PORT = 443
 
 
-def local_https_addresses():
+def local_https_addresses(port):
     # ss reports an address per bound socket. Wildcards may serve different
     # virtual hosts on loopback and on the machine's interface addresses.
-    result = subprocess.run(['ss', '-H', '-ltn', f'sport = :{HTTPS_PORT}'],
+    result = subprocess.run(['ss', '-H', '-ltn', f'sport = :{port}'],
                             check=True, capture_output=True, text=True)
     addresses = []
     wildcard = set()
@@ -49,10 +50,10 @@ def local_https_addresses():
     return list(dict.fromkeys(addresses))
 
 
-def read_origin(address):
-    connection = http.client.HTTPSConnection(HOST, HTTPS_PORT, timeout=8)
+def read_origin(address, port):
+    connection = http.client.HTTPSConnection(HOST, port, timeout=8)
     try:
-        with socket.create_connection((address, HTTPS_PORT), timeout=5) as tcp:
+        with socket.create_connection((address, port), timeout=5) as tcp:
             connection.sock = ssl.create_default_context().wrap_socket(tcp, server_hostname=HOST)
             connection.request('GET', '/', headers={'Host': HOST, 'User-Agent': PROBE})
             response = connection.getresponse()
@@ -65,28 +66,28 @@ def read_origin(address):
         connection.close()
 
 
-def select_origin(expected=None):
+def select_origin(expected=None, port=HTTPS_PORT):
     failures = []
-    for address in local_https_addresses():
+    for address in local_https_addresses(port):
         try:
-            body = read_origin(address)
+            body = read_origin(address, port)
         except RuntimeError as error:
             failures.append(f'{address} ({error})')
             continue
         matches = body == expected if expected is not None else b'<div id="landing"' in body
         if matches:
-            print(f'Verified {HOST}:{HTTPS_PORT} on {address}.', flush=True)
+            print(f'Verified {HOST}:{port} on {address}.', flush=True)
             return address
         failures.append(f'{address} (different landing document)')
-    details = '; '.join(failures) or f'no listening socket on port {HTTPS_PORT}'
+    details = '; '.join(failures) or f'no listening socket on port {port}'
     raise RuntimeError(f'HTTPS origin for {HOST} unavailable: {details}')
 
 
-def verify_release(address, expected):
+def verify_release(address, expected, port):
     deadline = time.monotonic() + 10
     while True:
         try:
-            if read_origin(address) == expected:
+            if read_origin(address, port) == expected:
                 return
             detail = 'different landing document'
         except RuntimeError as error:
@@ -135,11 +136,43 @@ def atomic_site(data):
     os.replace(temp, SITE)
 
 
+def verify_staging(measurement, tail, document):
+    with tempfile.TemporaryDirectory(prefix='dishfinder-landing-probe-') as name:
+        directory = Path(name)
+        # A standalone nginx -t also initializes temp paths. Keep all five outside the live tree.
+        buffers = ''.join(f'{kind}_temp_path {directory}/{kind};\n'
+                          for kind in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'))
+        stage = directory / 'stage.conf'
+        stage.write_text(f'user www-data;\npid {directory}/stage.pid;\nerror_log stderr;\nevents {{}}\n'
+                         f'http {{ include /etc/nginx/mime.types; access_log off;\n{buffers}'
+                         f'{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
+        stage.chmod(0o600)
+        directory.chmod(0o711)
+        subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
+        proc = subprocess.Popen(['nginx', '-c', str(stage), '-g', 'daemon off;'])
+        try:
+            for _ in range(40):
+                if proc.poll() is not None:
+                    raise RuntimeError('Staging listener failed')
+                try:
+                    request(18967, '/', 'HEAD')
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.1)
+            check_routes(lambda p, m='GET': request(18967, p, m), document)
+            status, headers, _ = request(18967, '/api/dashboard/hero-ab')
+            assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
+            assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
 def publish(args, origin=None):
     previous = SITE.read_bytes()
     config = previous.decode()
     block = '    location / {\n        proxy_pass http://127.0.0.1:3087;'
-    if config.count(block) != 1:
+    if config.count(block) not in (1, 2):
         raise RuntimeError('Active application route differs from the reviewed configuration')
     pkg = args.package.resolve()
     document = (pkg / 'public/index.html').read_bytes()
@@ -178,39 +211,20 @@ def publish(args, origin=None):
 log_format dishfinder_hero_v1 '$msec $http_x_hero_exposure';
 map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid {
     default 0;
-    "~^POST:https://dishfinder[.]ru:(?:view|telegram|max)/[AB]/[0-9a-f]{32}/[0-9a-f]{32}$" 1;
+    "~^POST:https://dishfinder[.]ru(?::8443)?:(?:view|telegram|max)/[AB]/[0-9a-f]{32}/[0-9a-f]{32}$" 1;
 }
 # END dishfinder hero measurement
 '''
     config = re.sub(r'^# BEGIN dishfinder hero measurement\n.*?^# END dishfinder hero measurement\n', '', config, flags=re.M | re.S)
     candidate = measurement + config.replace(block, include + block)
     # Stage the same locations and unchanged application fallback on loopback.
-    tail = candidate[candidate.index(include):]
-    stage = release / 'stage.conf'
-    stage.write_text(f'pid {release}/stage.pid;\nerror_log stderr;\nevents {{}}\nhttp {{ include /etc/nginx/mime.types; access_log off;\n{measurement}server {{ listen 127.0.0.1:18967; server_name {HOST};\n' + tail + '\n}\n')
-    subprocess.run(['nginx', '-t', '-c', str(stage)], check=True)
-    proc = subprocess.Popen(['nginx', '-c', str(stage), '-g', 'daemon off;'])
-    try:
-        for _ in range(40):
-            if proc.poll() is not None:
-                raise RuntimeError('Staging listener failed')
-            try:
-                request(18967, '/', 'HEAD')
-                break
-            except ConnectionRefusedError:
-                time.sleep(0.1)
-        check_routes(lambda p, m='GET': request(18967, p, m), document)
-        status, headers, _ = request(18967, '/api/dashboard/hero-ab')
-        assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
-        assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+    tail = candidate[candidate.index(include):].split('\n}\n', 1)[0] + '\n}\n'
+    verify_staging(measurement, tail, document)
     print('Isolated Nginx routing, campaign and Mini App checks passed.', flush=True)
     if not args.apply:
         return
-    if origin is None:
-        origin = select_origin()
+    # Check the same local TLS listeners before and after the switch.
+    origins = {443: origin or select_origin(), 8443: select_origin(port=8443)}
     if SITE.read_bytes() != previous:
         raise RuntimeError('Active site changed during staging')
     backup = release / 'previous-site.conf'
@@ -221,7 +235,8 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         atomic_site(candidate.encode())
         subprocess.run(['nginx', '-t'], check=True)
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
-        verify_release(origin, document)
+        for port, address in origins.items():
+            verify_release(address, document, port)
         next_cron = cron.with_name('.dishfinder-hero-report-new')
         next_cron.write_text(f'*/5 * * * * root /usr/bin/flock -n /run/lock/dishfinder-hero-report.lock /usr/bin/python3 {reporter} --html {report} >/dev/null\n')
         next_cron.chmod(0o644)

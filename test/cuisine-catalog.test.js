@@ -7,7 +7,7 @@ import { catalogSearch, catalogRecipe, cuisines } from '../src/web-catalog.js';
 import { hasExcludedIngredient } from '../src/dinner.js';
 
 test('each regional filter offers a varied collection with accurate global counters',()=>{
-  const counts = {everyday:208,italian:10,georgian:8,russian:8,ukrainian:8,belarusian:8,greek:8,indian:8,hungarian:8,japanese:12,chinese:12,uzbek:8,eastern:8,asian:62,european:38,caucasian:8};
+  const counts = {everyday:208,italian:10,georgian:8,russian:13,ukrainian:8,belarusian:8,greek:8,indian:8,hungarian:8,japanese:12,chinese:12,uzbek:8,eastern:8,asian:62,european:38,caucasian:8};
   const facets=catalogSearch().cuisines;
   for(const [id] of cuisines) {
     const result=catalogSearch(new URLSearchParams({cuisine:id}));

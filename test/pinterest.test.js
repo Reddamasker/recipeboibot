@@ -63,3 +63,34 @@ test('Pinterest downloader pins its extractor and identity and removes temporary
     await fsp.writeFile(path.join(dir,'frame-01.jpg'),'frame');return '';
   }});assert.equal(result.images.length,1);assert.equal(result.audio,null);await assert.rejects(fsp.access(dir));
 });
+
+test('a compilation sends only consecutive frames of one preparation to the recipe model', async () => {
+  const frames = Array.from({ length: 10 }, (_, index) => ({ index }));
+  const outcome = await extractPinterestRecipe(url, {
+    fetchText: async () => ({ url, text: makeHtml({ ...pin, videos: {} }) }),
+    download: async () => ({ images: frames }),
+    findScene: async () => ({ montage: true, first: 3, last: 5, dish: 'Карамельные листья' }),
+    normalize: async input => {
+      assert.deepEqual(input.images, frames.slice(2, 5));
+      assert.ok(input.text.includes('Карамельные листья'));
+      assert.ok(!input.text.includes(pin.description));
+      return { title: 'Карамельные листья' };
+    }
+  });
+  assert.ok(outcome.source.warnings.some(w => w.includes('подборке')));
+});
+
+test('a complete author ingredient list survives cuts between vegetables in one narrated recipe', async () => {
+  const description = 'Ингредиенты: капуста белокочанная 1/3 шт, капуста пекинская 1/2 шт, капуста цветная 1/3 шт, укроп, шпинат и сметана.';
+  const frames = Array.from({ length: 10 }, (_, index) => ({ index }));
+  await extractPinterestRecipe(url, {
+    fetchText: async () => ({ url, text: makeHtml({ ...pin, description, videos: {} }) }),
+    download: async () => ({ images: frames }),
+    findScene: async () => assert.fail('keep the entire authored recipe'),
+    normalize: async input => {
+      assert.ok(input.text.includes(description));
+      assert.ok(input.images.includes(frames.at(-1)));
+      return { title: 'Три капусты' };
+    }
+  });
+});

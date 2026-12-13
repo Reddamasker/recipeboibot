@@ -49,7 +49,12 @@
         const result=await response.json(); const accepted=new Set(result.accepted || []);queue=queue.filter(r=>!accepted.has(r.id));
       }
     } catch { /* Retained for bounded retry; health reports expose pending/dropped counts. */ }
-    finally { busy=false;save();if(queue.length)schedule(Math.min(60000,1000*2**Math.min(batch[0]?.attempts||1,6))); }
+    finally {
+      busy=false;save();
+      // A new card can become visible while the boot batch is in flight.
+      // Delay only actual retries, never the first send of the following batch.
+      if(queue.length)schedule(queue[0].attempts?Math.min(60000,1000*2**Math.min(queue[0].attempts,6)):300);
+    }
   }
   function health() {
     enqueue('telemetry_health', activeStep, {pending:queue.length,dropped,code:storageError?'storage':'queue'});
