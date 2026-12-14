@@ -8,3 +8,6 @@ Dockerfile text eol=lf
 *.jpg binary
 *.jpeg binary
 *.webp binary
+.agents/skills/recipe-shorts/**/*.ttf binary
+.agents/skills/recipe-shorts/**/*.py text eol=lf
+.agents/skills/recipe-shorts/**/*.md text eol=lf

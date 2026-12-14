@@ -1,6 +1,7 @@
 """Reusable title motion and tap synthesis. Coordinates are on a 720 x 1280 canvas."""
 from pathlib import Path
 import math
+import re
 import wave
 
 import numpy as np
@@ -108,8 +109,68 @@ class Title:
 
     def paint(self, frame, i, dy=0, dx=0):
         tile, pos = self.overlay(i, int(dy), int(dx))
+        if frame.size != SIZE:
+            scale = frame.width / SIZE[0]
+            key = ("scaled", min(i, 37), dy, dx, scale)
+            if key not in self.cached:
+                self.cached[key] = tile.resize(tuple(round(x*scale) for x in tile.size),
+                                               Image.Resampling.LANCZOS)
+            tile = self.cached[key]
+            pos = tuple(round(x*scale) for x in pos)
         result = frame.copy()
         result.paste(tile, pos, tile.getchannel("A"))
+        return result
+
+
+class Caption:
+    """One or two lines with one lime accent. Timing is on the edited timeline."""
+    def __init__(self, spec, fps, duration, earliest, size):
+        self.start = round(spec["start"]*fps)
+        self.end = round(spec["end"]*fps)
+        if not earliest <= self.start < self.end <= duration:
+            raise ValueError("Проверьте порядок и границы подписей после вступления")
+        lines = spec["text"].strip().splitlines()
+        if not 1 <= len(lines) <= 2 or not all(line.strip() for line in lines):
+            raise ValueError("Для подписи нужны одна или две строки")
+        rows = []
+        accents = 0
+        for line in lines:
+            parts = re.split(r"\[([^\[\]]+)\]", line)
+            if any("[" in part or "]" in part for part in parts):
+                raise ValueError("Проверьте скобки в подписи")
+            accents += len(parts)//2
+            row = []
+            for i, part in enumerate(parts):
+                if part.strip():
+                    marked = bool(i % 2)
+                    tile = label(part.strip(), 51, 890, -1.6, marked)
+                    row.append((tile, tile.width/D-40, marked))
+            rows.append(row)
+        if accents != 1 or not any(m for row in rows for _, _, m in row):
+            raise ValueError("Выделите один фрагмент подписи квадратными скобками")
+        widths = [sum(w for _, w, _ in row) + 10*(len(row)-1) for row in rows]
+        scale = min(1., 560/max(widths))
+        if scale < .72:
+            raise ValueError("Сократите подпись или разбейте её на две строки")
+        center = float(spec.get("y", 220))
+        if not 125 <= center <= 1020:
+            raise ValueError("Центр подписи должен быть между 125 и 1020 на сетке 720×1280")
+        ratio = size[0]/SIZE[0]
+        canvas = Image.new("RGBA", size)
+        for j, (row, width) in enumerate(zip(rows, widths)):
+            x = (SIZE[0]-width*scale)/2
+            y = center + (j-(len(rows)-1)/2)*77*scale
+            for tile, w, marked in row:
+                paste(canvas, tile, (x+w*scale/2)*ratio, y*ratio,
+                      scale*ratio, 2.2 if marked else 0)
+                x += (w+10)*scale
+        box = canvas.getbbox()
+        self.pos = box[:2]
+        self.tile = canvas.crop(box)
+
+    def paint(self, frame):
+        result = frame.copy()
+        result.paste(self.tile, self.pos, self.tile.getchannel("A"))
         return result
 
 

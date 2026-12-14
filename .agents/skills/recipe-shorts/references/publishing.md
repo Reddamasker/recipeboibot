@@ -19,11 +19,11 @@ python3 "$links" pasta_20261211 --shorten
 python3 "$links" pasta_20261211 --verify "$instagramUrl" "$tiktokUrl"
 ```
 
-В PowerShell с личной установкой навыка:
+В PowerShell из той же рабочей копии Git:
 
 ```powershell
-$py = "$env:USERPROFILE/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"
-$links = "$env:USERPROFILE/.codex/skills/recipe-shorts/scripts/links.py"
+$py = (Get-Command python).Source
+$links = Join-Path (git rev-parse --show-toplevel) ".agents/skills/recipe-shorts/scripts/links.py"
 & $py $links pasta_20261211
 & $py $links pasta_20261211 --shorten
 & $py $links pasta_20261211 --verify $instagramUrl $tiktokUrl
