@@ -5803,7 +5803,10 @@ async function boot() {
     // Server authentication has succeeded; start parameters affect navigation only.
     const launchRoute = window.RecipePlatform?.initialRoute();
     const launchParams = new URLSearchParams(location.search);
-    if (launchRoute && (window.RecipePlatform.name === 'max' || !launchParams.has('view') && !launchParams.has('recipe'))) setRoute(launchRoute, { replace: true });
+    if (launchRoute && (window.RecipePlatform.name === 'max' || !launchParams.has('view') && !launchParams.has('recipe'))) setRoute(launchRoute, {
+      replace: true,
+      historyState: launchRoute.entry==='social' && launchParams.get('entry')==='social' ? history.state || {} : {}
+    });
     else if (state.me.platform === 'max' && state.me.chatStarted === false && !launchParams.has('recipe') && (!launchParams.has('view') || ['menu', 'dinner'].includes(launchParams.get('view')))) setRoute({ view: 'collection' }, { replace: true });
     const welcome = window.RecipeReview?.beginWelcome(new URLSearchParams(location.search));
     window.miniProbe?.('profile-loaded');

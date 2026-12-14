@@ -936,10 +936,10 @@
       if(ui.chatPending && ui.catalogRevision===ui.chatPending){ui.catalogRevision++;ui.catalogBusy=false;ui.catalogBrowse=false;}
       ui.chatFlow=null;ui.chatRetry=null;
     }
+    const visit=beginWelcome(params);
     if(view==='discover'&&!params.has('recipe')&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(params.get('chatRef')||'')){
       return chatDiscovery(params.get('chatRef'),/^[a-z0-9_-]{1,100}$/i.test(params.get('dish')||'')?params.get('dish'):null,params.get('generated')==='1');
     }
-    const visit=beginWelcome(params);
     if(visit){
       if(visit.entry==='social'){
         recipesPage();
