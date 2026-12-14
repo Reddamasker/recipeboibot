@@ -55,7 +55,7 @@ if (!platform) {
       const { url } = JSON.parse(payload);
       const instagram = url.includes('instagram.com');
       if (instagram) assert.equal(url, 'https://www.instagram.com/reel/Media_id1/');
-      const recipe = { title: 'Паста', status: 'ready', sourceType: 'url', sourceKey: instagram ? 'instagram:Media_id1' : 'youtube:abcd1234XYZ', sourceUrl: url };
+      const recipe = { title: 'Паста', ingredients: [{name:'Спагетти',quantity:100,unit:'г'}], steps: [{text:'Сварить спагетти.'}], status: 'ready', sourceType: 'url', sourceKey: instagram ? 'instagram:Media_id1' : 'youtube:abcd1234XYZ', sourceUrl: url };
       done(Readable.from([JSON.stringify({ recipe }) + '\n']));
     };
     return req;

@@ -246,3 +246,7 @@ body:has(.catalog-recipe):not(:has(#recipe-view[hidden])) #content { width: 100%
 
 .recipe-context { padding: 0 18px 24px; }
 .recipe-context:empty { display: none; }
+
+.detail-nutrition-pending { animation:detail-nutrition-pulse 1.8s ease-in-out infinite }
+@keyframes detail-nutrition-pulse { 50% { opacity:.65 } }
+@media (prefers-reduced-motion:reduce) { .detail-nutrition-pending { animation:none } }

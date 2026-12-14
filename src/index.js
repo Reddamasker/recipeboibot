@@ -2,6 +2,7 @@ import { startImportWorker } from './import-queue.js';
 import { processQueuedImport, deliverQueuedImport } from './telegram.js';
 import { assertConfig, config } from './config.js';
 import { createServer } from './server.js';
+import { startVideoNutritionWorker } from './video-nutrition.js';
 import { recoverPhotoDrafts } from './photo-drafts.js';
 import { sendTrialWelcomeMessage, sendNotificationRecipeLink, sendNotificationReminder, sendFeedbackNotification, startTelegramPolling, stopTelegramPolling, handleChatUpdate } from './telegram.js';
 import { maxApiCall } from './max-client.js';
@@ -33,6 +34,7 @@ const interruptedJobs = interruptActiveJobs();
 recoverPhotoDrafts();
 if (interruptedJobs) log('warn', 'import_jobs_recovered', { count: interruptedJobs });
 const importWorker=startImportWorker(processQueuedImport,deliverQueuedImport);
+const stopVideoNutrition = startVideoNutritionWorker();
 const server = createServer();
 const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate, { botId: maxBotId, onError: detail => log('warn', 'max_update_failed', detail) }) : null;
 server.listen(config.port, '0.0.0.0', () => {
@@ -57,6 +59,7 @@ let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopVideoNutrition();
   stopCatalogHandoffScheduler();
   stopJourneyEnrichmentScheduler();
   stopTrialReminderScheduler();

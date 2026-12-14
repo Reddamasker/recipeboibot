@@ -1,6 +1,7 @@
 import { propagateImportOutage } from './import-attempt-context.js';
 import { videoWorkerEnabled, prepareWithWorker } from './video-worker-client.js';
 import crypto from 'node:crypto';
+import { videoNutritionInput, recordVideoCardReady } from './video-nutrition.js';
 import { config } from './config.js';
 import { claimImport, createRecipe, updateJob } from './db.js';
 import { retryableVideoResponse, inspectCookingFrames, normalizeRecipe, normalizeVideoRecipe } from './openai.js';
@@ -222,7 +223,10 @@ export async function importResolvedUrl(userId, normalizedSource, adapters, onCl
     const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()
       ? await prepareWithWorker(userId, normalizedSource.url, phase, claimedJob?.job.id)
       : await prepareUrlRecipe(userId, normalizedSource, adapters, phase);
-    const recipe = createRecipe(userId, prepared);
+    if (isVideo) validateVideoRecipe(prepared);
+    const videoNutrition = isVideo && (!pinterestPin(normalizedSource.url) || prepared.videoPin);
+    const recipe = createRecipe(userId, videoNutrition ? videoNutritionInput(prepared, job) : prepared);
+    if (videoNutrition) recordVideoCardReady(recipe);
     const thumbnailUrl = prepared.thumbnailUrl;
     updateJob(job.id, 'ready', { recipeId: recipe.id, thumbnailUrl });
     return { state: 'created', recipe, job: { ...job, status: 'ready', recipeId: recipe.id, thumbnailUrl } };
@@ -237,9 +241,9 @@ export async function importResolvedUrl(userId, normalizedSource, adapters, onCl
 export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase) {
   const pin = pinterestPin(normalizedSource.url);
   if (pin) {
-    const { source, recipe: normalized } = await extractPinterestRecipe(pin.url, { userId, onPhase: phase });
+    const { source, recipe: normalized, video } = await extractPinterestRecipe(pin.url, { userId, onPhase: phase });
     validateVideoRecipe(normalized);
-    return { ...normalized, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl };
+    return { ...normalized, videoPin: video, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl };
   }
   const youtube = youtubeVideo(normalizedSource.url);
   const social = socialVideo(normalizedSource.url);
@@ -258,7 +262,7 @@ export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase
   }
   phase('normalizing', { thumbnailUrl });
   const normalize = adapters.normalize || normalizeRecipe;
-  const input = { userId, text: text.slice(0, 24000), sourceName: source?.sourceName || host };
+  const input = { userId, deferNutrition: Boolean(social || youtube), text: text.slice(0, 24000), sourceName: source?.sourceName || host };
   let normalized;
   try {
     normalized = youtubeResult?.recipe || await normalize(input);

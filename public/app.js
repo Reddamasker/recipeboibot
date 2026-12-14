@@ -51,8 +51,8 @@ async function api(path, options = {}) {
   if (resultFlow && resultFlow === activeRecipeFlow && path !== '/api/dinner/request') latestRecipeFlow = resultFlow;
   return value;
 }
-async function publicApi(path) {
-  const response = await fetch(path);
+async function publicApi(path, options) {
+  const response = await fetch(path, options);
   const value = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(value?.error || 'Не получилось открыть рецепт');
   return value;
@@ -1385,6 +1385,9 @@ function recipeDetail(r, { shared = false, suggestion = null, engagement = null 
       intro: sharedIntro, back: backButton, actions
     }
   }) + `<div class="recipe-context">${context}</div>`, `recipe-detail recipe-detail-sheet${shared ? ' shared-recipe-sheet' : ''}`, !shared);
+  if (r.nutritionState) window.RecipeDetail.observeNutrition(el,r,retry=>shared
+    ? publicApi('/api/shares/'+encodeURIComponent(location.pathname.split('/').at(-1)),{signal:AbortSignal.timeout(12000)})
+    : api('/api/recipes/'+encodeURIComponent(r.id)+'/nutrition',{signal:AbortSignal.timeout(12000),...(retry?{method:'POST',body:'{}'}:{})}),shared);
   if (suggestion) el.querySelector('.recipe-detail-sheet').dataset.suggestionId = suggestion.id;
   if (!shared) observeEngagement(el.querySelector('.recipe-detail-sheet'), r.recipeViewToken, engagement, true);
   if (imagePending) void waitForSuggestionImage(suggestion.id, el);

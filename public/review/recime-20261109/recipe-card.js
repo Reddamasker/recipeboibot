@@ -62,14 +62,18 @@
       ${recipe.warnings?.length?`<details class="rc-warnings"><summary>Что стоит проверить</summary><ul>${recipe.warnings.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></details>`:''}
       <section class="rc-section rc-ingredients" data-recipe-section="ingredients"><h2>Ингредиенты</h2><div class="rc-ingredient-tools"><div class="rc-serving-control"><div class="rc-stepper"><button type="button" data-rc="decrease" aria-label="Уменьшить порции" ${!servings||servings<=1?'disabled':''}>${icon('minus')}</button><output data-rc-servings>${servings?number(servings):'—'}</output><button type="button" data-rc="increase" aria-label="Увеличить порции" ${!servings||servings>=100?'disabled':''}>${icon('plus')}</button></div><span>порции</span></div>${button('units','Единицы','convert')}</div>${!servings?'<p class="rc-muted rc-serving-note">Порции не указаны в исходном рецепте</p>':''}<ul class="rc-ingredient-list" data-recipe-ingredients>${ingredients(recipe,servings)}</ul>${button('groceries','В список покупок','basket')}</section>
       <section class="rc-section rc-instructions" data-recipe-section="steps"><h2>Приготовление</h2>${button('cook','Готовить по шагам','play',recipe.steps?.length?'':'disabled')}<ol class="rc-step-list">${steps||'<li>Шаги не указаны</li>'}</ol></section>
-      <section class="rc-section rc-nutrition"><h2>КБЖУ</h2><p class="rc-muted">На одну порцию</p><div data-rc-nutrition>${nutrition(recipe.nutrition)}</div></section>
+      <section class="rc-section rc-nutrition"><h2>КБЖУ</h2><p class="rc-muted">На одну порцию</p><div data-rc-nutrition>${nutrition(recipe.nutrition,recipe.nutritionState,recipe.nutritionRetryAvailable)}</div></section>
       <section class="rc-section rc-tags"><h2>Теги</h2><div class="rc-tag-list">${(recipe.tags||[]).map(tag=>`<span>${esc(tag)}</span>`).join('')}</div>${button('tags','Добавить теги','plus')}</section></div>
       <button class="rc-ask" type="button" data-rc="ask" aria-label="Спросить о рецепте">${icon('magic')}<span>Спросить</span></button><p class="rc-status rc-sr" aria-live="polite"></p>
     </article>`;
   }
-  function nutrition(n){
+  function nutrition(n,state,retry){
+    if (!n && state==='pending') return '<p class="rc-nutrition-pending" role="status">Считаем КБЖУ на порцию…</p>';
+    if (!n && state==='failed') return '<p role="status">Не удалось рассчитать КБЖУ.</p>'+(retry?button('retryNutrition','Повторить расчёт','magic'):'');
+    if (!n && state==='paused') return button('refreshNutrition','Проверить готовность','magic');
     if(!n)return button('nutrition','Рассчитать КБЖУ','magic');
-    return `<div class="rc-nutrition-values">${[['calories','ккал'],['protein','белки, г'],['fat','жиры, г'],['carbs','углеводы, г']].map(([key,label])=>`<span><strong>${number(n[key])}</strong><small>${label}</small></span>`).join('')}</div><details class="rc-nutrition-note"><summary>${n.source==='recipe'?'Из исходного рецепта':'Примерный расчёт'}</summary><p>${esc((n.assumptions||[]).join(' ')||'Значения относятся к одной порции.')}</p></details>`;
+    return `<div class="rc-nutrition-values">${[['calories','ккал'],['protein','белки, г'],['fat','жиры, г'],['carbs','углеводы, г']].map(([key,label])=>`<span><strong>${number(n[key])}</strong><small>${label}</small></span>`).join('')}</div><details class="rc-nutrition-note"><summary>${n.source==='recipe'?'Из исходного рецепта':'Примерный расчёт'}</summary><p>${esc((n.assumptions||[]).join(' ')||'Значения относятся к одной порции.')}</p></details>`+
+      (state==='failed' ? '<p role="status">Не удалось уточнить количество ингредиентов.</p>'+(retry?button('retryNutrition','Повторить расчёт','magic'):'') : '');
   }
   function mount(element,recipe,hooks,initial={}){
     const card=element.querySelector('.rc-card'),scroll=element.querySelector('.rr-card-sheet')||element;
@@ -96,8 +100,23 @@
     const input=card.querySelector('[data-rc-photo]');input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;void run(card.querySelector('[data-rc=photo]'),async()=>{const image=await hooks.photo(file);if(image){const hero=card.querySelector('.rc-hero');hero.querySelector('img')?.remove();hero.querySelector(':scope>span')?.remove();const img=document.createElement('img');img.src=image;img.alt=recipe.title;hero.prepend(img);hero.classList.remove('rc-without-photo');}}).finally(()=>{input.value='';});});
     const note=card.querySelector('#rc-note'),save=card.querySelector('.rc-note-save');note.addEventListener('input',()=>{save.hidden=note.value===String(recipe.notes||'');});
     card.querySelector('.rc-note-form').addEventListener('submit',event=>{event.preventDefault();const value=note.value;void run(save,async()=>{await hooks.saveNotes(value);recipe.notes=value;save.hidden=note.value===value;});});
+    const block=card.querySelector('[data-rc-nutrition]');
+    const showNutrition=(value)=>{
+      const originalServings=recipe.servings;
+      Object.assign(recipe,value);
+      block.innerHTML=nutrition(recipe.nutrition,recipe.nutritionState,recipe.nutritionRetryAvailable);
+      if (value.ingredients) {
+        if (!servings || servings===originalServings) servings=recipe.servings;
+        updateServings();
+        if (recipe.servings) card.querySelector('.rc-serving-note')?.remove();
+      }
+    };
+    const watch=['pending','failed'].includes(recipe.nutritionState) ? window.RecipeDetail.watchNutrition(element,recipe,hooks.pollNutrition,showNutrition,
+      ()=>{block.innerHTML=nutrition(recipe.nutrition,'paused');},message=>report(message)) : null;
+    hooks.retryNutrition=()=>watch?.retry();
+    hooks.refreshNutrition=()=>watch?.refresh();
     const onScroll=()=>card.classList.toggle('rc-scrolled',scroll.scrollTop>140);scroll.addEventListener('scroll',onScroll,{passive:true});onScroll();
-    return {dispose:()=>scroll.removeEventListener('scroll',onScroll),servings:()=>servings,setNutrition:n=>{card.querySelector('[data-rc-nutrition]').innerHTML=nutrition(n);},sync:details=>{
+    return {dispose:()=>{watch?.dispose();scroll.removeEventListener('scroll',onScroll);},servings:()=>servings,setNutrition:n=>{card.querySelector('[data-rc-nutrition]').innerHTML=nutrition(n);},sync:details=>{
       Object.assign(meta,details);updateMeta();
       if(Object.hasOwn(details,'photo')){const hero=card.querySelector('.rc-hero'),url=details.photo?.dataUrl||originalImage;hero.querySelector('img')?.remove();hero.querySelector(':scope>span')?.remove();if(url){const image=document.createElement('img');image.src=url;image.alt=recipe.title;hero.prepend(image);hero.classList.remove('rc-without-photo');}else{const label=document.createElement('span');label.textContent='Добавь фото блюда';hero.prepend(label);hero.classList.add('rc-without-photo');}}
     }};

@@ -101,3 +101,8 @@
 .rc-save-feedback+.rc-save-feedback{bottom:calc(72px + env(safe-area-inset-bottom))}
 @media(min-width:520px){.rc-hero{height:340px}.rc-heading{padding-top:30px}.rc-heading h1{font-size:30px}.rc-section,.rc-personal{padding-inline:22px}.rc-ingredient,.rc-step-list>li{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.rc-toolbar{transition:none}}
+
+.rc-nutrition-pending { display:flex;align-items:center;gap:.55rem;color:var(--muted,#626761) }
+.rc-nutrition-pending::before { content:"";width:.75rem;height:.75rem;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rc-nutrition-turn 1.4s linear infinite }
+@keyframes rc-nutrition-turn { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { .rc-nutrition-pending::before { animation:none } }

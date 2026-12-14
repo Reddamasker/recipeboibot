@@ -39,5 +39,64 @@
       <section class="recipe-panel steps-panel" data-recipe-section="steps"><div class="recipe-panel-head"><div><span class="section-kicker">По порядку</span><h2>Как готовить</h2></div><span>${r.steps?.length || 0}</span></div><div class="step-list">${steps}</div></section>
       ${r.notes ? `<section class="recipe-panel note-panel"><div class="recipe-panel-head"><div><span class="section-kicker">Личное</span><h2>Заметки</h2></div></div><p>${escape(r.notes)}</p></section>` : ''}</div>${slots.actions ?? actions(r)}</article>`;
   }
-  globalThis.RecipeDetail = Object.freeze({ render, ingredients, escape, back, actions });
+  function watchNutrition(element, recipe, load, show, pause, report) {
+    let timer, polls=0, errors=0, disposed=false, checking=false;
+    const schedule=()=>{
+      clearTimeout(timer);
+      if (disposed || !element.isConnected || document.hidden || recipe.nutritionState!=='pending') return;
+      if (polls>=60 || errors>=3) { pause();return; }
+      timer=setTimeout(()=>check(false),Math.min(8000,1500+polls*500));
+    };
+    async function check(retry) {
+      if (checking || disposed || !element.isConnected || document.hidden) return;
+      checking=true;
+      try {
+        const value=await load(retry);
+        if (!disposed && element.isConnected) show(value);
+        errors=0;
+      } catch {
+        errors++;
+        if (retry && !disposed) report('Не удалось отправить запрос. Попробуйте ещё раз.');
+      } finally { checking=false;polls++;schedule(); }
+    }
+    const resume=retry=>{polls=0;errors=0;return check(retry);};
+    document.addEventListener('visibilitychange',schedule);
+    schedule();
+    return { retry:()=>resume(true),refresh:()=>resume(false),dispose:()=>{
+      disposed=true;clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);
+    }};
+  }
+
+  function observeNutrition(element,recipe,load,shared) {
+    if (!['pending','failed'].includes(recipe.nutritionState)) return;
+    const stat=element.querySelector('.detail-nutrition');
+    const action=(text,handler)=>{
+      const button=document.createElement('button');button.type='button';button.textContent=text;
+      button.onclick=handler;stat.append(button);
+    };
+    const show=value=>{
+      Object.assign(recipe,value);
+      if (recipe.nutrition) {
+        const preview=document.createElement('div');preview.innerHTML=render(recipe);
+        stat.replaceChildren(...preview.querySelector('.detail-nutrition').childNodes);
+        if (!shared && recipe.nutritionRetryAvailable) action('Повторить расчёт',watch.retry);
+        if (!element.querySelector('.nutrition-note')) {
+          const note=preview.querySelector('.nutrition-note');if (note) stat.parentElement.after(note);
+        }
+      } else {
+        stat.textContent=recipe.nutritionState==='pending'?'Считаем КБЖУ на порцию…':'Не удалось рассчитать КБЖУ.';
+        stat.classList.toggle('detail-nutrition-pending',recipe.nutritionState==='pending');
+        if (!shared && recipe.nutritionRetryAvailable) action('Повторить расчёт',watch.retry);
+      }
+      if (recipe.nutrition) stat.classList.remove('detail-nutrition-pending');
+      if (value.ingredients) element.querySelector('[data-recipe-ingredients]').innerHTML=ingredients(recipe);
+    };
+    const watch=watchNutrition(element,recipe,load,show,()=>{
+      stat.textContent='';action('Проверить готовность',watch.refresh);
+    },message=>{stat.prepend(document.createTextNode(message+' '));});
+    show(recipe);
+    const previous=element.onDispose;element.onDispose=()=>{watch.dispose();previous?.();};
+  }
+
+  globalThis.RecipeDetail = Object.freeze({ render, ingredients, escape, back, actions, watchNutrition, observeNutrition });
 })();
