@@ -1385,9 +1385,11 @@ function recipeDetail(r, { shared = false, suggestion = null, engagement = null 
       intro: sharedIntro, back: backButton, actions
     }
   }) + `<div class="recipe-context">${context}</div>`, `recipe-detail recipe-detail-sheet${shared ? ' shared-recipe-sheet' : ''}`, !shared);
-  if (r.nutritionState) window.RecipeDetail.observeNutrition(el,r,retry=>shared
-    ? publicApi('/api/shares/'+encodeURIComponent(location.pathname.split('/').at(-1)),{signal:AbortSignal.timeout(12000)})
-    : api('/api/recipes/'+encodeURIComponent(r.id)+'/nutrition',{signal:AbortSignal.timeout(12000),...(retry?{method:'POST',body:'{}'}:{})}),shared);
+  if (['pending','failed'].includes(r.nutritionState)) {
+    import('/video-nutrition-ui.js?v=1').then(()=>{
+      if (el.isConnected) window.VideoNutrition.observeLegacy(el,r,shared,api,publicApi);
+    }).catch(()=>{el.querySelector('.detail-nutrition').textContent='Обновите страницу для проверки КБЖУ.';});
+  }
   if (suggestion) el.querySelector('.recipe-detail-sheet').dataset.suggestionId = suggestion.id;
   if (!shared) observeEngagement(el.querySelector('.recipe-detail-sheet'), r.recipeViewToken, engagement, true);
   if (imagePending) void waitForSuggestionImage(suggestion.id, el);
@@ -1468,9 +1470,7 @@ async function openSharedRecipe(token) {
   } catch (error) {
     root.innerHTML = `<main class="outside"><div class="brand-mark">!</div><h1>Рецепт недоступен</h1><p>${esc(error.message)}</p><a class="primary accent" href="${esc(globalThis.window?.RecipePlatform?.botUrl('dinner') || 'https://t.me/Recipeboibot?start=dinner')}" style="text-decoration:none">Открыть сервис ↗</a></main>`;
   } finally {
-    // Telegram's in-app browser exposes its WebView bridge even for public links.
-    // Mark this route as rendered so the Mini App startup watchdog does not
-    // replace a successfully opened shared recipe with its timeout screen.
+    // Public links may also run inside the Telegram WebView.
     window.__miniRendered = true;
   }
 }

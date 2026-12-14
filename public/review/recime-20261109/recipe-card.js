@@ -111,7 +111,7 @@
         if (recipe.servings) card.querySelector('.rc-serving-note')?.remove();
       }
     };
-    const watch=['pending','failed'].includes(recipe.nutritionState) ? window.RecipeDetail.watchNutrition(element,recipe,hooks.pollNutrition,showNutrition,
+    const watch=['pending','failed'].includes(recipe.nutritionState) ? window.VideoNutrition.watchNutrition(element,recipe,hooks.pollNutrition,showNutrition,
       ()=>{block.innerHTML=nutrition(recipe.nutrition,'paused');},message=>report(message)) : null;
     hooks.retryNutrition=()=>watch?.retry();
     hooks.refreshNutrition=()=>watch?.refresh();
