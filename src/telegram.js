@@ -86,7 +86,15 @@ async function sendChatGenerationDisabled(chatId, userId, { refused = true, grou
     ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {});
 }
 
-const dishTransport = { send, webAppUrl, answer:(id,text) => telegram('answerCallbackQuery', { callback_query_id:id, ...(text?{text}:{}) }) };
+const dishTransport = { send, webAppUrl,
+  async update(chatId, messageId, text, markup) {
+    if (!messageId) return send(chatId,text,{reply_markup:markup});
+    try { return await telegram('editMessageText',{chat_id:chatId,message_id:messageId,text,parse_mode:'HTML',reply_markup:markup}); }
+    catch (error) {
+      if (!(error.telegramStatus===400 && /message is not modified/i.test(error.message))) throw error;
+    }
+  },
+  answer:(id,text) => telegram('answerCallbackQuery', { callback_query_id:id, ...(text?{text}:{}) }) };
 
 async function sendCollectionEntry(chatId, userId, importEntry = false) {
   const previous = getPendingIntent(userId);

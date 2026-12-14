@@ -60,6 +60,7 @@ test('one personal generation for repeated presses, explicit idempotent save and
   for (const key of ['clicked','started','ready','saved','calls','offered'])assert.equal(report[key],1,key);
   assert.equal(report.input,17);assert.equal(report.output,29);
   assert.equal(productReport([other]).catalogGeneration.calls,0);
+  assert.equal(validCatalogGenerationReport({...report,unmetered:2}),false);
   db.prepare("UPDATE search_offers SET created_at='2000-01-01' WHERE id=?").run(ref);
   await assert.rejects(generateMissingDish(user.id,ref),{status:404});
 });
@@ -95,6 +96,17 @@ test('confirmed failure requires a new attempt number, refusal cannot be replaye
   await assert.rejects(generateMissingDish(id,offerForMissingDish(id,'Оливье'),0,assert.fail),{status:409});
 });
 
+test('different offers share the server AI rate limit, while retries of a ready card remain free',async()=>{
+  const {id}=newUser();startTrial(id);
+  const ref=offerForMissingDish(id,dish);
+  await generateMissingDish(id,ref,0,generator());
+  for(let n=0;n<7;n++){
+    const another=offerForMissingDish(id,'Северная похлёбка '+n);
+    await generateMissingDish(id,another,0,()=>{throw Error('fixture');});
+  }
+  await assert.rejects(generateMissingDish(id,offerForMissingDish(id,'Лунное соте'),0,assert.fail),{status:429});
+  assert.equal((await generateMissingDish(id,ref,0,assert.fail)).state,'ready');
+});
 test('public search handoff keeps the original query and becomes bound to the first bot account',async()=>{
   const a=newUser(),b=newUser(),input={platform:'telegram',flowId:randomUUID(),sessionId:randomUUID(),searchQuery:dish};
   const link=createCatalogHandoff(input);
@@ -117,6 +129,7 @@ test('authenticated name search, free positive results and immutable offer query
     const {generation:g}=await search(dish);
     assert.equal(g.state,'offered');
     const path=url+'/api/catalog-generation/'+g.ref+'/create';
+    assert.equal((await fetch(path,{headers:headers(user)})).status,405);
     assert.equal((await fetch(path,{method:'POST',headers:headers(other),body:'{}'})).status,404);
     assert.equal((await fetch(path,{method:'POST',body:'{}'})).status,401);
     assert.equal(db.prepare('SELECT count(*) n FROM provider_requests WHERE user_id=?').get(user.id).n,0);

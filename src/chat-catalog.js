@@ -118,6 +118,7 @@ export async function handleDishCallback(cb,transport) {
           message = 'Создано с ИИ · '+view.recipe.title.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
           rows[0] = [link('Открыть рецепт',transport.webAppUrl({view:'discover',chatRef:ref,generated:'1'}))];
           if (!view.saved) rows.push([{text:'Сохранить',callback_data:'dish:save:0:'+ref}]);
+          rows.push([link('Уточнить поиск',url)]);
         } else if (view.state==='locked') {
           message = 'Первый рецепт готов. Ингредиенты и шаги откроются с пробным периодом или подпиской.';
           rows.unshift([link('Открыть рецепт',transport.webAppUrl({view:'benefits'}))]);
@@ -131,7 +132,7 @@ export async function handleDishCallback(cb,transport) {
       if (error.status===404) rows.length=0;
       if (error.status===402) rows.unshift([link('Условия доступа',transport.webAppUrl({view:'offer'}))]);
     }
-    await transport.send(chatId,message,rows.length?{reply_markup:{inline_keyboard:rows}}:{});
+    await transport.update(chatId,cb.message.message_id,message,{inline_keyboard:rows});
     assertMaxDeliveryAvailable();
     if (ready) generationEvent(user.id,ref,'delivered');
     return true;

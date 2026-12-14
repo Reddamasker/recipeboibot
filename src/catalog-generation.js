@@ -27,9 +27,16 @@ export function generationAccessText(userId) {
 
 export function offerForMissingDish(userId, query) {
   // A repeated submit or alternate entry for the same title reopens the same operation.
-  const prior = db.prepare(`SELECT s.id FROM search_offers s JOIN catalog_generation_offers g USING(id)
+  const prior = db.prepare(`SELECT s.id,g.state,g.suggestion_id FROM search_offers s JOIN catalog_generation_offers g USING(id)
     WHERE user_id=? AND query=? AND created_at>? ORDER BY created_at DESC LIMIT 1`).get(userId, query, new Date(Date.now()-day).toISOString());
-  if (prior) return prior.id;
+  if (prior && prior.state!=='ready') return prior.id;
+  if (prior) {
+    const saved=getRecipeSuggestion(userId,prior.suggestion_id);
+    if (saved) {
+      try { assertSuggestionCurrent(userId,saved); return prior.id; }
+      catch (error) { if(error.status!==422)throw error; }
+    }
+  }
   const ref = createSearchOffer(userId, query);
   db.prepare('INSERT INTO catalog_generation_offers(id) VALUES(?)').run(ref);
   generationEvent(userId,ref,'issued');
@@ -45,20 +52,20 @@ function owned(userId, ref) {
   if (!row) throw expired();
   return {...offer,...row};
 }
-function suggestionFor(userId, offer) {
-  const value = getRecipeSuggestion(userId, offer.suggestion_id);
-  if (!value) throw expired();
-  return value;
-}
 export function generationView(userId, ref) {
   const offer = owned(userId, ref);
   if (offer.state === 'ready') {
-    const s = suggestionFor(userId, offer);
+    const s = getRecipeSuggestion(userId,offer.suggestion_id);
+    if(!s)return {state:'stale',message:'Срок карточки истёк. Повтори поиск.'};
     if (!getSubscriptionAccess(userId).active) {
       return {state:'locked', title:s.recipe.title, access:generationAccessText(userId)};
     }
     assertFirstRecipeReadable(userId);
-    assertSuggestionCurrent(userId, s);
+    try { assertSuggestionCurrent(userId,s); }
+    catch(error) {
+      if(error.status!==422)throw error;
+      return {state:'stale',message:'Настройки питания изменились. Повтори поиск с текущими условиями.'};
+    }
     return {state:'ready', recipe:s.recipe, saved:Boolean(s.recipeId)};
   }
   if (offer.state === 'running' && !running.has(ref)) return {state:'interrupted', message:'Подготовка прервалась. Уточни поиск. Повторный запуск по этой кнопке закрыт.'};
@@ -102,7 +109,9 @@ export async function generateMissingDish(userId, ref, attempt = 0, generate = s
 export function saveGeneratedDish(userId, ref) {
   const offer = owned(userId, ref);
   if (offer.state !== 'ready') throw fail(409,'Рецепт ещё не готов.');
-  if (generationView(userId, ref).state !== 'ready') throw fail(402, generationAccessText(userId));
+  const view = generationView(userId,ref);
+  if (view.state === 'locked') throw fail(402, generationAccessText(userId));
+  if (view.state !== 'ready') throw fail(409,view.message || 'Повтори поиск.');
   const result = saveRecipeSuggestion(userId, offer.suggestion_id, () => generationEvent(userId, ref, 'saved'));
   if (!result) throw expired();
   return {saved:true, recipeId:result.id};

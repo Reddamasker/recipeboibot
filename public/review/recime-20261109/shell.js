@@ -629,7 +629,7 @@
     const g=ui.catalog?.generation;
     if(g){
       const label=g.denied || g.state==='locked'?'Посмотреть условия доступа':g.state==='ready'?'Открыть рецепт':g.state==='running'?'Проверить готовность':g.state==='failed'?'Повторить создание':'Создать рецепт с ИИ';
-      const action=['refused','interrupted'].includes(g.state)?'':'<button type="button" data-ai-offer class="d-relax" data-review="generate-dish">'+label+'</button>';
+      const action=['refused','interrupted','stale'].includes(g.state)?'':'<button type="button" data-ai-offer class="d-relax" data-review="generate-dish">'+label+'</button>';
       return '<div class="d-empty"><p role="status">Такого блюда пока нет в каталоге.</p><p>'+esc(g.message||g.access||'Рецепт создан с ИИ.')+'</p>'+action+'<button type="button" class="d-edit" data-review="discovery-edit">Уточнить поиск</button></div>';
     }
     const hint=ui.catalog?.suggestion;
