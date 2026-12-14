@@ -74,9 +74,9 @@ export function startMaxWorker(handleUpdate, { store = maxStore, botId, pollMs =
         if (update) await withMaxDelivery(() => handleUpdate({ ...update, update_id: `max:${item.eventId}` }));
         store.complete(item.eventId);
       } catch (error) {
-        const terminal = isPermanentMaxError(error);
+        let terminal = isPermanentMaxError(error);
         if (terminal) store.fail(item.eventId);
-        else store.retry(item.eventId, item.attempts, retryDelayMs === undefined ? {} : { delayMs: retryDelayMs });
+        else terminal = !store.retry(item.eventId, item.attempts, retryDelayMs === undefined ? {} : { delayMs: retryDelayMs });
         const diagnostic = error instanceof MaxApiError ? { status: error.status, reason: error.reason, providerCode: error.providerCode, apiMethod: error.apiMethod, apiResource: error.apiResource } : {};
         try { onError({ eventId: item.eventId, attempts: item.attempts, terminal, ...diagnostic }); } catch {}
       }
