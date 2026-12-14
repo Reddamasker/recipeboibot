@@ -3423,16 +3423,14 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
   };
   const initialRoute = () => {
     if (name !== 'max') return null;
-    // Called only after /api/me validates SDK initData. All sources below provide
-    // navigation hints, never identity, permissions, or arbitrary destination URLs.
+    // /api/me authenticates first. The payload supplies only a navigation hint.
     const app = sdk();
     const parameter = (source, key) => {
       const values = new URLSearchParams(source || '').getAll(key);
       return values.length === 1 ? values[0] : null;
     };
     const launchLocation = typeof location === 'undefined' ? {} : location;
-    // Older MAX launches append ?WebAppStartParam even if the registered URL
-    // already has a query. Accept that separator for this one bounded hint.
+    // Older MAX clients append a second question mark before WebAppStartParam.
     const launchParameter = source => parameter(String(source || '').replace(/[?#]/g, '&'), 'WebAppStartParam');
     const payloads = [parameter(app?.initData, 'start_param'), app?.initDataUnsafe?.start_param,
       launchParameter(launchLocation.search), launchParameter(launchLocation.hash)];
