@@ -58,7 +58,7 @@ test('link import rejects malformed or unsafe protocols and retains valid source
     assert.equal(f.message.hidden, false); assert.equal(f.focused, f.text);
   }
   const f = fixture('url'); f.text.value = 'https://example.com/recipe'; await f.submit();
-  assert.deepEqual(f.requests[0], ['/api/import', { kind: 'url', value: f.text.value }]);
+  assert.deepEqual(f.requests[0], ['/api/import', { background:true,kind: 'url', value: f.text.value }]);
   assert.deepEqual(f.opened, ['saved']);
 });
 
@@ -78,7 +78,7 @@ test('photo validation handles missing and oversized files, valid photo retains 
   assert.match(f.message.textContent, /6 МБ/); assert.equal(f.requests.length, 0);
   f.file.files = [{ size: 1024, type: 'image/png' }]; f.caption.value = 'Из тетради';
   await f.submit();
-  assert.deepEqual(f.requests[0][1], { kind: 'image', value: 'dGVzdA==', mime: 'image/png', caption: 'Из тетради' });
+  assert.deepEqual(f.requests[0][1], { background:true,kind: 'image', value: 'dGVzdA==', mime: 'image/png', caption: 'Из тетради' });
 });
 
 test('failed request keeps draft, restores controls and succeeds on explicit retry', async () => {
@@ -145,7 +145,7 @@ test('a first imported recipe waits at benefits without fetching its full conten
 
 test('Pinterest short link follows the real import form and opens the saved recipe', async () => {
   const f = fixture('url'); f.text.value = 'https://pin.it/6Tbynf1ND'; await f.submit();
-  assert.deepEqual(f.requests[0], ['/api/import', {kind:'url',value:'https://pin.it/6Tbynf1ND'}]);
+  assert.deepEqual(f.requests[0], ['/api/import', {kind:'url',value:'https://pin.it/6Tbynf1ND',background:true}]);
   assert.deepEqual(f.opened,['saved']); assert.equal(f.closed,1);
 });
 

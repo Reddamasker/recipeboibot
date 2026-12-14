@@ -1,4 +1,6 @@
+import { importAttemptContext } from './import-attempt-context.js';
 import fs from 'node:fs';
+import { catalogGenerationContext } from './product-context.js';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -93,6 +95,25 @@ CREATE TABLE IF NOT EXISTS import_jobs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS import_queue (
+ job_id TEXT PRIMARY KEY REFERENCES import_jobs(id) ON DELETE CASCADE,
+ material BLOB, expires INTEGER, attempts INTEGER NOT NULL DEFAULT 0,
+ budget INTEGER NOT NULL DEFAULT 5, due INTEGER NOT NULL DEFAULT 0,
+ running INTEGER NOT NULL DEFAULT 0, cycle INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS import_queue_due ON import_queue(running,due);
+CREATE TABLE IF NOT EXISTS import_origins (
+ id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES import_jobs(id) ON DELETE CASCADE,
+ chat TEXT, mid TEXT, group_mode INTEGER NOT NULL, existing_recipe INTEGER NOT NULL DEFAULT 0, onboarding INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS import_origins_job ON import_origins(job_id);
+CREATE TABLE IF NOT EXISTS import_notices (
+ origin TEXT NOT NULL REFERENCES import_origins(id) ON DELETE CASCADE,
+ stage TEXT NOT NULL, cycle INTEGER NOT NULL, due INTEGER NOT NULL DEFAULT 0,
+ attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending',
+ PRIMARY KEY(origin,stage,cycle)
+);
+CREATE INDEX IF NOT EXISTS import_notices_due ON import_notices(state,due);
 CREATE TABLE IF NOT EXISTS provider_requests (
   id TEXT PRIMARY KEY,
   user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -174,6 +195,8 @@ function ensureColumn(table, name, definition) {
 ensureColumn('users', 'group_access', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('recipes', 'source_key', 'TEXT');
 ensureColumn('recipes', 'thumbnail_url', 'TEXT');
+ensureColumn('import_queue','flow_id','TEXT');
+ensureColumn('import_origins','onboarding','INTEGER NOT NULL DEFAULT 0');
 ensureColumn('import_jobs', 'source_key', 'TEXT');
 ensureColumn('import_jobs', 'image_count', 'INTEGER');
 ensureColumn('import_jobs', 'source_url', 'TEXT');
@@ -201,6 +224,8 @@ ensureColumn('provider_requests', 'request_id', 'TEXT');
 ensureColumn('provider_requests', 'client_request_id', 'TEXT');
 ensureColumn('provider_requests', 'incomplete_reason', 'TEXT');
 ensureColumn('provider_requests', 'retry_after', 'TEXT');
+ensureColumn('provider_requests', 'catalog_offer_id', 'TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS provider_catalog_offer ON provider_requests(catalog_offer_id) WHERE catalog_offer_id IS NOT NULL');
 ensureColumn('recipe_suggestions', 'request_json', 'TEXT');
 ensureColumn('recipes', 'nutrition_json', 'TEXT');
 ensureColumn('recipes', 'total_minutes', 'INTEGER');
@@ -399,7 +424,7 @@ export function claimImport(userId, { sourceType, sourceKey = null, sourceUrl = 
           const linked = db.prepare('SELECT * FROM recipes WHERE id=? AND user_id=?').get(current.recipe_id, userId);
           if (linked) { db.exec('COMMIT'); return { state: 'existing', recipe: parseRecipe(linked) }; }
         }
-        if (!['failed', 'interrupted'].includes(current.status)) { db.exec('COMMIT'); return { state: 'processing', job: parseJob(current) }; }
+        if (db.prepare('SELECT 1 FROM import_queue WHERE job_id=?').get(current.id) || !['failed', 'interrupted'].includes(current.status)) { db.exec('COMMIT'); return { state: 'processing', job: parseJob(current) }; }
         const at = now();
         db.prepare("UPDATE import_jobs SET status='received',source_type=?,source_url=?,label=?,thumbnail_url=?,error_code=NULL,error_message=NULL,updated_at=? WHERE id=?")
           .run(sourceType, sourceUrl, label, thumbnailUrl, at, current.id);
@@ -418,8 +443,19 @@ export function updateJob(id, status, fields = {}) {
   db.prepare('UPDATE import_jobs SET status=?,recipe_id=COALESCE(?,recipe_id),error_code=?,error_message=?,thumbnail_url=COALESCE(?,thumbnail_url),updated_at=? WHERE id=?')
     .run(status, fields.recipeId || null, fields.errorCode || null, fields.errorMessage ? String(fields.errorMessage).slice(0, 300) : null, fields.thumbnailUrl || null, now(), id);
 }
-export function listImportJobs(userId) { return db.prepare("SELECT * FROM import_jobs WHERE user_id=? AND status IN ('received','fetching','extracting','normalizing') ORDER BY updated_at DESC LIMIT 20").all(userId).map(parseJob); }
-export function interruptActiveJobs() { return db.prepare("UPDATE import_jobs SET status='interrupted',error_code='PROCESS_INTERRUPTED',error_message='Обработка была прервана. Отправьте тот же источник ещё раз — дубль не создастся.',updated_at=? WHERE status IN ('received','fetching','extracting','normalizing')").run(now()).changes; }
+export function listImportJobs(userId) {
+  return db.prepare(`SELECT j.id,j.status,j.label,j.source_type AS sourceType,j.image_count AS imageCount,
+    COALESCE(q.attempts,0) AS attempts,q.due AS nextAttemptAt,COALESCE(q.cycle,0) AS revision,
+    CASE WHEN j.status IN ('failed','interrupted') AND (
+      (q.material IS NOT NULL AND (q.expires IS NULL OR q.expires>?)) OR
+      (q.job_id IS NULL AND j.source_type='url' AND (j.source_url LIKE 'http://_%' OR j.source_url LIKE 'https://_%'))) THEN 1 ELSE 0 END AS canRetry,
+    j.error_code AS errorCode FROM import_jobs j LEFT JOIN import_queue q ON q.job_id=j.id
+    WHERE j.user_id=? AND j.status NOT IN ('ready','removed') ORDER BY j.created_at DESC`).all(Date.now(),userId);
+}
+export function interruptActiveJobs() {
+  return db.prepare(`UPDATE import_jobs SET status='interrupted',error_code='PROCESS_INTERRUPTED',error_message=NULL,updated_at=?
+    WHERE status IN ('received','fetching','extracting','normalizing') AND id NOT IN (SELECT job_id FROM import_queue)`).run(now()).changes;
+}
 export function setPendingIntent(userId, payload) {
   const at = now();
   db.prepare('INSERT INTO pending_intents(user_id,payload_json,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at')
@@ -483,7 +519,7 @@ export function saveSuggestionImage(userId, id, mime, bytes) {
   db.prepare('INSERT INTO recipe_suggestion_images(suggestion_id,mime,bytes) VALUES(?,?,?) ON CONFLICT(suggestion_id) DO NOTHING').run(id, mime, bytes);
   return getRecipeSuggestion(userId, id);
 }
-export function saveRecipeSuggestion(userId, id) {
+export function saveRecipeSuggestion(userId, id, onCreated) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const suggestion = getRecipeSuggestion(userId, id);
@@ -496,6 +532,7 @@ export function saveRecipeSuggestion(userId, id) {
       db.prepare('UPDATE recipes SET thumbnail_url=?,updated_at=? WHERE id=?').run(`${config.appUrl}/recipe-images/${recipe.id}`, now(), recipe.id);
     }
     db.prepare('UPDATE recipe_suggestions SET recipe_id=? WHERE id=?').run(recipe.id, id);
+    onCreated?.();
     db.exec('COMMIT');
     return getRecipe(userId, recipe.id);
   } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -696,8 +733,8 @@ export function matchRecipes(recipes, query, { allowAll = true } = {}) {
 export function searchRecipes(userId, query) { return matchRecipes(listRecipes(userId), query); }
 
 export function recordProviderRequest({ userId, operation, model, inputUnits = 0, outputUnits = 0, reasoningUnits = 0, cachedInputUnits = 0, totalUnits = inputUnits + outputUnits, usageComplete = false, status, providerStatus = null, errorCode = null, errorType = null, errorMessage = null, requestId = null, clientRequestId = null, incompleteReason = null, retryAfter = null }) {
-  db.prepare('INSERT INTO provider_requests(id,user_id,operation,model,input_units,output_units,reasoning_units,cached_input_units,total_units,usage_complete,status,provider_status,error_code,error_type,error_message,request_id,client_request_id,incomplete_reason,retry_after,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(randomUUID(), userId || null, operation, model, inputUnits, outputUnits, reasoningUnits, cachedInputUnits, totalUnits, usageComplete ? 1 : 0, status, providerStatus, errorCode, errorType, errorMessage, requestId, clientRequestId, incompleteReason, retryAfter, now());
+  db.prepare('INSERT INTO provider_requests(id,user_id,operation,model,input_units,output_units,reasoning_units,cached_input_units,total_units,usage_complete,status,provider_status,error_code,error_type,error_message,request_id,client_request_id,incomplete_reason,retry_after,created_at,catalog_offer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(randomUUID(), userId || null, operation, model, inputUnits, outputUnits, reasoningUnits, cachedInputUnits, totalUnits, usageComplete ? 1 : 0, status, providerStatus, errorCode, errorType, errorMessage, requestId, clientRequestId, incompleteReason, retryAfter, now(), catalogGenerationContext.getStore() || null);
 }
 export function providerRequestsToday() { return db.prepare("SELECT COUNT(*) AS count FROM provider_requests WHERE status='ok' AND created_at>=?").get(new Date().toISOString().slice(0, 10)).count; }
 export function aiUsageSummary(userId) {
@@ -721,7 +758,7 @@ export function aiUsageSummary(userId) {
   };
 }
 export function recordAiAttempt() {
-  db.prepare('INSERT INTO ai_reservations VALUES(?,?)').run(randomUUID(), now());
+  db.prepare('INSERT OR IGNORE INTO ai_reservations VALUES(?,?)').run(importAttemptContext.getStore() || randomUUID(), now());
 }
 export function claimUpdate(updateId) {
   const id = String(updateId), at = now();

@@ -1,3 +1,4 @@
+import {drainImportFixture} from '../scripts/check-import-worker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dns from 'node:dns/promises';
@@ -33,7 +34,8 @@ test('chat reports a readable link error and retains the diagnostic on the faile
   });
   t.mock.method(dns, 'lookup', async () => { throw Object.assign(new Error(diagnostic), { code: 'ECONNRESET' }); });
   await handleChatUpdate({ update_id: 100, message: { message_id: 1, chat: { id: from.id, type: 'private' }, from, text: 'https://example.com/recipe' } });
-  assert.match(replies.at(-1), /Не удалось открыть ссылку/);
+  for(let i=0;i<5;i++)await drainImportFixture({attemptAt:Date.now()+i*4000000});
+  assert.match(replies.at(-1), /Не удалось открыть источник/);
   assert.doesNotMatch(replies.join(' '), /socket|TLS|ECONNRESET/);
   assert.equal(db.prepare('SELECT error_code FROM import_jobs WHERE user_id=?').get(user.id).error_code, 'ECONNRESET');
   assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(user.id).n, 0);

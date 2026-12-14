@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 // Lightweight: importing the logger must never open a database or load configuration.
+export const catalogGenerationContext = new AsyncLocalStorage();
 export const productContext = new AsyncLocalStorage();
 export function setPhotoImportCount(count) {
   const current = productContext.getStore();

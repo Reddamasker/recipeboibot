@@ -1,3 +1,4 @@
+import { propagateImportOutage } from './import-attempt-context.js';
 import { videoWorkerEnabled, prepareWithWorker } from './video-worker-client.js';
 import crypto from 'node:crypto';
 import { config } from './config.js';
@@ -66,25 +67,25 @@ const instagramHost = url => ['instagram.com', 'www.instagram.com'].includes(url
 const instagramSharePath = /^\/share\/(?:(?:reel|reels|p|tv)\/)?[a-zA-Z0-9_-]{1,128}\/?$/;
 const instagramPostPath = /^\/(?:[a-zA-Z0-9._]{1,30}\/)?(reel|reels|p|tv)\/([a-zA-Z0-9_-]{1,128})\/?$/;
 
-async function instagramShareLocation(url, readHop) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+async function instagramShareLocation(url, readHop, singleAttempt) {
+  for (let attempt = 0; attempt < (singleAttempt ? 1 : 2); attempt++) {
     try {
       const page = await readHop(url, 128 * 1024);
       const location = page.redirect || metaContent(page.text || '', ['og:url']);
       if (location) return location;
     } catch (error) {
-      if (!isNetworkError(error) && error?.name !== 'TimeoutError') throw error;
+      if (singleAttempt || !isNetworkError(error) && error?.name !== 'TimeoutError') throw error;
     }
     // A connection reset or an empty preview can be transient. Only repeat
     // this public GET, never the recipe extraction or a rejected redirect.
-    if (!attempt) await new Promise(resolve => setTimeout(resolve, 250));
+    if (!attempt && !singleAttempt) await new Promise(resolve => setTimeout(resolve, 250));
   }
   return null;
 }
 
 // A share token is not a media ID. Resolve it before the first-recipe lock,
 // deduplication and the worker handoff. Never persist the token or query string.
-export async function resolveSourceUrl(input, readHop = safeFetchTextHop) {
+export async function resolveSourceUrl(input, readHop = safeFetchTextHop, singleAttempt = false) {
   let url;
   try { url = new URL(String(input).trim()); } catch { return normalizeSourceUrl(input); }
   if (!instagramHost(url) || !['https:', 'http:'].includes(url.protocol) || !instagramSharePath.test(url.pathname)) {
@@ -96,7 +97,7 @@ export async function resolveSourceUrl(input, readHop = safeFetchTextHop) {
       const current = 'https://www.instagram.com' + url.pathname;
       if (visited.has(current)) break;
       visited.add(current);
-      const location = await instagramShareLocation(current, readHop);
+      const location = await instagramShareLocation(current, readHop, singleAttempt);
       if (!location) break;
       url = new URL(location, current);
       if (url.protocol !== 'https:' || !instagramHost(url)) break;
@@ -105,7 +106,8 @@ export async function resolveSourceUrl(input, readHop = safeFetchTextHop) {
       if (!post) break;
       return normalizeSourceUrl(`https://www.instagram.com/${post[1]}/${post[2]}/`);
     }
-  } catch {
+  } catch (error) {
+    if (singleAttempt && (isNetworkError(error) || error?.name === 'TimeoutError' || error?.status >= 500)) throw Object.assign(new Error('Instagram временно недоступен.'), {code:'SOURCE_FETCH_TEMPORARY',status:503});
     // Transport errors can contain private share URLs. Return only product copy.
   }
   throw Object.assign(new Error('Не удалось получить публикацию Instagram по короткой ссылке.'), { code: 'INSTAGRAM_SHARE_UNAVAILABLE', status: 422 });
@@ -182,7 +184,7 @@ export async function importText(userId, text, options = {}) {
   const contentKey = photos.length ? photoSourceKey(photos) : sourceKeyForText(text, sourceType);
   const sourceKey = options.sourceKey || contentKey;
   const label = options.label || options.sourceName || (sourceType === 'audio' ? 'Ваше голосовое' : sourceType === 'image' ? 'Фото' : 'Текстовый рецепт');
-  const claim = claimImport(userId, { sourceType, sourceKey, sourceUrl: options.sourceUrl || null, label, thumbnailUrl: options.thumbnailUrl || null });
+  const claim = options.claim || claimImport(userId, { sourceType, sourceKey, sourceUrl: options.sourceUrl || null, label, thumbnailUrl: options.thumbnailUrl || null });
   const existing = outcomeFromClaim(claim); if (existing) { if (existing.state === 'existing') resolveImportFailure(userId, text); return existing; }
   const job = claim.job;
   if (photos.length) db.prepare('UPDATE import_jobs SET image_count=? WHERE id=?').run(photos.length, job.id);
@@ -207,8 +209,8 @@ export async function importUrl(userId, input, adapters = {}, onClaim) {
   return importResolvedUrl(userId, source, adapters, onClaim);
 }
 
-async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
-  const claim = claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
+export async function importResolvedUrl(userId, normalizedSource, adapters, onClaim, claimedJob) {
+  const claim = claimedJob || claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
   const existing = outcomeFromClaim(claim); if (existing) return existing;
   const job = claim.job;
   try {
@@ -218,7 +220,7 @@ async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
       || socialVideo(normalizedSource.url) || pinterestPin(normalizedSource.url) || youtubeVideo(normalizedSource.url);
     const phase = (name, data) => updateJob(job.id, name, data);
     const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()
-      ? await prepareWithWorker(userId, normalizedSource.url, phase)
+      ? await prepareWithWorker(userId, normalizedSource.url, phase, claimedJob?.job.id)
       : await prepareUrlRecipe(userId, normalizedSource, adapters, phase);
     const recipe = createRecipe(userId, prepared);
     const thumbnailUrl = prepared.thumbnailUrl;
@@ -262,6 +264,7 @@ export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase
     normalized = youtubeResult?.recipe || await normalize(input);
     if (social || youtube) validateVideoRecipe(normalized);
   } catch (error) {
+    propagateImportOutage(error);
     if (!source?.readFrames || (error.code !== 'RECIPE_NOT_FOUND' && !retryableVideoResponse(error))) throw error;
     const images = await source.readFrames();
     const evidence = await (adapters.inspectFrames || inspectCookingFrames)({ ...input, images });

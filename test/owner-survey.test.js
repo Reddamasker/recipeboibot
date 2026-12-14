@@ -194,6 +194,9 @@ test('free form issue, cancellation, normal chat handoff, restart, expiry and ac
   await click('activate',state().finished + 14*86400000);
   assert.equal(state().step,'expired');
   await click('restart'); await click('yes'); await click('find'); await click('ok'); await click('write');
+  assert.equal(await handleOwnerSurvey(reply('/start'),telegram,app),false);
+  assert.equal(state().prompt,null);
+  await click('write');
   await handleOwnerSurvey(reply('/cancel'),telegram,app);
   assert.equal(state().skipped,1);
   assert.equal(await handleOwnerSurvey({message:{chat,from:owner,text:'борщ'}},telegram,app),false);

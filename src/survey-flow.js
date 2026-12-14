@@ -1,3 +1,8 @@
+// A start command belongs to the bot even when sent as a reply to a survey prompt.
+export function surveyReplyTo(message) {
+  return /^\/start(?:@[A-Za-z0-9_]+)?$/i.test(message.text?.trim()) ? null : message.reply_to_message;
+}
+
 import { randomBytes } from 'node:crypto';
 import { getSubscriptionAccess, monthsAfter } from './subscriptions.js';
 import { surveyGoals, surveySources, surveyInvitation, surveySecondInvitation, surveyComments, surveyGifts, surveyResults } from './survey-copy.js';
