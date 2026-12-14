@@ -317,3 +317,13 @@ test('authorization failures and mutations with an unreadable response are never
   await assert.rejects(f.client.api('/api/import', { method: 'POST' }));
   assert.deepEqual(f.requests.map(({ path }) => path), ['/api/me', '/api/library', '/api/import']);
 });
+
+test('MAX restores the three welcome goals from the app button payload',async()=>{
+  for(const [view,entry] of [['discover','today'],['discover','dish'],['meal-plan','week']]){
+    const f=await bootFixture({route:{view,entry},unsafe:false});
+    assert.equal(f.location.searchParams.get('view'),view);
+    assert.equal(f.location.searchParams.get('entry'),entry);
+  }
+  const f=await bootFixture({route:{view:'collection',entry:'week'},unsafe:false});
+  assert.equal(f.location.searchParams.has('entry'),false);
+});

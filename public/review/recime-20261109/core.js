@@ -3426,16 +3426,14 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
       const match=/^recipe_([a-f0-9-]{36})$/.exec(sdk()?.initDataUnsafe?.start_param || '');
       return match?{recipe:match[1]}:null;
     }
-    // Called only after /api/me validates SDK initData. All sources below provide
-    // navigation hints, never identity, permissions, or arbitrary destination URLs.
+    // /api/me authenticates first. The payload supplies only a navigation hint.
     const app = sdk();
     const parameter = (source, key) => {
       const values = new URLSearchParams(source || '').getAll(key);
       return values.length === 1 ? values[0] : null;
     };
     const launchLocation = typeof location === 'undefined' ? {} : location;
-    // Older MAX launches append ?WebAppStartParam even if the registered URL
-    // already has a query. Accept that separator for this one bounded hint.
+    // Older MAX clients append a second question mark before WebAppStartParam.
     const launchParameter = source => parameter(String(source || '').replace(/[?#]/g, '&'), 'WebAppStartParam');
     const payloads = [parameter(app?.initData, 'start_param'), app?.initDataUnsafe?.start_param,
       launchParameter(launchLocation.search), launchParameter(launchLocation.hash)];
@@ -3446,11 +3444,12 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         const input = JSON.parse(new TextDecoder().decode(bytes));
         if (!input || typeof input !== 'object' || Array.isArray(input)) continue;
         const route = {};
-        if (['menu', 'dinner', 'collection', 'discover', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
+        if (['menu', 'dinner', 'collection', 'discover', 'meal-plan', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
         if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
           route.chatRef = input.chatRef;
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
+        if (route.view === 'discover' && ['today', 'dish'].includes(input.entry) || route.view === 'meal-plan' && input.entry === 'week') route.entry = input.entry;
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;
