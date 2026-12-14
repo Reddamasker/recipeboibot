@@ -37,7 +37,7 @@ import { submitFeedback } from './feedback.js';
 import { recordBotStart } from './funnel.js';
 import { parseMaxLandingPayload } from './max-landing-acquisition.js';
 import { landingStartIntent } from './landing-funnel.js';
-import { collectionWelcome, welcomeGoals, collectionSaved, collectionButtonText } from './collection-onboarding.js';
+import { collectionWelcome, chatWelcomeGoals, collectionSaved, collectionButtonText } from './collection-onboarding.js';
 import { maxApiCall, maxChatCall } from './max-client.js';
 import { safeFetchBuffer } from './security.js';
 import { inspectMaxAudio } from './max-media.js';
@@ -103,7 +103,7 @@ async function sendCollectionEntry(chatId, userId, importEntry = false) {
   const url = webAppUrl({ view: 'collection' });
   const buttons = importEntry
     ? [[{ text: collectionButtonText, web_app: { url } }]]
-    : welcomeGoals.map(({ text, view, entry }) => [{ text, web_app: { url: webAppUrl({ view, entry }) } }]);
+    : chatWelcomeGoals.map(({ text, view, entry }) => [{ text, web_app: { url: webAppUrl({ view, entry }) } }]);
   identifyProductStep(importEntry ? 'import' : 'home');
   await send(chatId, importEntry ? '<b>Добавить рецепт</b>\n\nПришли ссылку, фото или текст рецепта. Можно переслать сообщение или продиктовать рецепт голосом.\n\nЯ обработаю его и добавлю в твою коллекцию.\n\nДля отмены — /cancel.' : collectionWelcome, url ? { reply_markup: { inline_keyboard: buttons } } : {});
   recordProduct(userId, 'chat_prompt_delivered', { step: importEntry ? 'import' : 'home' });
