@@ -13,6 +13,7 @@ const { db, upsertTelegramUser } = await import('../src/db.js');
 const user = upsertTelegramUser({ id: 910026, first_name: 'Test' });
 test.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 const recipe = { title: 'Салат', ingredients: [{ name: 'рыба' }], steps: [{ text: 'Нарезать рыбу.' }] };
+const frame = fs.readFileSync(new URL('../public/assets/dinner/pollock-marinade.jpg', import.meta.url));
 
 test('OK native video keeps its own identity and reads the author description', async () => {
   const url = 'https://ok.ru/video/17068200628613';
@@ -33,7 +34,7 @@ test('null step triggers frame reading before saving, repeated source returns th
   let calls = 0, frames = 0;
   const adapters = {
     inspectFrames: async () => 'Нарезают рыбу.',
-    extractSocial: async url => ({ url, text: 'Описание приготовления блюда. '.repeat(5), warnings: [], readFrames: async () => { frames++; return [{ seconds: 1 }]; } }),
+    extractSocial: async url => ({ url, text: 'Описание приготовления блюда. '.repeat(5), warnings: [], readFrames: async () => { frames++; return [{ seconds: 1, buffer: frame }]; } }),
     normalize: async input => { calls++; return input.images ? recipe : { ...recipe, steps: [{ text: 'null' }] }; }
   };
   const url = 'https://vkvideo.ru/clip-21_456249482';

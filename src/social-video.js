@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { config } from './config.js';
 import { transcribeMedia } from './openai.js';
 import { safeFetchText } from './security.js';
+import { pageThumbnail } from './video-cover.js';
 
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 90000;
@@ -186,10 +187,11 @@ export async function extractSocialVideoSource(input, adapters = {}) {
   if (!video) throw sourceError('Это не ссылка Instagram, TikTok, VK Video или клипа Одноклассников.', 'UNSUPPORTED_SOCIAL_VIDEO');
   const download = adapters.download || downloadPublicVideo;
   if (video.nativeVideo) {
-    let caption;
+    let caption, thumbnailUrl;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const page = await (adapters.fetchText || safeFetchText)(video.url, 96 * 1024, { allowUrl: url => url.href === video.url, prefixOnly: true });
+        thumbnailUrl = pageThumbnail(page.text);
         caption = page.text.match(/<meta\s+(?:property="og:description"|name="description")\s+content="([^"]*)"/i)?.[1]
           ?.replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 12000);
         if (caption?.trim().length >= 80) break;
@@ -197,8 +199,8 @@ export async function extractSocialVideoSource(input, adapters = {}) {
         if (error.status === 400) throw error;
       }
     }
-    if (caption?.trim().length >= 80) return {
-      url: video.url, sourceName: video.label, warnings: ['Использовано описание автора видео.'], text: caption,
+    if (caption?.trim().length >= 80 || adapters.coverOnly) return {
+      url: video.url, sourceName: video.label, thumbnailUrl, warnings: ['Использовано описание автора видео.'], text: caption,
       readFrames: async () => framesFromMedia(await download(video.url))
     };
   }
@@ -211,16 +213,20 @@ export async function extractSocialVideoSource(input, adapters = {}) {
     const embed = video.url + 'embed/captioned/';
     const page = await (adapters.fetchText || safeFetchText)(embed, 2 * 1024 * 1024, { allowUrl: url => url.href === embed });
     const block = page.text.match(/<div\b[^>]*\bclass=["']Caption["'][^>]*>([\s\S]*?)<\/div>/i)?.[1];
+    const thumbnailUrl = pageThumbnail(page.text);
+    const alternateThumbnailUrl = `https://www.instagram.com/p/${video.id}/media/?size=l`;
+    if (adapters.coverOnly) return { url: video.url, thumbnailUrl, alternateThumbnailUrl };
     if (!block) throw error;
     const author = block.match(/<a\b[^>]*>\s*([\w.]{1,30})\s*<\/a>/i)?.[1];
     const caption = block.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim().slice(0, 12000);
     if (caption.length < 80) throw error;
     return {
-      url: video.url, sourceName: author ? `Instagram · ${author}` : 'Instagram', thumbnailUrl: null,
+      url: video.url, sourceName: author ? `Instagram · ${author}` : 'Instagram', thumbnailUrl, alternateThumbnailUrl,
       warnings: ['Рецепт извлечён из подписи автора к ролику Instagram.'],
       text: `Подпись автора:\n${caption}\n\nИспользуй только указанные ингредиенты и действия. Если в подписи несколько отдельных блюд, извлеки первый полный рецепт. Не объединяй ингредиенты и шаги разных блюд.`
     };
   }
+  if (adapters.coverOnly) return { thumbnailUrl: media.info?.thumbnailUrl, readFrames: () => framesFromMedia(media) };
   let transcript = '';
   try { transcript = String(await transcribe({ userId: adapters.userId || null, buffer: media.buffer, mime: media.mime, filename: media.filename })).trim(); }
   catch (error) { if (!adapters.visualFallback) throw error; }

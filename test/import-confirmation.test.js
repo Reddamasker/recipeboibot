@@ -43,15 +43,21 @@ if (!platform) {
   const message = { from, chat: { id: from.id, type: 'private' }, text: 'https://youtu.be/abcd1234XYZ' };
   const saved = () => db.prepare("SELECT r.id FROM recipes r JOIN import_jobs j ON j.recipe_id=r.id WHERE j.status='ready' AND r.status='ready'").all();
   const attempts = [], delivered = [];
-  let extractions = 0, resets = 1;
+  let extractions = 0, repairs = 0, resets = 1;
   // Emulate the isolated video worker, keeping the real claim, write and response path.
   fs.writeFileSync(database + '.video-worker', '');
   http.request = (options, done) => {
     assert.equal(options.socketPath, database + '.video.sock');
     const req = new EventEmitter();
     req.end = payload => {
+      const { url, coverOnly } = JSON.parse(payload);
+      if (coverOnly) {
+        repairs++;
+        const cover = { mime: 'image/jpeg', base64: fs.readFileSync(new URL('../public/assets/dinner/pollock-marinade.jpg', import.meta.url), 'base64') };
+        done(Readable.from([JSON.stringify({ recipe: { cover } }) + '\n']));
+        return;
+      }
       extractions++;
-      const { url } = JSON.parse(payload);
       const instagram = url.includes('instagram.com');
       if (instagram) assert.equal(url, 'https://www.instagram.com/reel/Media_id1/');
       const recipe = { title: 'Паста', status: 'ready', sourceType: 'url', sourceKey: instagram ? 'instagram:Media_id1' : 'youtube:abcd1234XYZ', sourceUrl: url };
@@ -150,6 +156,9 @@ if (!platform) {
     const again = await importUrlWithAccess(fresh.id, direct);
     assert.equal(again.recipe.id, created.recipe.id);
     assert.equal(extractions, 3);
+    assert.equal(repairs, 3);
+    assert.equal(again.recipe.thumbnailUrl, 'https://recipes.example.test/recipe-images/' + created.recipe.id);
+    assert.equal(db.prepare('SELECT count(*) n FROM recipe_images').get().n, 3);
     console.log('confirmation checks passed', platform);
   } finally {
     db.close();

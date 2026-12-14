@@ -1,7 +1,7 @@
 import { videoWorkerEnabled, prepareWithWorker } from './video-worker-client.js';
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { claimImport, createRecipe, updateJob } from './db.js';
+import { claimImport, createRecipe, finishUrlImport, getRecipe, updateJob } from './db.js';
 import { retryableVideoResponse, inspectCookingFrames, normalizeRecipe, normalizeVideoRecipe } from './openai.js';
 import { safeFetchText, safeFetchTextHop } from './security.js';
 import { youtubePlaylist, youtubeVideo, extractYoutubePlaylist, YOUTUBE_PLAYLIST_LIMIT } from './youtube.js';
@@ -9,6 +9,8 @@ import { validateVideoRecipe } from './video-recipe-validation.js';
 import { socialVideo, extractSocialVideoSource } from './social-video.js';
 import { extractYoutubeRecipe } from './youtube-recipe.js';
 import { pinterestPin, extractPinterestRecipe } from './pinterest.js';
+import { downloadYoutubeMedia } from './youtube-media.js';
+import { videoCover } from './video-cover.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { recipePhotos, photoSourceKey } from './photo-sources.js';
 import { db } from './db.js';
@@ -28,7 +30,16 @@ export function importTextWithAccess(userId, text, options = {}) {
 }
 export async function importUrlWithAccess(userId, input, onClaim) {
   const source = await resolveSourceUrl(input);
-  return withFirstRecipe(userId, `import-url:${source.sourceKey}`, () => importResolvedUrl(userId, source, {}, onClaim), result => ['created', 'existing'].includes(result.state));
+  let ran = false;
+  const result = await withFirstRecipe(userId, `import-url:${source.sourceKey}`, () => {
+    ran = true;
+    return importResolvedUrl(userId, source, {}, onClaim);
+  }, result => ['created', 'existing'].includes(result.state));
+  if (!ran && result?.recipe?.id && isVideoSource(source)) {
+    const saved = getRecipe(userId, result.recipe.id);
+    if (saved?.status === 'ready') return { ...result, recipe: await repairVideoCover(userId, saved, source, {}) };
+  }
+  return result;
 }
 
 const decodeHtml = (text) => text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
@@ -202,6 +213,27 @@ export async function importText(userId, text, options = {}) {
   }
 }
 
+function isVideoSource(source) {
+  return /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(source.sourceKey) || Boolean(socialVideo(source.url) || pinterestPin(source.url) || youtubeVideo(source.url));
+}
+
+const coverRepairs = new Map();
+async function repairVideoCover(userId, recipe, source, adapters) {
+  if (recipe.thumbnailUrl?.endsWith('/recipe-images/' + recipe.id)) return recipe;
+  if (coverRepairs.has(recipe.id)) return coverRepairs.get(recipe.id);
+  const task = (async () => {
+    try {
+      const prepared = !Object.keys(adapters).length && videoWorkerEnabled()
+        ? await prepareWithWorker(userId, source.url, () => {}, true)
+        : await prepareVideoCover(source, adapters);
+      if (prepared.cover) return finishUrlImport(userId, prepared, null, recipe.id) || recipe;
+    } catch { /* An optional cover repair must not invalidate an existing import. */ }
+    return recipe;
+  })();
+  coverRepairs.set(recipe.id, task);
+  try { return await task; } finally { coverRepairs.delete(recipe.id); }
+}
+
 export async function importUrl(userId, input, adapters = {}, onClaim) {
   const source = await resolveSourceUrl(input, adapters.readHop);
   return importResolvedUrl(userId, source, adapters, onClaim);
@@ -209,20 +241,23 @@ export async function importUrl(userId, input, adapters = {}, onClaim) {
 
 async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
   const claim = claimImport(userId, { sourceType: 'url', ...normalizedSource, sourceUrl: normalizedSource.url });
-  const existing = outcomeFromClaim(claim); if (existing) return existing;
+  const isVideo = isVideoSource(normalizedSource);
+  const useWorker = isVideo && !Object.keys(adapters).length && videoWorkerEnabled();
+  const existing = outcomeFromClaim(claim);
+  if (existing) {
+    if (existing.state === 'existing' && isVideo) existing.recipe = await repairVideoCover(userId, existing.recipe, normalizedSource, adapters);
+    return existing;
+  }
   const job = claim.job;
   try {
     updateJob(job.id, 'fetching');
     if (onClaim) await onClaim();
-    const isVideo = /^(?:youtube|pinterest|instagram|tiktok|vk|ok):/.test(normalizedSource.sourceKey)
-      || socialVideo(normalizedSource.url) || pinterestPin(normalizedSource.url) || youtubeVideo(normalizedSource.url);
     const phase = (name, data) => updateJob(job.id, name, data);
-    const prepared = isVideo && !Object.keys(adapters).length && videoWorkerEnabled()
+    const prepared = useWorker
       ? await prepareWithWorker(userId, normalizedSource.url, phase)
       : await prepareUrlRecipe(userId, normalizedSource, adapters, phase);
-    const recipe = createRecipe(userId, prepared);
-    const thumbnailUrl = prepared.thumbnailUrl;
-    updateJob(job.id, 'ready', { recipeId: recipe.id, thumbnailUrl });
+    const recipe = finishUrlImport(userId, prepared, job.id);
+    const thumbnailUrl = recipe.thumbnailUrl;
     return { state: 'created', recipe, job: { ...job, status: 'ready', recipeId: recipe.id, thumbnailUrl } };
   } catch (error) {
     updateJob(job.id, 'failed', { errorCode: error.code || 'IMPORT_FAILED', errorMessage: error.message });
@@ -231,13 +266,29 @@ async function importResolvedUrl(userId, normalizedSource, adapters, onClaim) {
   }
 }
 
+// Rehydrate an existing card without transcribing the clip or extracting the recipe again.
+export async function prepareVideoCover(normalizedSource, adapters = {}) {
+  const { url } = normalizedSource;
+  let source;
+  if (pinterestPin(url)) {
+    ({ source } = await extractPinterestRecipe(url, { ...adapters, coverOnly: true }));
+    if (!source.readFrames) return { cover: null };
+  } else if (youtubeVideo(url)) {
+    source = { thumbnailUrl: normalizedSource.thumbnailUrl, readFrames: async () => (await downloadYoutubeMedia(url)).images };
+  } else {
+    source = await (adapters.extractSocial || extractSocialVideoSource)(url, { coverOnly: true });
+  }
+  return { cover: await videoCover(source, adapters.fetchCover) };
+}
+
 // Only the caller owns the import job and commits the finished card.
 export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase) {
   const pin = pinterestPin(normalizedSource.url);
   if (pin) {
-    const { source, recipe: normalized } = await extractPinterestRecipe(pin.url, { userId, onPhase: phase });
+    const { source, recipe: normalized } = await extractPinterestRecipe(pin.url, { ...adapters, userId, onPhase: phase });
     validateVideoRecipe(normalized);
-    return { ...normalized, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl };
+    const cover = source.images ? await videoCover(source, adapters.fetchCover) : null;
+    return { ...normalized, warnings: [...new Set([...(normalized.warnings || []), ...source.warnings])], status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: source.url, sourceKey: normalizedSource.sourceKey, sourceName: 'Pinterest', thumbnailUrl: source.thumbnailUrl, cover };
   }
   const youtube = youtubeVideo(normalizedSource.url);
   const social = socialVideo(normalizedSource.url);
@@ -264,11 +315,18 @@ export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase
   } catch (error) {
     if (!source?.readFrames || (error.code !== 'RECIPE_NOT_FOUND' && !retryableVideoResponse(error))) throw error;
     const images = await source.readFrames();
+    source.images = images;
     const evidence = await (adapters.inspectFrames || inspectCookingFrames)({ ...input, images });
     normalized = await normalizeVideoRecipe({ ...input, images, text: input.text + '\nНаблюдения из кадров: ' + evidence }, normalize);
     validateVideoRecipe(normalized);
     source.warnings = ['Использованы описание и выбранные кадры видео. Проверьте количества.'];
   }
   if (source) normalized.warnings = [...new Set([...(normalized.warnings || []), ...source.warnings])];
-  return { ...normalized, status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: page.url, sourceKey: normalizedSource.sourceKey, sourceName: normalized.sourceName || source?.sourceName || host, thumbnailUrl };
+  let cover;
+  if (source) {
+    source.thumbnailUrl = thumbnailUrl;
+    if (youtube && !source.images?.length) source.readFrames = async () => (await downloadYoutubeMedia(normalizedSource.url, { useEmbedMedia: source.useEmbedMedia })).images;
+    cover = await videoCover(source, adapters.fetchCover);
+  }
+  return { ...normalized, status: 'ready', origin: 'imported', sourceType: 'url', sourceUrl: page.url, sourceKey: normalizedSource.sourceKey, sourceName: normalized.sourceName || source?.sourceName || host, thumbnailUrl, cover };
 }

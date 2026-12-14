@@ -101,30 +101,34 @@ test('short, direct and simultaneous imports share one job and one ready recipe;
   assert.equal(count('import_jobs'), 0);
   const { promise: processing, resolve: started } = Promise.withResolvers();
   const { promise: pause, resolve: resume } = Promise.withResolvers();
-  let extracted = 0;
+  let extracted = 0, claimed = 0;
   const adapters = {
     readHop: async () => ({ redirect: direct }),
     extractSocial: async url => {
       extracted++;
       started(url);
       await pause;
-      return { url, text: 'Описание приготовления блюда. '.repeat(5), warnings: [] };
+      const buffer = fs.readFileSync(new URL('../public/assets/dinner/pollock-marinade.jpg', import.meta.url));
+      return { url, images: [{ buffer }], text: 'Описание приготовления блюда. '.repeat(5), warnings: [] };
     },
     normalize: async () => ({ title: 'Паста', ingredients: [{ name: 'Паста' }], steps: [{ text: 'Отварить пасту.' }] })
   };
-  const first = importUrl(user.id, short, adapters);
+  const onClaim = () => { claimed++; };
+  const first = importUrl(user.id, short, adapters, onClaim);
   assert.equal(await processing, direct);
-  try { assert.equal((await importUrl(user.id, direct, adapters)).state, 'processing'); }
+  try { assert.equal((await importUrl(user.id, direct, adapters, onClaim)).state, 'processing'); }
   finally { resume(); }
   const saved = await first;
   assert.equal(saved.state, 'created');
   assert.equal(saved.recipe.sourceUrl, direct);
   for (const url of [direct, short, short + '2']) {
-    const duplicate = await importUrl(user.id, url, adapters);
+    const duplicate = await importUrl(user.id, url, adapters, onClaim);
     assert.equal(duplicate.state, 'existing');
     assert.equal(duplicate.recipe.id, saved.recipe.id);
   }
   assert.equal(extracted, 1);
+  assert.equal(claimed, 1);
+  assert.ok(saved.recipe.thumbnailUrl.endsWith('/recipe-images/' + saved.recipe.id));
   assert.equal(count('recipes'), 1);
   assert.equal(count('import_jobs'), 1);
   const job = db.prepare('select * from import_jobs where user_id=?').get(user.id);
