@@ -1,3 +1,4 @@
+import { propagateImportOutage } from './import-attempt-context.js';
 import { safeFetchText, safeFetchBuffer } from './security.js';
 import { downloadRecipeVideo } from './youtube-media.js';
 import { findCookingScene, normalizeVideoRecipe, normalizeRecipe, transcribeMedia } from './openai.js';
@@ -58,6 +59,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
     if (!identity?.id || (pin.id && pin.id !== identity.id)) throw unavailable();
     data = parsePinterestPin(page.text, identity.id);
   } catch (error) {
+    propagateImportOutage(error);
     if (error.code?.startsWith('PINTEREST_')) throw error;
     throw unavailable();
   }
@@ -70,6 +72,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
     let media;
     try { media = await (adapters.download || downloadRecipeVideo)(identity, { sceneOverview: true }); }
     catch (error) {
+    propagateImportOutage(error);
       if (error.code?.startsWith('YOUTUBE_')) throw fail(error.message.replaceAll('YouTube', 'Pinterest'), error.code.replace('YOUTUBE_', 'PINTEREST_'));
       throw unavailable();
     }
@@ -112,6 +115,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
     const recipe = data.video ? await normalizeVideoRecipe(input, normalize, adapters.readEvidence) : await normalize(input);
     return { source, recipe };
   } catch (error) {
+    propagateImportOutage(error);
     if (['RECIPE_NOT_FOUND', 'RECIPE_EXTRACTION_INCOMPLETE'].includes(error.code)) throw fail('В описании и изображениях пина Pinterest не удалось прочитать полный рецепт. Пришлите текст или скриншоты с ингредиентами и шагами.', 'PINTEREST_RECIPE_NOT_FOUND');
     throw error;
   }

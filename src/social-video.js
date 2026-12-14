@@ -1,3 +1,4 @@
+import { downloaderRetries, importAttemptContext, propagateImportOutage } from './import-attempt-context.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,7 +93,7 @@ async function runDownloader(url, directory) {
     '--format', 'worst[ext=mp4]/worst[ext=webm]/worst',
     '--output', path.join(directory, 'media.%(ext)s'),
     '--print-json', '--no-progress', '--no-warnings', '--no-cache-dir', '--no-part',
-    '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1', '--extractor-retries', '1', url
+    '--socket-timeout', '15', '--retries', downloaderRetries(), '--fragment-retries', downloaderRetries(), '--extractor-retries', downloaderRetries(), url
   ];
   return new Promise((resolve, reject) => {
     const child = spawn(config.ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -187,13 +188,14 @@ export async function extractSocialVideoSource(input, adapters = {}) {
   const download = adapters.download || downloadPublicVideo;
   if (video.nativeVideo) {
     let caption;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < (importAttemptContext.getStore()?1:2); attempt++) {
       try {
         const page = await (adapters.fetchText || safeFetchText)(video.url, 96 * 1024, { allowUrl: url => url.href === video.url, prefixOnly: true });
         caption = page.text.match(/<meta\s+(?:property="og:description"|name="description")\s+content="([^"]*)"/i)?.[1]
           ?.replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 12000);
         if (caption?.trim().length >= 80) break;
       } catch (error) {
+        propagateImportOutage(error);
         if (error.status === 400) throw error;
       }
     }
@@ -223,7 +225,7 @@ export async function extractSocialVideoSource(input, adapters = {}) {
   }
   let transcript = '';
   try { transcript = String(await transcribe({ userId: adapters.userId || null, buffer: media.buffer, mime: media.mime, filename: media.filename })).trim(); }
-  catch (error) { if (!adapters.visualFallback) throw error; }
+  catch (error) { propagateImportOutage(error); if (!adapters.visualFallback) throw error; }
   const description = String(media.info?.description || '').trim();
   if (!adapters.visualFallback && transcript.length < 20 && description.length < 40) throw sourceError('В ролике не удалось получить речь или текст рецепта.', 'SOCIAL_VIDEO_TEXT_UNAVAILABLE');
   const author = media.info?.uploader ? ` · ${media.info.uploader}` : '';

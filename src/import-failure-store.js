@@ -50,6 +50,7 @@ export function createImportFailureStore(file, { now = Date.now } = {}) {
       return true;
     },
     resolved(userId, text) { const n = db.prepare('DELETE FROM failures WHERE source_key=?').run(keyFor(userId, text)).changes; if (n) count('resolved', n); },
+    discard(userId,text) { const n=db.prepare('DELETE FROM failures WHERE source_key=?').run(keyFor(userId,text)).changes; if(n)count('deleted',n); },
     forget(userId) { return db.prepare('DELETE FROM failures WHERE user_id=?').run(userId).changes; },
     remove(id) { purge(); const n = db.prepare('DELETE FROM failures WHERE id=?').run(id).changes; if (n) count('deleted', n); return n; },
     report() {

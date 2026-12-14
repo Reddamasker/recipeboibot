@@ -51,3 +51,20 @@ test('MAX bridge preserves app entry, reports absent data as null and rejects in
  const bad=structuredClone(snap);bad.all.productAnalytics.platforms[0].appEntry.attempts=-1;
  assert.equal((await merge(bad)).remoteFunnel.status,'error');
 });
+
+test('welcome goals count visible destinations once per account in the chosen cohort and validate MAX data',()=>{
+ const u=user(),other=user();
+ const event={id:randomUUID(),event:'screen_view',step:'goal_today'};
+ const batch={events:[event]};
+ acceptProductEvents(u.id,batch);acceptProductEvents(u.id,batch);
+ acceptProductEvents(u.id,{events:[{...event,id:randomUUID()}]});
+ acceptProductEvents(other.id,{events:[{...event,id:randomUUID(),step:'goal_week'}]});
+ assert.throws(()=>acceptProductEvents(u.id,{events:[{...event,id:randomUUID(),event:'step_submit'}]}));
+ const report=productReport([u]);
+ assert.deepEqual([report.welcomeGoals.goal_today,report.welcomeGoals.goal_dish,report.welcomeGoals.goal_week],[1,0,0]);
+ assert.equal(productReport([{...u,started_at:'2099-01-01'}],true).welcomeGoals.goal_today,0);
+ assert.equal(validProductReport(report),true);
+ const legacy={...report};delete legacy.welcomeGoals;
+ assert.equal(validProductReport(legacy),true);
+ assert.equal(validProductReport({...report,welcomeGoals:{...report.welcomeGoals,goal_week:-1}}),false);
+});
