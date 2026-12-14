@@ -4,7 +4,25 @@ import { normalizeNutrition, estimateNutrition } from './nutrition.js';
 import { recordProduct } from './product-analytics.js';
 import { log } from './log.js';
 
+// A midpoint is a calculation assumption. Keep the author's range visible even
+// when extraction returned a numeric amount without the corresponding comment.
+function preserveSourceRange(item) {
+  const match = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)\s*(кг|мл|г|л|шт\.?|ст\.?\s*л\.?|ч\.?\s*л\.?)(?![\p{L}\d])/iu.exec(item.raw || '');
+  if (!match || /\d/.test(item.raw.replace(match[0],''))) return item;
+  const unitKey = value => String(value || '').toLowerCase().replace(/[.\s]/g,'');
+  if (item.unit && unitKey(item.unit) !== unitKey(match[3])) return item;
+  const from = Number(match[1].replace(',','.')), to = Number(match[2].replace(',','.'));
+  if (!(from>0 && to>=from)) return item;
+  const quantity = Number.isFinite(item.quantity) && from<=item.quantity && item.quantity<=to ? item.quantity : (from+to)/2;
+  const comparable = text => String(text || '').replace(/[–—]/g,'-').replace(/\s/g,'');
+  const comment = [item.comment];
+  if (!comparable(item.comment).includes(comparable(match[0]))) comment.push('В исходном рецепте '+match[0]+'.');
+  if (!/примерн|приблиз|среднее/iu.test(item.comment || '')) comment.push('Для расчёта взято примерное количество.');
+  return { ...item, quantity, unit:item.unit || match[3], comment:comment.filter(Boolean).join(' ') };
+}
+
 export function videoNutritionInput(recipe, job) {
+  recipe={...recipe,ingredients:recipe.ingredients.map(preserveSourceRange)};
   const missing = missingImportAmounts(recipe).length > 0;
   const nutrition = normalizeNutrition(recipe.nutrition, recipe) || cachedNutrition(recipe) || (!missing && estimateNutrition(recipe)) || null;
   const created = job.created_at || db.prepare('SELECT created_at FROM import_jobs WHERE id=?').get(job.id)?.created_at;

@@ -77,3 +77,14 @@ test('source nutrition appears immediately and complete author quantities remain
   const recipe=createRecipe(user.id,{...videoNutritionInput(complete,{created_at:new Date().toISOString()}),status:'ready'});
   assert.equal(recipe.nutritionState,'ready');assert.equal(recipe.nutrition.source,'recipe');assert.equal(await runVideoNutrition(),false);
 });
+
+test('the first card displays the source range and labels its numeric estimate',()=>{
+  for (const quantity of [null,2.5]) {
+    const item={name:'цедра апельсина',raw:'Цедра апельсина — 2–3 г',unit:'г',quantity};
+    const result=videoNutritionInput({...source,ingredients:[item]}, {created_at:new Date().toISOString()});
+    assert.equal(result.ingredients[0].quantity,2.5);
+    assert.match(result.ingredients[0].comment,/2–3 г/);
+    assert.match(result.ingredients[0].comment,/примерное/);
+    assert.equal(result.ingredients[0].raw,item.raw);
+  }
+});
