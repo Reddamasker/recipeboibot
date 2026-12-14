@@ -486,7 +486,7 @@ export function saveSuggestionImage(userId, id, mime, bytes) {
   db.prepare('INSERT INTO recipe_suggestion_images(suggestion_id,mime,bytes) VALUES(?,?,?) ON CONFLICT(suggestion_id) DO NOTHING').run(id, mime, bytes);
   return getRecipeSuggestion(userId, id);
 }
-export function saveRecipeSuggestion(userId, id) {
+export function saveRecipeSuggestion(userId, id, onCreated) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const suggestion = getRecipeSuggestion(userId, id);
@@ -499,6 +499,7 @@ export function saveRecipeSuggestion(userId, id) {
       db.prepare('UPDATE recipes SET thumbnail_url=?,updated_at=? WHERE id=?').run(`${config.appUrl}/recipe-images/${recipe.id}`, now(), recipe.id);
     }
     db.prepare('UPDATE recipe_suggestions SET recipe_id=? WHERE id=?').run(recipe.id, id);
+    onCreated?.();
     db.exec('COMMIT');
     return getRecipe(userId, recipe.id);
   } catch (error) { db.exec('ROLLBACK'); throw error; }

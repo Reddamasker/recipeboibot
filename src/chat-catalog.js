@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { offerForMissingDish, generationEvent, generationView, generationAccessText, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
-import { getPendingIntent, resolvePrivateTelegramUser, setPendingIntent } from './db.js';
+import { createSearchOffer, getPendingIntent, resolvePrivateTelegramUser, setPendingIntent } from './db.js';
 import { catalogSearch } from './web-catalog.js';
 import { identifyProductStep, identifyProductUser, recordProduct } from './product-analytics.js';
 import { assertMaxDeliveryAvailable } from './max-api-error.js';
@@ -55,16 +55,17 @@ async function deliver(userId,chatId,transport,phase,flowId,started,text,buttons
 export async function sendDishResults(userId,chatId,query,transport) {
   const started=Date.now();
   const found=catalogSearch(new URLSearchParams({q:query})).recipes.slice(0,3);
-  const ref=found.length?randomUUID():offerForMissingDish(userId,query);
+  const ref=found.length?randomUUID():createSearchOffer(userId,query);
+  const offerRef=found.length?null:offerForMissingDish(userId,query);
   track(userId,'search',ref);
   const url=dish=>transport.webAppUrl({view:'discover',chatRef:ref,dish});
-  const rows=found.length?found.map(r=>[link(r.title.slice(0,64),url(r.id))]):[[link('Уточнить поиск',url())],[{text:'Создать рецепт с ИИ',callback_data:'dish:ai:0:'+ref}]];
+  const rows=found.length?found.map(r=>[link(r.title.slice(0,64),url(r.id))]):[[link('Уточнить поиск',url())],[{text:'Создать рецепт с ИИ',callback_data:'dish:ai:0:'+offerRef}]];
   const text=found.length?(found.length===1?'Нашёл рецепт. Открой карточку, чтобы посмотреть ингредиенты и шаги.':'Нашёл несколько рецептов. Выбери, какой открыть.')
     :'Такого блюда пока нет в каталоге. '+generationAccessText(userId);
   const available=rows.every(row=>row[0].callback_data || row[0].web_app.url);
   await deliver(userId,chatId,transport,available?(found.length?'matched':'missing'):'error',ref,started,
     available?text:'Не удалось открыть «Подобрать». Попробуй ещё раз позже.',available?rows:[]);
-  if(available && !found.length) generationEvent(userId,ref,'offeredChat');
+  if(available && !found.length) generationEvent(userId,offerRef,'offeredChat');
 }
 
 export async function handleDishText(message,user,text,pending,transport) {

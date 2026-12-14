@@ -252,7 +252,11 @@ async function api(request, response, url) {
     const offer=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref||'') && getSearchOffer(user.id,ref);
     if (!offer || offer.query.length>100) return json(response,404,{error:'Срок поиска истёк. Введи название блюда ещё раз.'});
     const result = catalogSearch(new URLSearchParams({q:offer.query}));
-    if (db.prepare('SELECT 1 FROM catalog_generation_offers WHERE id=?').get(ref)) result.generation = {ref,...generationView(user.id,ref)};
+    const issued = db.prepare('SELECT 1 FROM catalog_generation_offers WHERE id=?').get(ref);
+    if (issued || (!result.total && validDishName(offer.query))) {
+      const offerRef = issued ? ref : offerForMissingDish(user.id,offer.query);
+      result.generation = {ref:offerRef,...generationView(user.id,offerRef)};
+    }
     return json(response,200,{query:offer.query,result});
   }
   response.recipeGateUserId=user.id;

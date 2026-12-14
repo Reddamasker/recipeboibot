@@ -70,6 +70,8 @@ async function chatFixture() {
     assert.equal((await query(id,'POST')).status,405);
     db.prepare("UPDATE search_offers SET created_at='2020-01-01' WHERE id=?").run(ref);
     assert.equal((await query(id)).status,404);
+    const offerRef=(noMatches[1].callback_data||noMatches[1].payload).split(':').at(-1);
+    db.prepare("UPDATE search_offers SET created_at='2020-01-01' WHERE id=?").run(offerRef);
     assert.match((await click(noMatches[1])).text,/Срок предложения истёк/);
   }finally{await new Promise(r=>server.close(r));}
   await msg('/save');

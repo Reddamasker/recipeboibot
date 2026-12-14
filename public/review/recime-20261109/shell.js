@@ -514,7 +514,7 @@
         form.after(content);
         if (!data.result.generation) empty.innerHTML='<p class="r-empty-library" role="status">Такого блюда пока нет в каталоге.</p><p>Попробуй другое название или выбери продукты ниже.</p>';
         RecipeAnalytics?.observe(empty,'screen_view','other',{flowId:ref,results:0});
-        if(data.result.generation)RecipeAnalytics?.observe(empty.querySelector('[data-ai-offer]')||empty,'screen_view','request',{flowId:ref,results:0});
+        if(data.result.generation)RecipeAnalytics?.observe(empty.querySelector('[data-ai-offer]')||empty,'screen_view','request',{flowId:data.result.generation.ref,results:0});
       }else if(!editing)revealResults(rev);
       if (openGenerated && !editing && data.result.generation?.state==='ready') showGenerated(data.result.generation);
     }catch(error){
@@ -573,7 +573,7 @@
     const actions='<div class="detail-actions"><button type="button" class="primary accent" data-save-generated '+(g.saved?'disabled':'')+'>'+(g.saved?'Сохранено':'Сохранить')+'</button><p role="status"></p></div>';
     const el=overlay(RecipeDetail.render({...g.recipe,sourceName:'Создано с ИИ'},{slots:{actions},warningLabel:'Создано с ИИ'}),'recipe-detail recipe-detail-sheet');
     el.querySelector('[data-close]').onclick=closeOverlay;
-    RecipeAnalytics?.observe(el.querySelector('.detail-heading'),'screen_view','recipe',{flowId:g.ref});
+    RecipeAnalytics?.observe(el.querySelector('.detail-heading'),'screen_view','recipe',{flowId:ui.chatFlow||g.ref});
     RecipeAnalytics?.observe(el.querySelector('h1'),'request_visible','request',{flowId:g.ref,presentation:'full',durationMs:Math.max(0,Date.now()-(g.clickedAt||Date.now()))});
     el.querySelector('[data-save-generated]').onclick=async event=>{
       const button=event.currentTarget, status=el.querySelector('.detail-actions [role=status]');

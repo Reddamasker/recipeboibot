@@ -15,7 +15,7 @@ export const validDishName = q => typeof q === 'string' && q.length <= 100 && /^
 db.exec(`CREATE TABLE IF NOT EXISTS catalog_generation_offers (
   id TEXT PRIMARY KEY REFERENCES search_offers(id) ON DELETE CASCADE,
   state TEXT NOT NULL DEFAULT 'offered', attempt INTEGER NOT NULL DEFAULT 0,
-  suggestion_id TEXT, error TEXT, error_status INTEGER
+  suggestion_id TEXT, error TEXT
 );
 CREATE INDEX IF NOT EXISTS search_offers_user_query ON search_offers(user_id,query,created_at)`);
 
@@ -89,8 +89,8 @@ export async function generateMissingDish(userId, ref, attempt = 0, generate = s
       const refused = error.code === 'RECIPE_SAFETY_REFUSAL' || error.errorCode === 'provider_refusal';
       const denied = error.status === 402;
       const message = refused || denied || error.status === 422 ? error.message : 'Не удалось составить рецепт. Можно повторить попытку или уточнить поиск.';
-      db.prepare('UPDATE catalog_generation_offers SET state=?,error=?,error_status=? WHERE id=?')
-        .run(denied?'offered':refused?'refused':'failed', message, error.status || 503, ref);
+      db.prepare('UPDATE catalog_generation_offers SET state=?,error=? WHERE id=?')
+        .run(denied?'offered':refused?'refused':'failed', message, ref);
       generationEvent(userId, ref, denied?'denied':refused?'refused':'failed', Date.now()-start);
       if (denied) throw error;
     }
@@ -103,9 +103,8 @@ export function saveGeneratedDish(userId, ref) {
   const offer = owned(userId, ref);
   if (offer.state !== 'ready') throw fail(409,'Рецепт ещё не готов.');
   if (generationView(userId, ref).state !== 'ready') throw fail(402, generationAccessText(userId));
-  const result = saveRecipeSuggestion(userId, offer.suggestion_id);
+  const result = saveRecipeSuggestion(userId, offer.suggestion_id, () => generationEvent(userId, ref, 'saved'));
   if (!result) throw expired();
-  generationEvent(userId, ref, 'saved');
   return {saved:true, recipeId:result.id};
 }
 
