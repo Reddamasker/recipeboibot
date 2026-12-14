@@ -4982,7 +4982,7 @@ function showForwardGuide(back) {
   }).catch(() => { if(panel.isConnected) { analytics?.event('client_error','forward_guide',{code:'network'}); window.RecipeReview?.forwardGuide('error'); } });
 }
 
-function importSheet(source = 'url', {back, forward} = {}) {
+function importSheet(source = 'url', {back, forward, draftUrl = ''} = {}) {
   if (root.dataset) root.dataset.analyticsStep = 'import';
   state.tab = source === 'social' ? 'url' : source;
   const titles = {social:'Рецепт из соцсети',url:'Рецепт с сайта',image:'Рецепт с фотографии',text:'Рецепт из текста'};
@@ -4993,7 +4993,11 @@ function importSheet(source = 'url', {back, forward} = {}) {
     : '<label class="label" for="source-value">Текст рецепта</label><textarea class="field" id="source-value" placeholder="Ингредиенты и шаги приготовления"></textarea>';
   const el = overlay('<div class="sheet-head"><h2>'+titles[source]+'</h2><button class="icon-btn" data-close aria-label="Закрыть">×</button></div><p class="help">'+hints[source]+'</p><form id="import-form" novalidate class="form-stack"><div id="import-field">'+field+'</div><button class="primary accent" type="submit">Сохранить</button></form>','r-import-form');
   const guide = el.querySelector('[data-forward]');
-  if (guide) guide.onclick = forward || (() => showForwardGuide());
+  if (guide) {
+    const input = el.querySelector('#source-value');
+    input.value = draftUrl;
+    guide.onclick = forward ? () => forward(input.value) : () => showForwardGuide();
+  }
   const paste = el.querySelector('[data-paste]');
   if (paste) paste.onclick = async () => {
     const input = el.querySelector('#source-value'); input.focus();

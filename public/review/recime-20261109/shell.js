@@ -921,7 +921,12 @@
         if(source==='social')show('form');
         else {closeOverlay();importSheet(source);}
       },back);break;
-      case 'form':importSheet('social',{back,forward:()=>show('guide')});break;
+      case 'form':{
+        const visit=ui.welcome;
+        importSheet('social',{back,draftUrl:visit.socialInput,forward:value=>{visit.socialInput=value;show('guide');}});
+        delete visit.socialInput;
+        break;
+      }
       case 'guide':showForwardGuide(back);break;
     }
   }
