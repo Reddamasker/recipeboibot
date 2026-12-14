@@ -18,6 +18,9 @@ export function captureImportFailure(userId, text, options, error) {
 export function resolveImportFailure(userId, text) {
   try { if (fs.existsSync(file)) useStore(store => store.resolved(userId, text)); } catch { warn(); }
 }
+export function discardImportFailure(userId,text) {
+  try { if(fs.existsSync(file))useStore(store=>store.discard(userId,text)); } catch { warn(); }
+}
 export function forgetImportFailures(userId) { if (fs.existsSync(file)) useStore(store => store.forget(userId)); }
 export function importFailureReport() { return { ...useStore(store => store.report()), platform: config.botPlatform }; }
 export function removeImportFailure(id) { return useStore(store => store.remove(id)); }

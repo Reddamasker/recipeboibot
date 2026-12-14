@@ -23,7 +23,7 @@ export function getPhotoDraft(userId, chatId, actorId) {
 export function addPhotoDraft(userId, message) {
   const chatId = String(message.chat.id), actorId = String(message.from.id);
   const old = getPhotoDraft(userId, chatId, actorId);
-  if (old?.busy) throw Object.assign(new Error('Предыдущие фото ещё обрабатываются. Дождитесь результата и отправьте новые фото ещё раз.'), { status: 409 });
+  if (old?.busy) throw Object.assign(new Error('Предыдущий набор фото ещё обрабатывается.'), { status: 409 });
   const sources = message.recipePhotos || (message.photo?.length ? [message.photo.at(-1)] : []);
   const parts = [...(old?.parts || [])];
   let changed = !old;
@@ -37,7 +37,7 @@ export function addPhotoDraft(userId, message) {
       continue;
     }
     changed = true;
-    parts.push({ key, fileId: photo.file_id, mid:message.message_id, index, order: message.platform === 'max' ? parts.length : Number(message.message_id) * 100 + index,
+    parts.push({ key, fileId: photo.file_id, mid:message.message_id, index, stableKey:photo.stableKey, order: message.platform === 'max' ? parts.length : Number(message.message_id) * 100 + index,
       caption: String(message.caption || '').slice(0, 2000) });
   }
   if (parts.length > MAX_RECIPE_PHOTOS) throw Object.assign(new Error('В одном рецепте можно собрать до 10 фото. Удалите лишнее фото или завершите текущий рецепт.'), { status: 413 });

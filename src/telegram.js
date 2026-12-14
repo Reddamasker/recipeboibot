@@ -3,7 +3,7 @@ import { productOperation, identifyProductUser, identifyProductStep, recordProdu
 import { productError } from './product-analytics.js';
 import { importErrorMessage } from './import-error-message.js';
 import { addPhotoDraft, getPhotoDraft, changePhotoDraft, finishPhotoDraft } from './photo-drafts.js';
-import { enqueueImport, bindResolvedSource, changeImport, retainTranscript, sourceLost } from './import-queue.js';
+import { enqueueImport, bindResolvedSource, changeImport, retainMaterial, sourceLost } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
@@ -1022,21 +1022,35 @@ function deferImportMetrics() {
   if(context)context.queuedImport=true;
 }
 
-async function queuedPhoto(part,remaining) {
-  let buffer;
-  if(part.bytes) buffer=Buffer.from(part.bytes,'base64');
-  else if(config.botPlatform==='max') {
-    const page=await maxApiCall('/messages',{query:{message_ids:part.mid}});
-    const original=page.messages?.find(m=>String(m.body?.mid)===String(part.mid));
-    const pictures=[...(original?.body?.attachments || []),...(original?.link?.type==='forward'?original.link.message?.attachments || []:[])].filter(a=>a.type==='image');
-    const attachment=pictures.find(a=>String(a.payload?.token || a.payload?.photo_id)===part.key) || pictures[part.index || 0];
-    if(!attachment?.payload?.url)throw sourceLost();
-    ({buffer}=await downloadTelegramFile(attachment.payload.url,remaining));
-  } else {
-    try { ({buffer}=await downloadTelegramFile(part.fileId,remaining)); }
-    catch(error) { if([400,404].includes(error.telegramStatus))throw sourceLost(); throw error; }
+function missingMedia(error) {
+  return [400,403,404,410].includes(error.providerStatus || error.telegramStatus || error.status);
+}
+async function maxAttachment(part,type) {
+  const page=await maxApiCall('/messages',{query:{message_ids:part.mid}});
+  const message=page.messages?.find(m=>String(m.body?.mid)===String(part.mid));
+  const forwarded=message?.link?.type==='forward'?message.link.message?.attachments:[];
+  const items=[...(message?.body?.attachments || []),...(forwarded || [])].filter(a=>a.type===type);
+  const matching=items.find(a=>String(a.payload?.token || a.payload?.photo_id)===part.key);
+  const candidate=matching || items[part.index || 0];
+  if(!candidate?.payload?.url || !matching && part.stableKey)throw sourceLost();
+  return candidate.payload.url;
+}
+async function queuedMedia(job,source,part,type,remaining) {
+  if(part.bytes)return {buffer:Buffer.from(part.bytes,'base64')};
+  try {
+    const file=config.botPlatform==='max'?await maxAttachment(part,type):part.fileId;
+    return await downloadTelegramFile(file,remaining);
+  } catch(error) {
+    if(!missingMedia(error))throw error;
+    if(!part.initialUrl)throw sourceLost();
+    // Some original MAX messages cannot be read back. Preserve the material
+    // once while its initial link is usable, before attempting extraction.
+    let result;
+    try { result=await downloadTelegramFile(part.initialUrl,remaining); }
+    catch(failure) { if(missingMedia(failure))throw sourceLost();throw failure; }
+    part.bytes=result.buffer.toString('base64');delete part.initialUrl;
+    retainMaterial(job,source);return result;
   }
-  return {buffer,mime:maxPhotoMime(buffer)};
 }
 export async function processQueuedImport(job,source) {
   const claim={state:'claimed',job:{id:job.id}};
@@ -1062,21 +1076,18 @@ export async function processQueuedImport(job,source) {
   }
   let text=source.text || '', photos=[];
   if(source.voice) {
-    const media={...source.voice};
-    if(config.botPlatform==='max' && !media.bytes) {
-      const page=await maxApiCall('/messages',{query:{message_ids:media.mid}});
-      const m=page.messages?.find(m=>m.body?.mid===media.mid);
-      const audio=[...(m?.body?.attachments || []),...(m?.link?.type==='forward'?m.link.message?.attachments || []:[])].find(a=>a.type==='audio');
-      if(!audio?.payload?.url)throw sourceLost();
-      media.file_id=audio.payload.url;
-    }
-    const result=await interpretVoice({audio:media},{id:job.user_id},media.bytes?{download:async()=>({buffer:Buffer.from(media.bytes,'base64')})}:{});
-    text=result.text; retainTranscript(job,text,source);
+    const media=source.voice;
+    const result=await interpretVoice({audio:media},{id:job.user_id},{
+      download:()=>queuedMedia(job,source,media,'audio',config.maxUploadBytes)
+    });
+    text=result.text;
+    retainMaterial(job,{kind:'audio',text,sourceKey:job.source_key,groupMode:source.groupMode});
   }
   if(source.parts) {
     let remaining=config.maxUploadBytes;
     for(const part of source.parts) {
-      const photo=await queuedPhoto(part,remaining);
+      const {buffer}=await queuedMedia(job,source,part,'image',remaining);
+      const photo={buffer,mime:maxPhotoMime(buffer)};
       remaining-=photo.buffer.length;photos.push(photo);
     }
     text=[...new Set(source.parts.map(p=>p.caption).filter(Boolean))].join('\n');
@@ -1219,9 +1230,12 @@ export async function handlePhotoDraftCallback(callback) {
         const {buffer}=await downloadTelegramFile(part.fileId,Math.max(1,config.maxUploadBytes-size));
         size+=buffer.length;
         parts.push({key:part.key,bytes:buffer.toString('base64'),caption:part.caption});
-      } catch { await send(chat.id,'Исходное фото больше недоступно в MAX.'); return true; }
+      } catch(error) {
+        const problem=missingMedia(error)?'Исходное фото больше недоступно в MAX.':error.status===413?'Общий размер фото превышает 6 МБ.':'Сейчас не удалось прочитать фото из MAX. Набор сохранён.';
+        productError(error.status || 503);await send(chat.id,problem);return true;
+      }
     } else {
-      parts.push({key:part.key,mid:part.mid,index:part.index,caption:part.caption,...(config.botPlatform==='max'?{}:{fileId:part.fileId})});
+      parts.push({key:part.key,mid:part.mid,index:part.index,caption:part.caption,...(config.botPlatform==='max'?{initialUrl:part.fileId,stableKey:part.stableKey}:{fileId:part.fileId})});
     }
   }
   const current=getPhotoDraft(user.id,chat.id,callback.from.id);
@@ -1553,8 +1567,9 @@ export async function handleMessage(message, updateId = null) {
   if(savingRecipe && (message.voice || message.audio)) {
     const media=message.voice || message.audio;
     const voice={duration:media.duration,mime_type:media.mime_type,mid:message.message_id};
-    if(config.botPlatform!=='max')voice.file_id=media.file_id;
+    if(config.botPlatform!=='max')voice.fileId=media.file_id;
     else if(!voice.mid || String(voice.mid).startsWith('event:'))voice.bytes=(await downloadTelegramFile(media.file_id,config.maxUploadBytes)).buffer.toString('base64');
+    else voice.initialUrl=media.file_id;
     const sourceKey=config.botPlatform+'-voice:'+(media.file_unique_id || message.message_id || createHash('sha256').update(media.file_id).digest('hex'));
     if(await saveContent(message,user,{kind:'audio',voice,sourceKey}) && pending?.kind==='recipe-save')finishSaveIntent(user.id,pending);
     return;

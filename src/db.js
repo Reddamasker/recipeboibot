@@ -445,7 +445,7 @@ export function listImportJobs(userId) {
     COALESCE(q.attempts,0) AS attempts,q.due AS nextAttemptAt,COALESCE(q.cycle,0) AS revision,
     CASE WHEN j.status IN ('failed','interrupted') AND (
       (q.material IS NOT NULL AND (q.expires IS NULL OR q.expires>?)) OR
-      (q.job_id IS NULL AND j.source_type='url' AND j.source_url LIKE 'http%')) THEN 1 ELSE 0 END AS canRetry,
+      (q.job_id IS NULL AND j.source_type='url' AND (j.source_url LIKE 'http://_%' OR j.source_url LIKE 'https://_%'))) THEN 1 ELSE 0 END AS canRetry,
     j.error_code AS errorCode FROM import_jobs j LEFT JOIN import_queue q ON q.job_id=j.id
     WHERE j.user_id=? AND j.status NOT IN ('ready','removed') ORDER BY j.created_at DESC`).all(Date.now(),userId);
 }

@@ -4,6 +4,7 @@ import { db, getRecipe, updateJob } from './db.js';
 import { config } from './config.js';
 import { normalizeSourceUrl, sourceKeyForText } from './importer.js';
 import { isNetworkError } from './import-error-message.js';
+import { discardImportFailure } from './import-failures.js';
 import { recordProduct } from './product-analytics.js';
 import { photoSourceKey } from './photo-sources.js';
 import { youtubePlaylist } from './youtube.js';
@@ -57,8 +58,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS import_aliases(
  PRIMARY KEY(user_id,alias))`);
 function identity(source) {
   if (source.url) {
-    const parsed=new URL(source.url);
-    if(['instagram.com','www.instagram.com'].includes(parsed.hostname) && parsed.pathname.startsWith('/share/'))return {key:'share:'+hash(parsed.pathname),label:'Instagram',url:null};
+    const parsed=URL.canParse(source.url)?new URL(source.url):null;
+    if(['instagram.com','www.instagram.com'].includes(parsed?.hostname) && parsed.pathname.startsWith('/share/'))return {key:'share:'+hash(parsed.pathname),label:'Instagram',url:null};
     const playlist = youtubePlaylist(source.url);
     if (playlist) return {key:'playlist:'+playlist.id,label:'Плейлист YouTube',url:playlist.url};
     try {
@@ -75,16 +76,15 @@ function identity(source) {
   }
   return {key:source.sourceKey || sourceKeyForText(source.text,source.kind),label:source.kind==='audio'?'Голосовой рецепт':'Текстовый рецепт'};
 }
-export function retainTranscript(job,text,source) {
-  db.prepare('UPDATE import_queue SET material=?,expires=? WHERE job_id=? AND running=1').run(seal(job.id,{kind:'audio',text,sourceKey:job.source_key,groupMode:source.groupMode}),Date.now()+day,job.id);
+export function retainMaterial(job,source) {
+  db.prepare('UPDATE import_queue SET material=? WHERE job_id=? AND running=1').run(seal(job.id,source),job.id);
 }
 function enqueueNotice(id,stage,cycle) {
   db.prepare('INSERT OR IGNORE INTO import_notices(origin,stage,cycle) VALUES(?,?,?)').run(id,stage,cycle);
 }
 function attachQueue(job,source,options={}) {
-  const expires = source.url || source.voice && !source.voice.bytes || source.parts?.every(p=>!p.caption && !p.bytes) ? null : Date.now()+day;
-  db.prepare('INSERT INTO import_queue(job_id,material,expires,budget,started) VALUES(?,?,?,?,?)')
-    .run(job.id,seal(job.id,source),expires,options.budget ?? 5,Date.now());
+  db.prepare('INSERT INTO import_queue(job_id,material,budget,started) VALUES(?,?,?,?)')
+    .run(job.id,seal(job.id,source),options.budget ?? 5,Date.now());
 }
 export function enqueueImport(userId, source, origin=null, clientFlow=null) {
   const {key:inputKey,label,url} = identity(source);
@@ -129,7 +129,7 @@ function noteResult(job,status,at) {
 function finish(job,status,code,at) {
   if (status!=='ready') updateJob(job.id,'failed',{errorCode:code});
   const drop=status==='ready'||code==='IMPORT_SOURCE_GONE';
-  db.prepare('UPDATE import_queue SET running=0,material=CASE WHEN ? THEN NULL ELSE material END WHERE job_id=?').run(Number(drop),job.id);
+  db.prepare('UPDATE import_queue SET running=0,due=9007199254740991,material=CASE WHEN ? THEN NULL ELSE material END WHERE job_id=?').run(Number(drop),job.id);
   db.prepare("INSERT OR IGNORE INTO import_notices(origin,stage,cycle) SELECT id,'result',? FROM import_origins WHERE job_id=? AND chat IS NOT NULL").run(job.cycle,job.id);
 }
 export function transientImport(error) {
@@ -167,7 +167,14 @@ export function changeImport(userId,id,action,revision,clientFlow=null) {
     const job=read(id);
     if(!job || job.user_id!==userId) return false;
     if(!['failed','interrupted'].includes(job.status) || job.running || Number(revision)!==(job.cycle || 0)) return false;
-    if(action==='remove') { db.prepare('DELETE FROM import_jobs WHERE id=?').run(id);return true; }
+    if(action==='remove') {
+      if(job.source_type==='text' && job.material) {
+        let text;
+        try {text=open(job).text;} catch { /* Material already unavailable. */ }
+        if(text)discardImportFailure(userId,text);
+      }
+      db.prepare('DELETE FROM import_jobs WHERE id=?').run(id);return true;
+    }
     if(action!=='retry')return false;
     if(job.attempts==null && job.source_type==='url' && /^https?:\/\//i.test(job.source_url || '')) attachQueue(job,{kind:'url',url:job.source_url},{budget:1});
     else if(!job.material || job.expires && job.expires<=Date.now())return false;
@@ -190,10 +197,10 @@ export async function runImportAttempt(processSource,at=Date.now()) {
   if(!job)return false;
   try {
     const outcome=await importAttemptContext.run(job.id,()=>processSource(job,open(job)));
-    if(!read(job.id) || outcome?.merged)return true;
+    if(outcome?.merged || !db.prepare('SELECT 1 FROM import_queue WHERE job_id=?').get(job.id))return true;
     if(!outcome?.recipe && !outcome?.playlist) throw Object.assign(new Error('Обработка продолжается.'),{status:409});
     transaction(()=>{ updateJob(job.id,'ready',{recipeId:outcome.recipe?.id});finish(job,'ready',null,at);noteResult(job,200,Date.now()); });
-  } catch(error) { if(read(job.id))transaction(()=>failAttempt(job,error,Math.max(at,Date.now()))); }
+  } catch(error) { if(db.prepare('SELECT 1 FROM import_queue WHERE job_id=?').get(job.id))transaction(()=>failAttempt(job,error,Math.max(at,Date.now()))); }
   return true;
 }
 // Once a share link resolves, all its receipts follow the canonical recipe job.
@@ -201,7 +208,7 @@ export function bindResolvedSource(job,source) {
   if(job.source_key===source.sourceKey)return true;
   return transaction(()=>{
     const other=db.prepare('SELECT id FROM import_jobs WHERE user_id=? AND source_key=?').get(job.user_id,source.sourceKey);
-    db.prepare('INSERT OR REPLACE INTO import_aliases VALUES(?,?,?)').run(job.user_id,job.source_key,other?.id || job.id);
+    if(job.source_key)db.prepare('INSERT OR REPLACE INTO import_aliases VALUES(?,?,?)').run(job.user_id,job.source_key,other?.id || job.id);
     if(other) {
       const target=read(other.id);
       if(terminal(target.status))noteResult(job,target.status==='ready'?200:422,Date.now());

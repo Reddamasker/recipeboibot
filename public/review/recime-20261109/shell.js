@@ -451,9 +451,22 @@
     if(state.recipes.length||state.jobs.length||ui.query||ui.book)return '';
     return '<section class="r-collection-onboarding" aria-labelledby="collection-onboarding-title"><h1 id="collection-onboarding-title">Здесь будут твои рецепты</h1><p>Добавь рецепт по ссылке, с фотографии или из текста.</p><button type="button" class="r-onboarding-button" data-review="import">Добавить рецепт</button><button type="button" class="forward-guide-link" data-review="forward-guide">Как переслать рецепт боту</button></section>';
   }
+  function refreshImportRows(arrived) {
+    if(arrived?.length) {
+      ui.completedImports=[...new Set([...(ui.completedImports || []),...arrived.map(r=>r.id)])];
+      void ensureWorkspace(true).catch(()=>{});
+    }
+    recipesPage();
+  }
+  function recentlyImported(){
+    if(ui.tab!=='books' || ui.book || ui.query)return '';
+    return (ui.completedImports || []).map(recipeById).filter(Boolean).map(recipe=>
+      '<article class="r-job"><small>Готово</small><br><button class="r-plain" data-review="recipe" data-recipe-id="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></article>'
+    ).join('');
+  }
   function recipesPage(){
-    ui.section='collection';if(typeof watchLibraryJobs==='function')watchLibraryJobs(recipesPage);const book=books().find(item=>item.key===ui.book);
-    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"')+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">Изменить</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+('<div data-import-jobs>'+state.jobs.map(job=>jobCard(job)).join('')+'</div>')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
+    ui.section='collection';if(typeof watchLibraryJobs==='function')watchLibraryJobs(refreshImportRows);const book=books().find(item=>item.key===ui.book);
+    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"')+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">Изменить</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+('<div data-import-jobs>'+state.jobs.map(job=>jobCard(job)).join('')+recentlyImported()+'</div>')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
     workspaceStarted();
   }
   function planner(){

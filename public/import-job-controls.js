@@ -23,7 +23,9 @@ export function watchLibraryJobs(redraw) {
         if(JSON.stringify(state.jobs)!==JSON.stringify(jobs)) {
           const library=await readLibrary();
           if(generation!==libraryJobGeneration || !root.querySelector('[data-import-jobs]'))return;
-          state.jobs=library.jobs;state.recipes=library.recipes;redraw();return;
+          const previous=new Set(state.recipes.map(recipe=>recipe.id));
+          const arrived=library.recipes.filter(recipe=>!previous.has(recipe.id));
+          state.jobs=library.jobs;state.recipes=library.recipes;redraw(arrived);return;
         }
       } catch { /* Retry on the next visible poll. */ }
     }
