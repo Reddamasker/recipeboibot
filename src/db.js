@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { catalogGenerationContext } from './product-context.js';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -201,6 +202,8 @@ ensureColumn('provider_requests', 'request_id', 'TEXT');
 ensureColumn('provider_requests', 'client_request_id', 'TEXT');
 ensureColumn('provider_requests', 'incomplete_reason', 'TEXT');
 ensureColumn('provider_requests', 'retry_after', 'TEXT');
+ensureColumn('provider_requests', 'catalog_offer_id', 'TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS provider_catalog_offer ON provider_requests(catalog_offer_id) WHERE catalog_offer_id IS NOT NULL');
 ensureColumn('recipe_suggestions', 'request_json', 'TEXT');
 ensureColumn('recipes', 'nutrition_json', 'TEXT');
 ensureColumn('recipes', 'total_minutes', 'INTEGER');
@@ -696,8 +699,8 @@ export function matchRecipes(recipes, query, { allowAll = true } = {}) {
 export function searchRecipes(userId, query) { return matchRecipes(listRecipes(userId), query); }
 
 export function recordProviderRequest({ userId, operation, model, inputUnits = 0, outputUnits = 0, reasoningUnits = 0, cachedInputUnits = 0, totalUnits = inputUnits + outputUnits, usageComplete = false, status, providerStatus = null, errorCode = null, errorType = null, errorMessage = null, requestId = null, clientRequestId = null, incompleteReason = null, retryAfter = null }) {
-  db.prepare('INSERT INTO provider_requests(id,user_id,operation,model,input_units,output_units,reasoning_units,cached_input_units,total_units,usage_complete,status,provider_status,error_code,error_type,error_message,request_id,client_request_id,incomplete_reason,retry_after,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(randomUUID(), userId || null, operation, model, inputUnits, outputUnits, reasoningUnits, cachedInputUnits, totalUnits, usageComplete ? 1 : 0, status, providerStatus, errorCode, errorType, errorMessage, requestId, clientRequestId, incompleteReason, retryAfter, now());
+  db.prepare('INSERT INTO provider_requests(id,user_id,operation,model,input_units,output_units,reasoning_units,cached_input_units,total_units,usage_complete,status,provider_status,error_code,error_type,error_message,request_id,client_request_id,incomplete_reason,retry_after,created_at,catalog_offer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(randomUUID(), userId || null, operation, model, inputUnits, outputUnits, reasoningUnits, cachedInputUnits, totalUnits, usageComplete ? 1 : 0, status, providerStatus, errorCode, errorType, errorMessage, requestId, clientRequestId, incompleteReason, retryAfter, now(), catalogGenerationContext.getStore() || null);
 }
 export function providerRequestsToday() { return db.prepare("SELECT COUNT(*) AS count FROM provider_requests WHERE status='ok' AND created_at>=?").get(new Date().toISOString().slice(0, 10)).count; }
 export function aiUsageSummary(userId) {

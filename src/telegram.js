@@ -39,7 +39,7 @@ import { maxChatCall } from './max-client.js';
 import { safeFetchBuffer } from './security.js';
 import { inspectMaxAudio } from './max-media.js';
 import { createHash } from 'node:crypto';
-import { handleDishText, handleDishCallback, cancelDishChoice, forwardedRecipe, dishInput } from './chat-catalog.js';
+import { handleDishText, handleDishCallback, cancelDishChoice, forwardedRecipe, dishInput, sendDishResults } from './chat-catalog.js';
 import { queueTrialWelcome, markTrialWelcomeReady, deliverTrialWelcome } from './trial-welcome.js';
 import { trialReminderAction } from './trial-reminders.js';
 import { digestMember, stopTrialDigest } from './trial-digest-store.js';
@@ -137,6 +137,11 @@ async function sendUnlockedFirstRecipe(chatId, userId) {
   const pending = getPendingFirstRecipe(userId);
   if (!pending || !getSubscriptionAccess(userId).active) return false;
   unlockFirstRecipe(userId);
+  if (pending.recipeId?.startsWith('search:')) {
+    const url = webAppUrl({view:'discover',chatRef:pending.recipeId.slice(7),generated:'1'});
+    await send(chatId,'Твой рецепт готов. Открой карточку, чтобы посмотреть шаги и сохранить её.',{reply_markup:{inline_keyboard:[[{text:'Открыть рецепт',web_app:{url}}]]}});
+    return true;
+  }
   const recipe = selectedFirstRecipe(userId, pending);
   if (!recipe) {
     const url = webAppUrl({ view: 'dinner' });
@@ -1269,7 +1274,13 @@ async function handleCatalogHandoff(message, user, payload) {
     try { queueCatalogHandoffOutcome(context, { type, ...options }); } catch {}
   };
   try {
-    context = await resolveCatalogHandoff(payload);
+    context = await resolveCatalogHandoff(payload,{userId:user.id});
+    if (context.searchQuery) {
+      try { recordCatalogBotStart(user, context); } catch {}
+      if (!user.is_allowed) allowUser(user.id);
+      await sendDishResults(user.id,message.chat.id,context.searchQuery,dishTransport);
+      return;
+    }
     try { recordCatalogBotStart(user, context); } catch {}
     outcome('catalog_bot_started');
     result = saveCatalogRecipeForUser(user.id, context.catalogId, { flowId: context.flowId });

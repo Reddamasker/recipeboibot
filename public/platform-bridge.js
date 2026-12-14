@@ -42,6 +42,7 @@
         if (['menu', 'dinner', 'collection', 'discover', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
         if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
           route.chatRef = input.chatRef;
+          if (input.generated === '1') route.generated = '1';
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';

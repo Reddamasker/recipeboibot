@@ -73,7 +73,8 @@ import { createMiniAppHealth, isIphoneWebView } from './mini-app-health.js';
 const publicDir = path.resolve('public');
 const gzipAsync = promisify(gzip);
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
-const rate = new Map();
+import { rateLimit } from './rate-limit.js';
+import { validDishName, offerForMissingDish, generationView, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
 let webDocument;
 let miniDocument;
 const miniAppHealth = createMiniAppHealth();
@@ -165,12 +166,6 @@ function htmlResponse(response, status, document, { paymentForm = false } = {}) 
   response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   response.end(document);
 }
-function rateLimit(key, limit = 90, windowMs = 60_000) {
-  const current = rate.get(key), now = Date.now();
-  if (!current || current.reset < now) { rate.set(key, { count: 1, reset: now + windowMs }); return; }
-  current.count += 1;
-  if (current.count > limit) throw Object.assign(new Error('Слишком много запросов'), { status: 429 });
-}
 export function clientIp(request, trustProxy = config.trustProxy) {
   const remote = String(request.socket?.remoteAddress || '').trim();
   if (!trustProxy) return remote || 'unknown';
@@ -235,12 +230,30 @@ async function api(request, response, url) {
       throw error;
     }
   }
+  if (url.pathname === '/api/catalog-name-search' && request.method === 'GET') {
+    const query = String(url.searchParams.get('q') || '').trim();
+    const result = catalogSearch(url.searchParams);
+    if (!result.total && validDishName(query) && [...url.searchParams.keys()].every(k=>['q','page'].includes(k))) {
+      const ref = offerForMissingDish(user.id, query);
+      result.generation = {ref, ...generationView(user.id,ref)};
+    }
+    return json(response,200,result);
+  }
+  const generation = url.pathname.match(/^\/api\/catalog-generation\/([0-9a-f-]{36})\/(create|save)$/);
+  if (generation) {
+    if (request.method !== 'POST') return json(response,405,{error:'Метод не поддерживается'});
+    const {attempt=0} = await bodyJson(request,512);
+    const [,ref,action] = generation;
+    return json(response,200,action==='save' ? saveGeneratedDish(user.id,ref) : await generateMissingDish(user.id,ref,attempt));
+  }
   if (url.pathname === '/api/chat-catalog') {
     if (request.method !== 'GET') return json(response,405,{error:'Метод не поддерживается'});
     const ref=url.searchParams.get('ref');
     const offer=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref||'') && getSearchOffer(user.id,ref);
     if (!offer || offer.query.length>100) return json(response,404,{error:'Срок поиска истёк. Введи название блюда ещё раз.'});
-    return json(response,200,{query:offer.query,result:catalogSearch(new URLSearchParams({q:offer.query}))});
+    const result = catalogSearch(new URLSearchParams({q:offer.query}));
+    if (db.prepare('SELECT 1 FROM catalog_generation_offers WHERE id=?').get(ref)) result.generation = {ref,...generationView(user.id,ref)};
+    return json(response,200,{query:offer.query,result});
   }
   response.recipeGateUserId=user.id;
   if (request.method === 'POST' && url.pathname === '/api/analytics') {

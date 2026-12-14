@@ -1,7 +1,8 @@
-import { randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createHash, randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { db } from './db.js';
 import { config } from './config.js';
-import { catalogRecipe } from './web-catalog.js';
+import { validDishName } from './catalog-generation.js';
+import { catalogPreview, catalogRecipe } from './web-catalog.js';
 import { createCampaign } from './funnel.js';
 import { campaignPriceAssignment } from './campaign-prices.js';
 import { analyticsExcludedIds } from './analytics-exclusions.js';
@@ -20,6 +21,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS catalog_transfer_metadata(key TEXT PRIMARY K
  CREATE INDEX IF NOT EXISTS catalog_transfers_flow ON catalog_transfers(flow_id,recipe_id,target);
  CREATE TABLE IF NOT EXISTS catalog_transfer_outbox(token TEXT NOT NULL,event TEXT NOT NULL,body TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,delivered_at TEXT,PRIMARY KEY(token,event));`);
 
+db.exec(`CREATE TABLE IF NOT EXISTS catalog_search_transfers (
+ token TEXT PRIMARY KEY REFERENCES catalog_transfers(token) ON DELETE CASCADE,
+ query TEXT NOT NULL, owner_id TEXT REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL
+)`);
+const searchKey = query => 'search:'+createHash('sha256').update(query).digest('hex');
 function keys() {
  let row=db.prepare("SELECT value FROM catalog_transfer_metadata WHERE key='signing_key'").get();
  if(!row){const pair=generateKeyPairSync('ed25519');const pem=pair.privateKey.export({type:'pkcs8',format:'pem'});db.prepare("INSERT OR IGNORE INTO catalog_transfer_metadata VALUES('signing_key',?)").run(pem);row=db.prepare("SELECT value FROM catalog_transfer_metadata WHERE key='signing_key'").get();}
@@ -67,32 +73,43 @@ export function registerCatalogAcquisitionVisit(input){
  }catch(error){db.exec('ROLLBACK TO catalog_visit');db.exec('RELEASE catalog_visit');throw error;}
  return db.prepare('SELECT * FROM catalog_acquisition_visits WHERE flow_id=?').get(input.flowId);
 }
-const context=row=>({payload:row.token,origin:row.origin,target:row.target,catalogId:row.recipe_id,flowId:row.flow_id,sessionId:row.session_id,campaign:row.campaign,clickToken:row.click_token,targetPlatform:row.target==='x'?'max':'telegram',journey:'recipe-first-v1',createdAt:row.created_at,expiresAt:row.expires_at});
+const context=row=>({...(row.recipe_id.startsWith('search:') ? {searchQuery:db.prepare('SELECT query FROM catalog_search_transfers WHERE token=?').get(row.token)?.query} : {}),payload:row.token,origin:row.origin,target:row.target,catalogId:row.recipe_id,flowId:row.flow_id,sessionId:row.session_id,campaign:row.campaign,clickToken:row.click_token,targetPlatform:row.target==='x'?'max':'telegram',journey:'recipe-first-v1',createdAt:row.created_at,expiresAt:row.expires_at});
 export function createCatalogHandoff(input){
- if(!input||!['telegram','max'].includes(input.platform)||!idPattern.test(input.flowId||'')||!idPattern.test(input.sessionId||'')||!catalogRecipe(input.recipeId))throw fail('invalid');
+ const search = input?.searchQuery;
+ if(search !== undefined && (!validDishName(search) || input.recipeId || catalogPreview(new URLSearchParams({q:search})).total))throw fail('invalid');
+ const itemId=search ? searchKey(search) : input?.recipeId;
+ if(!input||!['telegram','max'].includes(input.platform)||!idPattern.test(input.flowId||'')||!idPattern.test(input.sessionId||'')||(!search && !catalogRecipe(input.recipeId)))throw fail('invalid');
  const visit=registerCatalogAcquisitionVisit({...input,journey:'recipe-first-v1'});
  if(visit.session_id!==input.sessionId)throw fail('invalid',409);
  const target=input.platform==='max'?'x':own==='t'?'t':'m',now=Date.now();
- let row=db.prepare('SELECT * FROM catalog_transfers WHERE origin=? AND target=? AND recipe_id=? AND flow_id=? AND expires_at>? ORDER BY created_at DESC LIMIT 1').get(own,target,input.recipeId,input.flowId,new Date(now).toISOString());
+ let row=db.prepare('SELECT * FROM catalog_transfers WHERE origin=? AND target=? AND recipe_id=? AND flow_id=? AND expires_at>? ORDER BY created_at DESC LIMIT 1').get(own,target,itemId,input.flowId,new Date(now).toISOString());
  if(!row){const token=`ch_${own}_${randomBytes(18).toString('base64url')}`;
-  db.prepare('INSERT INTO catalog_transfers VALUES(?,?,?,?,?,?,?,?,?,?)').run(token,own,target,input.recipeId,input.flowId,input.sessionId,visit.campaign,visit.click_token,new Date(now).toISOString(),new Date(now+ttl).toISOString());row=db.prepare('SELECT * FROM catalog_transfers WHERE token=?').get(token);}
- registerCatalogJourneyHandoff({flowId:input.flowId,sessionId:input.sessionId,campaign:visit.campaign,platform:input.platform});
+  db.prepare('INSERT INTO catalog_transfers VALUES(?,?,?,?,?,?,?,?,?,?)').run(token,own,target,itemId,input.flowId,input.sessionId,visit.campaign,visit.click_token,new Date(now).toISOString(),new Date(now+ttl).toISOString());row=db.prepare('SELECT * FROM catalog_transfers WHERE token=?').get(token);}
+ if(search){
+  db.prepare('DELETE FROM catalog_search_transfers WHERE expires_at<=?').run(new Date(now).toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_search_transfers(token,query,expires_at) VALUES(?,?,?)').run(row.token,search,row.expires_at);
+ } else registerCatalogJourneyHandoff({flowId:input.flowId,sessionId:input.sessionId,campaign:visit.campaign,platform:input.platform});
  const username=target==='x'?(config.maxBotUsername||'id500912857935_bot'):target==='t'?config.testBotUsername||'recipeboi_test_bot':'Recipeboibot';
  return {url:`https://${target==='x'?'max.ru':'t.me'}/${encodeURIComponent(username)}?start=${row.token}`,flowId:input.flowId,expiresAt:row.expires_at};
 }
 function validRow(token){const row=db.prepare('SELECT * FROM catalog_transfers WHERE token=?').get(token);if(!row)throw fail('not_found',404);if(Date.parse(row.expires_at)<=Date.now())throw fail('expired',410);return row;}
 export function catalogHandoffResolveForTarget(token,target){const row=validRow(token);if(row.origin!==own||row.target!==target)throw fail('invalid',403);return context(row);}
-export async function resolveCatalogHandoff(payload,{transport=fetch}={}){
+export async function resolveCatalogHandoff(payload,{transport=fetch,userId=null}={}){
  const match=String(payload).match(pattern);if(!match)throw fail('invalid');
  let row=db.prepare('SELECT * FROM catalog_transfers WHERE token=?').get(payload);
  if(!row){if(match[1]===own)throw fail('not_found',404);
   const response=await transport(handoffOrigins[match[1]]+'/api/internal/catalog-handoff/resolve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(signedCatalogEnvelope({token:payload})),redirect:'error',signal:AbortSignal.timeout(6000)});
   if(response.status===410)throw fail('expired',410);
   const r=await boundedJson(response);
-  if(r.payload!==payload||r.origin!==match[1]||r.target!==own||!catalogRecipe(r.catalogId)||!idPattern.test(r.flowId||'')||!idPattern.test(r.sessionId||'')||!Number.isFinite(Date.parse(r.createdAt))||!Number.isFinite(Date.parse(r.expiresAt))||Date.parse(r.expiresAt)>Date.now()+ttl+60000||r.campaign!==null&&!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(r.campaign)||r.clickToken!==null&&!/^[A-Za-z0-9_-]{24}$/.test(r.clickToken))throw fail('invalid',502);
+  if(r.payload!==payload||r.origin!==match[1]||r.target!==own||!(r.searchQuery ? validDishName(r.searchQuery) && r.catalogId===searchKey(r.searchQuery) : catalogRecipe(r.catalogId))||!idPattern.test(r.flowId||'')||!idPattern.test(r.sessionId||'')||!Number.isFinite(Date.parse(r.createdAt))||!Number.isFinite(Date.parse(r.expiresAt))||Date.parse(r.expiresAt)>Date.now()+ttl+60000||r.campaign!==null&&!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(r.campaign)||r.clickToken!==null&&!/^[A-Za-z0-9_-]{24}$/.test(r.clickToken))throw fail('invalid',502);
   db.prepare('INSERT OR IGNORE INTO catalog_transfers VALUES(?,?,?,?,?,?,?,?,?,?)').run(payload,r.origin,r.target,r.catalogId,r.flowId,r.sessionId,r.campaign,r.clickToken,r.createdAt,r.expiresAt);
+  if(r.searchQuery)db.prepare('INSERT OR IGNORE INTO catalog_search_transfers(token,query,expires_at) VALUES(?,?,?)').run(payload,r.searchQuery,r.expiresAt);
  }
- row=validRow(payload);if(row.target!==own)throw fail('invalid',403);return context(row);
+ row=validRow(payload);if(row.target!==own)throw fail('invalid',403);
+ if(row.recipe_id.startsWith('search:')){
+  if(!userId || !db.prepare('UPDATE catalog_search_transfers SET owner_id=? WHERE token=? AND (owner_id IS NULL OR owner_id=?)').run(userId,payload,userId).changes)throw fail('invalid',403);
+ }
+ return context(row);
 }
 export function recordCatalogBotStart(user,r){
  const row=validRow(r.payload);if(row.target!==own)throw fail('invalid',403);

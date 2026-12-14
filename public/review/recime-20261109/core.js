@@ -3446,6 +3446,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         if (['menu', 'dinner', 'collection', 'discover', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
         if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
           route.chatRef = input.chatRef;
+          if (input.generated === '1') route.generated = '1';
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
@@ -3787,6 +3788,9 @@ const esc = (value = '') => String(value).replace(/[&<>"']/g, (x) => ({ '&': '&a
 const toast = (message) => { toastEl.textContent = message; toastEl.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastEl.classList.remove('show'), 3500); };
 const resetPageScroll = () => globalThis.requestAnimationFrame?.(() => globalThis.scrollTo?.(0, 0));
 let latestRecipeFlow = null, activeRecipeFlow = null;
+function generatedSelectionRoute(id) {
+  return typeof id==='string' && /^search:[a-f0-9-]{36}$/.test(id) ? {view:'discover',chatRef:id.slice(7),generated:'1'} : null;
+}
 async function api(path, options = {}) {
   let resultFlow = null;
   const observed = options.method && options.method !== 'GET' && !/engagement|analytics|\/prefetch$|\/exposure$/.test(path);
@@ -3880,7 +3884,7 @@ let requestRecorder = null;
 function setRoute(values, { replace = false, historyState = {} } = {}) {
   if (values.view && requestRecorder?.state === 'recording') requestRecorder.stop();
   const url = new URL(location.href);
-  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order', 'chatRef', 'dish']) url.searchParams.delete(key);
+  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order', 'chatRef', 'dish', 'generated']) url.searchParams.delete(key);
   for (const [key, value] of Object.entries(values)) if (value) url.searchParams.set(key, value);
   history[replace ? 'replaceState' : 'pushState'](historyState, '', url);
 }
@@ -3940,7 +3944,9 @@ async function activateTrial(event) {
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection' }, { replace: true });
       await refresh();
-      await openRecipe(unlocked.recipeId, true);
+      const generated=generatedSelectionRoute(unlocked.recipeId);
+      if(generated){setRoute(generated,{replace:true});await render();}
+      else await openRecipe(unlocked.recipeId, true);
       return;
     }
     if (!state.me?.legacyRecipeFlowsEnabled) { setTrialOnboardingStep(null); setRoute({ view: 'collection' }, { replace: true }); await render(); return; }
@@ -4029,7 +4035,7 @@ function returnFromTrialGuide() {
   state.trialOnboarding = null;
   state.onboarding = null;
   const selected = state.payment?.active && state.payment.pendingFirstRecipe?.unlocked && state.payment.pendingFirstRecipe.recipeId;
-  setRoute({ view: 'collection', ...(selected ? { recipe: selected } : {}) }, { replace: true });
+  setRoute(generatedSelectionRoute(selected) || { view: 'collection', ...(selected ? { recipe: selected } : {}) }, { replace: true });
   void render();
 }
 async function startTrialGuide() {
@@ -5561,7 +5567,9 @@ function paymentSuccessPage() {
       if (state.dinner) state.dinner.awaitingTrial = false;
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection' }, { replace: true });
-      await openRecipe(firstRecipe.recipeId, true);
+      const generated=generatedSelectionRoute(firstRecipe.recipeId);
+      if(generated){setRoute(generated,{replace:true});await render();}
+      else await openRecipe(firstRecipe.recipeId, true);
       return;
     }
     setTrialOnboardingStep('taste');
@@ -5806,7 +5814,7 @@ async function boot() {
     const firstRecipeReopen = ['benefits', 'offer'].includes(routeParams.get('view')) && state.payment?.active && state.payment.firstRecipe?.trialGateUsed && state.payment.pendingFirstRecipe?.unlocked && state.payment.pendingFirstRecipe.recipeId;
     if (firstRecipeReopen) {
       setTrialOnboardingStep(null);
-      setRoute({ view: 'collection', recipe: firstRecipeReopen }, { replace: true });
+      setRoute(generatedSelectionRoute(firstRecipeReopen) || { view: 'collection', recipe: firstRecipeReopen }, { replace: true });
       await render();
     } else if (routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
     else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();

@@ -146,16 +146,18 @@ async function interpretedContext(userId, query, interpret) {
   }
 }
 
-export async function suggestForEmptySearch(userId, query, { generate = generateRecipe, interpret = generate === generateRecipe ? interpretMealRequest : null, validate = generate === generateRecipe ? validateRecipeCriteria : acceptRecipeCriteria } = {}) {
-  return withFirstRecipe(userId, `search:${String(query).trim()}`, async () => {
+export async function suggestForEmptySearch(userId, query, { catalogRef = null, generate = generateRecipe, interpret = generate === generateRecipe ? interpretMealRequest : null, validate = generate === generateRecipe ? validateRecipeCriteria : acceptRecipeCriteria } = {}) {
+  return withFirstRecipe(userId, catalogRef ? 'catalog:'+catalogRef : `search:${String(query).trim()}`, async () => {
   const context = await interpretedContext(userId, query, interpret);
-  const existing = searchRecipes(userId, context.normalized).filter((recipe) => recipe.status === 'ready' && validRecipe(recipe, context)).slice(0, 8);
+  const existing = catalogRef ? [] : searchRecipes(userId, context.normalized).filter((recipe) => recipe.status === 'ready' && validRecipe(recipe, context)).slice(0, 8);
   if (existing.length) {
     const verdicts = await validate({ userId, query: context.normalized, mealRequest: context.mealRequest, requestedCategories: context.requestedCategories,
       recipes: existing, profile: context.profile, recentTitles: listRecipes(userId).filter((recipe) => recipe.status === 'ready').slice(0, 20).map((recipe) => recipe.title) });
     if (verdicts.some((verdict) => verdict.accepted)) throw Object.assign(new Error('В коллекции уже есть подходящие рецепты'), { status: 409 });
   }
-  return generateSuggestion(userId, query, generate, validate, false, context);
+  const suggestion = await generateSuggestion(userId, query, generate, validate, false, context);
+  // A first selection can be reopened after trial activation without saving it.
+  return catalogRef ? {...suggestion, recipe:{...suggestion.recipe, id:'search:'+catalogRef}} : suggestion;
   });
 }
 
