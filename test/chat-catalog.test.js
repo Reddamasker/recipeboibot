@@ -54,7 +54,9 @@ async function chatFixture() {
   assert.equal(route(buttons(await msg('Оливье'))[0]).dish,'ru-olivier');
   assert.equal(buttons(await msg('Суп')).length,3);
   for(const t of ['И','Привет','Спасибо большое','?'])assert.match((await msg(t)).text,/Чтобы найти/);
-  const absent=buttons(await msg('Как приготовить суп из лунного сыра?'))[0],ref=route(absent).chatRef;
+  const noMatches=buttons(await msg('Как приготовить суп из лунного сыра?')),absent=noMatches[0],ref=route(absent).chatRef;
+  assert.equal(noMatches[1].text,'Создать рецепт с ИИ');
+  assert.match(noMatches[1].callback_data||noMatches[1].payload,/^dish:ai:0:/);
   assert.equal(absent.text,'Уточнить поиск');assert.ok(!JSON.stringify(route(absent)).includes('сыр'));
   const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const address='http://127.0.0.1:'+server.address().port+'/api/chat-catalog?ref='+ref;
@@ -68,6 +70,9 @@ async function chatFixture() {
     assert.equal((await query(id,'POST')).status,405);
     db.prepare("UPDATE search_offers SET created_at='2020-01-01' WHERE id=?").run(ref);
     assert.equal((await query(id)).status,404);
+    const offerRef=(noMatches[1].callback_data||noMatches[1].payload).split(':').at(-1);
+    db.prepare("UPDATE search_offers SET created_at='2020-01-01' WHERE id=?").run(offerRef);
+    assert.match((await click(noMatches[1])).text,/Срок предложения истёк/);
   }finally{await new Promise(r=>server.close(r));}
   await msg('/save');
   let choice=buttons(await msg('Оливье'));

@@ -1,3 +1,4 @@
+import {drainImportFixture} from '../scripts/check-import-worker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     const env = { ...process.env, MULTIPHOTO_PLATFORM: platform }; delete env.NODE_TEST_CONTEXT;
     const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /tests 10/, result.stdout);
+    assert.match(result.stdout, /tests 11/, result.stdout);
   });
 } else {
   const platform = process.env.MULTIPHOTO_PLATFORM, file = path.resolve('data', 'multi-photo-' + randomUUID() + '.sqlite');
@@ -31,7 +32,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
   const { createServer } = await import('../src/server.js');
   const { recipePhotos } = await import('../src/photo-sources.js');
   let serial = 971000, responseSerial = 0, output, ai = [], sent = [], downloads = [], providerGate = null;
-  let failConfirmation = false;
+  let failConfirmation = false, missingPhoto=false;
   const originals = { fetch: globalThis.fetch, request: https.request, lookup: dns.lookup };
   const bytes = n => Buffer.from([255, 216, 255, 224, 0, 16, n]);
   const photo = n => ({ buffer: bytes(n), mime: 'image/jpeg' });
@@ -51,6 +52,7 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     const id = randomUUID();
     if (platform === 'max') maxStore.rememberCallback(id, who.id);
     await handleChatUpdate({ callback_query: { id, from: who.from, message: { chat: who.chat, message_id: 'outgoing' }, data: `photos:${action}:${draft.id}:${draft.revision}` } });
+    await drainImportFixture();
   }
   function auth(who) {
     const params = new URLSearchParams({ user: JSON.stringify({ id: who.id, first_name: 'Проверка' }), auth_date: String(Math.floor(Date.now() / 1000)) });
@@ -74,11 +76,18 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
       if (parsed.hostname === 'api.telegram.org') {
         if (parsed.pathname.includes('/file/')) { downloads.push(parsed.pathname.split('/').at(-1)); return new Response(bytes(Number(parsed.pathname.split('/').at(-1)))); }
         const method = parsed.pathname.split('/').at(-1);
+        if(method==='getFile' && missingPhoto)return Response.json({ok:false,error_code:400,description:'file unavailable'});
         if (method === 'getFile') return Response.json({ ok: true, result: { file_path: body.file_id, file_size: 7 } });
         sent.push(body); return Response.json({ ok: true, result: { message_id: ++responseSerial } });
       }
       if (parsed.hostname === 'platform-api2.max.ru') {
         sent.push(body); const id = Number(parsed.searchParams.get('user_id') || 1);
+        if(parsed.searchParams.has('message_ids')) {
+          if(missingPhoto)return Response.json({messages:[]});
+          const mid=parsed.searchParams.get('message_ids');
+          const ids=mid==='multi'?[31,32,33]:[Number(mid.split('-').at(-1))];
+          return Response.json({messages:[{body:{mid,attachments:ids.map(n=>({type:'image',payload:{url:'https://photos.example.test/'+n}}))}}]});
+        }
         return Response.json({ success: true, message: { body: { mid: 'outgoing-' + ++responseSerial, text: body.text }, recipient: { chat_type: 'dialog', chat_id: id + 100000 } } });
       }
       throw Error('Unexpected network destination');
@@ -91,8 +100,8 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
       return req;
     };
   });
-  test.beforeEach(() => { output = complete(); ai = []; sent = []; downloads = []; failConfirmation = false; });
-  test.after(async () => { globalThis.fetch = originals.fetch; https.request = originals.request; dns.lookup = originals.lookup; await new Promise(resolve => server.close(resolve)); db.close(); for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true }); });
+  test.beforeEach(() => { output = complete(); ai = []; sent = []; downloads = []; failConfirmation = false;missingPhoto=false; });
+  test.after(async () => { globalThis.fetch = originals.fetch; https.request = originals.request; dns.lookup = originals.lookup; await new Promise(resolve => server.close(resolve)); db.close(); for (const suffix of ['', '-wal', '-shm','.import-key']) fs.rmSync(file + suffix, { force: true }); });
 
   test('HTTP sends all ordered originals; repeated source and duplicate bytes create one recipe', async () => {
     const who = fresh();
@@ -135,6 +144,8 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     failConfirmation = true;
     await callback(who, draft);
     assert.equal(ai.length, 1);
+    failConfirmation=false;
+    await drainImportFixture({deliverAt:Date.now()+60000});
     assert.equal(sent.filter(m => m.text?.startsWith('Сохранено:')).length, 2);
     assert.doesNotMatch(JSON.stringify(sent), /повторить сборку|Связь с сервисом|Не удалось/);
     assert.equal(getPhotoDraft(who.user.id, who.chat.id, who.from.id), null);
@@ -154,10 +165,13 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
     const who = fresh(); await handleChatUpdate({ message: message(who, 41) }); await handleChatUpdate({ message: message(who, 42) });
     const draft = getPhotoDraft(who.user.id, who.chat.id, who.from.id);
     output = { ...complete(), coverageComplete: false, missingParts: ['Пропущены шаги'] };
-    await callback(who, draft); assert.equal(ai.length, 2); assert.ok(getPhotoDraft(who.user.id, who.chat.id, who.from.id));
+    await callback(who, draft); assert.equal(ai.length, 2); assert.equal(getPhotoDraft(who.user.id, who.chat.id, who.from.id),null);
     let r = productReport([who.user]); assert.equal(r.photoImports.failed, 1); assert.equal(r.steps.find(s => s.step === 'import').errors, 1);
     assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(who.user.id).n, 0);
-    output = complete(); await callback(who, draft); assert.equal(ai.length, 3);
+    output = complete();
+    const {changeImport}=await import('../src/import-queue.js');
+    assert.equal(changeImport(who.user.id,db.prepare('SELECT id FROM import_jobs WHERE user_id=?').get(who.user.id).id,'retry',0),true);
+    await drainImportFixture(); assert.equal(ai.length, 3);
     r = productReport([who.user]); assert.equal(r.photoImports.ready, 1); assert.equal(r.photoImports.multiple, 1);
     assert.equal(db.prepare('SELECT count(*) n FROM import_jobs WHERE user_id=?').get(who.user.id).n, 1);
   });
@@ -185,9 +199,26 @@ if (!process.env.MULTIPHOTO_PLATFORM) {
       for (let i = 0; i < 80 && !ai.length; i++) await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(ai.length, 1);
       await callback(who, draft); assert.equal(ai.length, 1);
-      assert.throws(() => addPhotoDraft(who.user.id, message(who, 83)), e => e.status === 409);
+      assert.equal(addPhotoDraft(who.user.id,message(who,83)).parts.length,1);
     } finally { release(); providerGate = null; await building; }
     assert.equal(productReport([who.user]).photoImports.ready, 1);
+  });
+  test('missing source uses protected MAX material or a factual unavailable Telegram status', async()=>{
+    const who=fresh();await handleChatUpdate({message:message(who,95)});
+    const draft=getPhotoDraft(who.user.id,who.chat.id,who.from.id);missingPhoto=true;
+    output={...complete(),steps:[],ingredients:[]};await callback(who,draft);
+    const row=db.prepare('SELECT j.id,j.status,j.error_code,q.material FROM import_queue q JOIN import_jobs j ON j.id=q.job_id WHERE j.user_id=?').get(who.user.id);
+    assert.equal(row.status,'failed');
+    if(platform==='max'){
+      assert.ok(row.material);assert.deepEqual(downloads,['95']);
+      const {changeImport}=await import('../src/import-queue.js');
+      assert.ok(changeImport(who.user.id,row.id,'retry',0));output=complete();await drainImportFixture();
+      assert.deepEqual(downloads,['95']);
+      assert.equal(db.prepare('SELECT status FROM import_jobs WHERE id=?').get(row.id).status,'ready');
+    }else{
+      assert.equal(row.error_code,'IMPORT_SOURCE_GONE');assert.equal(row.material,null);assert.equal(ai.length,0);
+      assert.match(sent.at(-1).text,/больше недоступен/);
+    }
   });
   test('expired access blocks assembly without discarding photos or calling AI', async () => {
     const who = fresh(); await handleChatUpdate({ message: message(who, 91) });

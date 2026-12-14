@@ -3422,7 +3422,10 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
     return false;
   };
   const initialRoute = () => {
-    if (name !== 'max') return null;
+    if (name !== 'max') {
+      const match=/^recipe_([a-f0-9-]{36})$/.exec(sdk()?.initDataUnsafe?.start_param || '');
+      return match?{recipe:match[1]}:null;
+    }
     // /api/me authenticates first. The payload supplies only a navigation hint.
     const app = sdk();
     const parameter = (source, key) => {
@@ -3444,6 +3447,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         if (['menu', 'dinner', 'collection', 'discover', 'meal-plan', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
         if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
           route.chatRef = input.chatRef;
+          if (input.generated === '1') route.generated = '1';
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
         if (route.view === 'discover' && ['today', 'dish'].includes(input.entry) || route.view === 'meal-plan' && input.entry === 'week') route.entry = input.entry;
@@ -3786,6 +3790,9 @@ const esc = (value = '') => String(value).replace(/[&<>"']/g, (x) => ({ '&': '&a
 const toast = (message) => { toastEl.textContent = message; toastEl.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastEl.classList.remove('show'), 3500); };
 const resetPageScroll = () => globalThis.requestAnimationFrame?.(() => globalThis.scrollTo?.(0, 0));
 let latestRecipeFlow = null, activeRecipeFlow = null;
+function generatedSelectionRoute(id) {
+  return typeof id==='string' && /^search:[a-f0-9-]{36}$/.test(id) ? {view:'discover',chatRef:id.slice(7),generated:'1'} : null;
+}
 async function api(path, options = {}) {
   let resultFlow = null;
   const observed = options.method && options.method !== 'GET' && !/engagement|analytics|\/prefetch$|\/exposure$/.test(path);
@@ -3820,6 +3827,7 @@ async function api(path, options = {}) {
     reportError(response.status === 401 ? 'auth' : 'http');
     throw Object.assign(new Error(value?.error || 'Не получилось выполнить запрос'), { status: response.status });
   }
+  if(resultFlow && path==='/api/import' && value?.jobId && !value.recipe){activeRecipeFlow=null;resultFlow=null;}
   if (resultFlow && resultFlow === activeRecipeFlow && path !== '/api/dinner/request') latestRecipeFlow = resultFlow;
   return value;
 }
@@ -3879,7 +3887,7 @@ let requestRecorder = null;
 function setRoute(values, { replace = false, historyState = {} } = {}) {
   if (values.view && requestRecorder?.state === 'recording') requestRecorder.stop();
   const url = new URL(location.href);
-  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order', 'chatRef', 'dish']) url.searchParams.delete(key);
+  for (const key of ['view', 'entry', 'q', 'recipe', 'notification', 'order', 'chatRef', 'dish', 'generated']) url.searchParams.delete(key);
   for (const [key, value] of Object.entries(values)) if (value) url.searchParams.set(key, value);
   history[replace ? 'replaceState' : 'pushState'](historyState, '', url);
 }
@@ -3917,11 +3925,11 @@ function card(recipe) {
 }
 
 function jobCard(job) {
-  const image = safeImage(job.thumbnailUrl);
-  const failed = ['failed', 'interrupted'].includes(job.status);
-  return `<article class="card status-card"><div class="card-art ${image ? 'has-image' : 'fallback'}">${image ? `<img src="${image}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span>Источник<br>получен</span>'}<span class="badge ${failed ? 'failed' : ''}">${failed ? 'Ошибка' : 'Обрабатывается'}</span></div><div class="card-body"><h3>${esc(job.label || 'Новый рецепт')}</h3><p class="status-copy">${failed ? esc(job.errorMessage || 'Не удалось обработать источник. Отправьте его ещё раз или добавьте текст.') : 'Можно закрыть приложение — статус сохранён.'}</p>${job.sourceUrl ? `<a class="source-inline" href="${esc(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">Открыть источник ↗</a>` : ''}</div></article>`;
+  return `<div data-job-holder="${esc(job.id)}">${esc(job.label)}</div>`;
 }
-
+function watchLibraryJobs(redraw) {
+  void import('/import-job-controls.js').then(controls=>controls.watchLibraryJobs(redraw)).catch(()=>{});
+}
 async function activateTrial(event) {
   if (state.trialStarting) return;
   state.trialStarting = true;
@@ -3939,7 +3947,9 @@ async function activateTrial(event) {
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection' }, { replace: true });
       await refresh();
-      await openRecipe(unlocked.recipeId, true);
+      const generated=generatedSelectionRoute(unlocked.recipeId);
+      if(generated){setRoute(generated,{replace:true});await render();}
+      else await openRecipe(unlocked.recipeId, true);
       return;
     }
     if (!state.me?.legacyRecipeFlowsEnabled) { setTrialOnboardingStep(null); setRoute({ view: 'collection' }, { replace: true }); await render(); return; }
@@ -4028,7 +4038,7 @@ function returnFromTrialGuide() {
   state.trialOnboarding = null;
   state.onboarding = null;
   const selected = state.payment?.active && state.payment.pendingFirstRecipe?.unlocked && state.payment.pendingFirstRecipe.recipeId;
-  setRoute({ view: 'collection', ...(selected ? { recipe: selected } : {}) }, { replace: true });
+  setRoute(generatedSelectionRoute(selected) || { view: 'collection', ...(selected ? { recipe: selected } : {}) }, { replace: true });
   void render();
 }
 async function startTrialGuide() {
@@ -4099,6 +4109,7 @@ function mainMenuPage() {
 }
 
 function home() {
+  if(state.jobs.length)watchLibraryJobs(home);
   if (root.dataset) root.dataset.analyticsStep = 'home';
   const recent = state.recipes.slice(0, 4);
   const firstRecipe = state.payment?.firstRecipe?.available;
@@ -4117,7 +4128,7 @@ function home() {
       <h2 id="collection-title"><button class="collection-link" id="collection"><span>Мои рецепты <small>${state.recipes.length}</small></span><span aria-hidden="true">→</span></button></h2>
       ${recent.length ? `<div class="grid">${recent.map(card).join('')}</div>` : '<div class="empty home-empty"><p>Перешли рецепт в чат бота — так я лучше пойму, что предложить тебе на ужин.</p></div>'}
     </section>
-    ${state.jobs.length ? `<section class="home-status"><h2>Обработка источников</h2><div class="grid jobs-grid">${state.jobs.map(jobCard).join('')}</div></section>` : ''}
+    ${state.jobs.length ? `<section class="home-status"><h2>Обработка источников</h2><div class="grid jobs-grid" data-import-jobs>${state.jobs.map(jobCard).join('')}</div></section>` : ''}
     <footer class="home-footer"><button class="manual-save" id="add">Добавить рецепт вручную</button></footer>
   </main>`;
   bindCommon();
@@ -4698,11 +4709,12 @@ function suggestionSection(suggestion) {
 }
 
 function collection(recipes = state.recipes, title = 'Мои рецепты', suggestion = null) {
+  watchLibraryJobs(()=>collection());
   if (root.dataset) root.dataset.analyticsStep = 'collection';
   const emptyState = state.query
     ? suggestion ? suggestionSection(suggestion) : '<div class="empty"><h2>Совпадений нет</h2><p>Мы не нашли в вашей коллекции рецепт по такому запросу. Хотите, чтобы мы предложили вам наш вариант рецепта?</p><div class="empty-search-actions"><button class="primary accent" id="generate-suggestion" type="button">Создать новый рецепт</button><button class="secondary" id="change-query" type="button">Изменить запрос</button><button class="secondary" id="show-all" type="button">Открыть всю коллекцию</button></div></div>'
     : '<div class="empty collection-empty"><div class="eyebrow">Ваша коллекция начинается здесь</div><h2>Добавьте первый рецепт</h2><p>Вставьте ссылку, напишите рецепт или загрузите фото. После обработки он появится здесь.</p><button class="primary accent" id="add" type="button">Добавить первый рецепт</button><p class="empty-hint">Голосовое можно отправить боту в чате.</p></div>';
-  root.innerHTML = `${header()}<main><button class="back-link" id="back-home">← На главную</button><div class="section-head page-title"><h1>${esc(title)}</h1><span>${recipes.length}</span></div>${offerBanner()}${state.jobs.length ? `<div class="grid jobs-grid">${state.jobs.map(jobCard).join('')}</div>` : ''}${recipes.length ? `<div class="grid">${recipes.map(card).join('')}</div>` : emptyState}${recipes.length || state.query ? '<button class="manual-save" id="add">Сохранить рецепт вручную</button>' : ''}</main>`;
+  root.innerHTML = `${header()}<main><button class="back-link" id="back-home">← На главную</button><div class="section-head page-title"><h1>${esc(title)}</h1><span>${recipes.length}</span></div>${offerBanner()}${state.jobs.length ? `<div class="grid jobs-grid" data-import-jobs>${state.jobs.map(jobCard).join('')}</div>` : ''}${recipes.length ? `<div class="grid">${recipes.map(card).join('')}</div>` : emptyState}${recipes.length || state.query ? '<button class="manual-save" id="add">Сохранить рецепт вручную</button>' : ''}</main>`;
   bindCommon(); document.querySelector('#back-home').onclick = () => { setRoute({}); render(); }; document.querySelector('#add').onclick = importSheet;
   document.querySelector('#show-all')?.addEventListener('click', () => { state.query = ''; setRoute({ view: 'collection' }); render(); });
   document.querySelector('#change-query')?.addEventListener('click', () => { setRoute({ view: 'search', q: state.query }); render(); });
@@ -5077,7 +5089,7 @@ async function submitImport(event) {
       }
       body = { kind: tab, value };
     }
-    const outcome = await api('/api/import', { method: 'POST', body: JSON.stringify(body) });
+    const outcome = await api('/api/import', { method: 'POST', body: JSON.stringify({...body,background:true}) });
     // A dismissed request must not close a newer modal when it completes.
     if (!form.isConnected) return;
     closeOverlay();
@@ -5088,7 +5100,7 @@ async function submitImport(event) {
         setRoute({ view: 'benefits' }, { replace: true }); benefitsPage();
       } else if (outcome.state === 'playlist') { toast('Плейлист принят. Рецепты будут появляться в коллекции по мере обработки.'); await render(); }
       else if (outcome.recipe) { toast(outcome.state === 'existing' ? 'Этот рецепт уже есть' : 'Рецепт сохранён'); await openRecipe(outcome.recipe.id, true); }
-      else { toast('Источник уже обрабатывается'); await render(); }
+      else { toast('Статус рецепта доступен в коллекции'); setRoute({view:'collection'}); await render(); }
     } catch { toast('Источник получен, но обновить коллекцию не удалось. Откройте её снова.'); }
   } catch (error) {
     if (!form.isConnected) return;
@@ -5560,7 +5572,9 @@ function paymentSuccessPage() {
       if (state.dinner) state.dinner.awaitingTrial = false;
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection' }, { replace: true });
-      await openRecipe(firstRecipe.recipeId, true);
+      const generated=generatedSelectionRoute(firstRecipe.recipeId);
+      if(generated){setRoute(generated,{replace:true});await render();}
+      else await openRecipe(firstRecipe.recipeId, true);
       return;
     }
     setTrialOnboardingStep('taste');
@@ -5805,7 +5819,7 @@ async function boot() {
     const firstRecipeReopen = ['benefits', 'offer'].includes(routeParams.get('view')) && state.payment?.active && state.payment.firstRecipe?.trialGateUsed && state.payment.pendingFirstRecipe?.unlocked && state.payment.pendingFirstRecipe.recipeId;
     if (firstRecipeReopen) {
       setTrialOnboardingStep(null);
-      setRoute({ view: 'collection', recipe: firstRecipeReopen }, { replace: true });
+      setRoute(generatedSelectionRoute(firstRecipeReopen) || { view: 'collection', recipe: firstRecipeReopen }, { replace: true });
       await render();
     } else if (routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
     else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();

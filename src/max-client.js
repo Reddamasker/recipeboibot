@@ -106,7 +106,8 @@ export function createMaxClient(settings, { fetchImpl = fetch, store = maxStore,
     }
     if (!['sendMessage', 'sendPhoto'].includes(method)) throw new Error('Unsupported MAX chat operation');
     const split = splitMaxText(method === 'sendPhoto' ? body.caption || '' : body.text || '');
-    const messageBody = { text: split.texts.at(-1), attachments, ...(split.format ? { format: split.format } : {}), ...(body.disable_notification ? { notify: false } : {}) };
+    const reply = body.reply_parameters?.message_id;
+    const messageBody = { ...(reply ? {link:{type:'reply',mid:String(reply)}} : {}), text: split.texts.at(-1), attachments, ...(split.format ? { format: split.format } : {}), ...(body.disable_notification ? { notify: false } : {}) };
     if (method === 'sendPhoto' && typeof body.photo === 'string') {
       try { const image = new URL(body.photo); if (image.protocol === 'https:' && !image.username && !image.password) messageBody.attachments = [{ type: 'image', payload: { url: image.href } }, ...attachments]; } catch {}
     }

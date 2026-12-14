@@ -1,3 +1,4 @@
+import { downloaderRetries } from './import-attempt-context.js';
 import { safeFetchText, safePostJson } from './security.js';
 import { spawn } from 'node:child_process';
 import { config } from './config.js';
@@ -122,7 +123,7 @@ export function parseYoutubePlaylistInfo(info, limit = YOUTUBE_PLAYLIST_LIMIT) {
 async function extractYoutubePlaylistWithDownloader(playlist, limit) {
   const args = [
     '--flat-playlist', '--skip-download', '--playlist-end', String(limit), '--dump-single-json',
-    '--no-warnings', '--no-cache-dir', '--socket-timeout', '15', '--retries', '1', '--extractor-retries', '1', playlist.url
+    '--no-warnings', '--no-cache-dir', '--socket-timeout', '15', '--retries', downloaderRetries(), '--extractor-retries', downloaderRetries(), playlist.url
   ];
   const info = await new Promise((resolve, reject) => {
     const child = spawn(config.ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });

@@ -1,3 +1,4 @@
+import { importAttemptContext } from './import-attempt-context.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -12,13 +13,13 @@ async function processOne() {
   const { prepareUrlRecipe, normalizeSourceUrl } = await import('./importer.js');
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  const { userId, url } = JSON.parse(Buffer.concat(chunks).toString());
+  const { userId, url, jobId } = JSON.parse(Buffer.concat(chunks).toString());
   const emit = value => process.stdout.write(marker + frame(value));
   try {
-    const recipe = await prepareUrlRecipe(userId, normalizeSourceUrl(url), {}, (phase, data) => emit({ phase, data }));
+    const recipe = await importAttemptContext.run(jobId, () => prepareUrlRecipe(userId, normalizeSourceUrl(url), {}, (phase, data) => emit({ phase, data })));
     emit({ recipe });
   } catch (e) {
-    emit({ error: { message: e.message, code: e.code, status: e.status || 500, errorCode: e.errorCode, incompleteReason: e.incompleteReason } });
+    emit({ error: { message: e.message, code: e.code, status: e.status || 500, providerStatus:e.providerStatus, retryAfter:e.retryAfter, errorCode: e.errorCode, incompleteReason: e.incompleteReason } });
   }
 }
 

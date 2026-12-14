@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
+import { offerForMissingDish, generationEvent, generationView, generationAccessText, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
 import { createSearchOffer, getPendingIntent, resolvePrivateTelegramUser, setPendingIntent } from './db.js';
 import { catalogSearch } from './web-catalog.js';
 import { identifyProductStep, identifyProductUser, recordProduct } from './product-analytics.js';
@@ -51,18 +52,20 @@ async function deliver(userId,chatId,transport,phase,flowId,started,text,buttons
     throw error;
   }
 }
-async function results(userId,chatId,query,transport) {
+export async function sendDishResults(userId,chatId,query,transport) {
   const started=Date.now();
   const found=catalogSearch(new URLSearchParams({q:query})).recipes.slice(0,3);
   const ref=found.length?randomUUID():createSearchOffer(userId,query);
+  const offerRef=found.length?null:offerForMissingDish(userId,query);
   track(userId,'search',ref);
   const url=dish=>transport.webAppUrl({view:'discover',chatRef:ref,dish});
-  const rows=found.length?found.map(r=>[link(r.title.slice(0,64),url(r.id))]):[[link('Уточнить поиск',url())]];
+  const rows=found.length?found.map(r=>[link(r.title.slice(0,64),url(r.id))]):[[link('Уточнить поиск',url())],[{text:'Создать рецепт с ИИ',callback_data:'dish:ai:0:'+offerRef}]];
   const text=found.length?(found.length===1?'Нашёл рецепт. Открой карточку, чтобы посмотреть ингредиенты и шаги.':'Нашёл несколько рецептов. Выбери, какой открыть.')
-    :'Такого блюда пока нет в каталоге. В разделе «Подобрать» можно изменить название или выбрать продукты.';
-  const available=rows.every(row=>row[0].web_app.url);
+    :'Такого блюда пока нет в каталоге. '+generationAccessText(userId);
+  const available=rows.every(row=>row[0].callback_data || row[0].web_app.url);
   await deliver(userId,chatId,transport,available?(found.length?'matched':'missing'):'error',ref,started,
     available?text:'Не удалось открыть «Подобрать». Попробуй ещё раз позже.',available?rows:[]);
+  if(available && !found.length) generationEvent(userId,offerRef,'offeredChat');
 }
 
 export async function handleDishText(message,user,text,pending,transport) {
@@ -86,11 +89,54 @@ export async function handleDishText(message,user,text,pending,transport) {
     await deliver(user.id,chatId,transport,'choice',id,started,'Найти готовый рецепт или добавить свой?',[
       [{text:'Найти рецепт',callback_data:'dish:find:'+id}],[{text:'Добавить свой',callback_data:'dish:add:'+id}]
     ]);
-  }else await results(user.id,chatId,input.query,transport);
+  }else await sendDishResults(user.id,chatId,input.query,transport);
   return true;
 }
 
 export async function handleDishCallback(cb,transport) {
+  const ai = /^dish:(ai|save):(\d{1,5}):([a-f0-9-]{36})$/.exec(cb.data || '');
+  if (ai) {
+    if (cb.message?.chat?.type!=='private' || !cb.from || String(cb.from.id)!==String(cb.message.chat.id)) return true;
+    const user = resolvePrivateTelegramUser(cb.from), chatId = cb.message.chat.id;
+    if (!user.is_allowed) return true;
+    identifyProductUser(user.id); identifyProductStep('request');
+    const [,action,attempt,ref] = ai;
+    const url = transport.webAppUrl({view:'discover',chatRef:ref});
+    const rows = [[link('Уточнить поиск',url)]];
+    let message, ready = false;
+    try {
+      const prior = generationView(user.id,ref);
+      await transport.answer(cb.id,action==='ai' && prior.state==='offered'?'Составляю рецепт…':null).catch(()=>{});
+      if (action==='save') {
+        saveGeneratedDish(user.id,ref);
+        message = 'Рецепт сохранён в твоей коллекции.';
+        rows[0] = [link('Мои рецепты',transport.webAppUrl({view:'collection'}))];
+      } else {
+        const view = await generateMissingDish(user.id,ref,Number(attempt));
+        if (view.state==='ready') {
+          ready = true;
+          message = 'Создано с ИИ · '+view.recipe.title.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+          rows[0] = [link('Открыть рецепт',transport.webAppUrl({view:'discover',chatRef:ref,generated:'1'}))];
+          if (!view.saved) rows.push([{text:'Сохранить',callback_data:'dish:save:0:'+ref}]);
+          rows.push([link('Уточнить поиск',url)]);
+        } else if (view.state==='locked') {
+          message = 'Первый рецепт готов. Ингредиенты и шаги откроются с пробным периодом или подпиской.';
+          rows.unshift([link('Открыть рецепт',transport.webAppUrl({view:'benefits'}))]);
+        } else {
+          message = view.message || 'Рецепт готовится. Открой поиск, чтобы проверить результат.';
+          if (view.state==='failed') rows.unshift([{text:'Повторить создание',callback_data:'dish:ai:'+view.attempt+':'+ref}]);
+        }
+      }
+    } catch (error) {
+      message = error.status===404 ? 'Срок предложения истёк. Напиши название ещё раз.' : error.status===402 ? generationAccessText(user.id) : 'Не удалось выполнить действие. Повтори поиск.';
+      if (error.status===404) rows.length=0;
+      if (error.status===402) rows.unshift([link('Условия доступа',transport.webAppUrl({view:'offer'}))]);
+    }
+    await transport.update(chatId,cb.message.message_id,message,{inline_keyboard:rows});
+    assertMaxDeliveryAvailable();
+    if (ready) generationEvent(user.id,ref,'delivered');
+    return true;
+  }
   const match=String(cb.data||'').match(/^dish:(find|add):([a-f0-9-]{36})$/);
   if(!match)return false;
   if(cb.message?.chat?.type!=='private'||!cb.from||String(cb.from.id)!==String(cb.message.chat.id))return true;
@@ -107,7 +153,7 @@ export async function handleDishCallback(cb,transport) {
   // A delayed callback acknowledgement can expire even though the message is deliverable.
   await transport.answer(cb.id,valid?null:'Выбор уже закрыт. Напиши название ещё раз.').catch(()=>{});
   if(!valid)return true;
-  if(action==='find')await results(user.id,cb.message.chat.id,choice.query,transport);
+  if(action==='find')await sendDishResults(user.id,cb.message.chat.id,choice.query,transport);
   else await deliver(user.id,cb.message.chat.id,transport,'prompt',id,Date.now(),addOwn);
   return true;
 }

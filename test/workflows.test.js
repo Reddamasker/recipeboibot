@@ -1,3 +1,4 @@
+import {drainImportFixture} from '../scripts/check-import-worker.mjs';
 // Historical compatibility; current retired behavior is covered separately.
 process.env.LEGACY_RECIPE_FLOWS_ENABLED = 'true';
 import test from 'node:test';
@@ -515,7 +516,7 @@ test('failed process and Telegram update can be reclaimed safely', () => {
   const claim = database.claimImport(user.id, { sourceType: 'url', sourceKey: 'url:https://example.test/recover', sourceUrl: 'https://example.test/recover', label: 'example.test' });
   database.updateJob(claim.job.id, 'normalizing');
   assert.ok(database.interruptActiveJobs() >= 1);
-  assert.equal(database.listImportJobs(user.id).length, 0);
+  assert.equal(database.listImportJobs(user.id)[0].status,'interrupted');
   assert.equal(database.claimImport(user.id, { sourceType: 'url', sourceKey: 'url:https://example.test/recover' }).state, 'claimed');
   assert.equal(database.listImportJobs(user.id).length, 1);
   assert.equal(database.claimUpdate(7001), true); database.failUpdate(7001);
@@ -564,6 +565,7 @@ test('save deep link imports short text without dinner onboarding or recipe gene
     assert.equal(database.getPendingIntent(user.id).kind, 'recipe-save');
     assert.match(sent.at(-1).text, /Сохранить рецепт/);
     await telegramModule.handleMessage({ chat, from, text: 'Крылышки с мёдом' });
+    await drainImportFixture();
     assert.equal(extractionCalls, 1);
     assert.equal(database.listRecipes(user.id).length, 1);
     assert.equal(database.getPendingIntent(user.id), null);
@@ -619,10 +621,12 @@ test('save entry survives extraction failure and restores the previous draft aft
     activeUser(from);
     await telegramModule.handleMessage({ chat, from, text: '/start save' });
     await telegramModule.handleMessage({ chat, from, text: 'Крылышки с мёдом для двоих' });
-    assert.equal(database.getPendingIntent(user.id).kind, 'recipe-save');
+    await drainImportFixture();
+    assert.deepEqual(database.getPendingIntent(user.id), draft);
+    assert.equal(database.listImportJobs(user.id)[0].status,'retry_wait');
     assert.equal(database.listRecipes(user.id).length, 0);
     fail = false;
-    await telegramModule.handleMessage({ chat, from, text: 'Крылышки с мёдом для двоих' });
+    await drainImportFixture({attemptAt:Date.now()+60_000});
     assert.equal(database.listRecipes(user.id).length, 1);
     assert.deepEqual(database.getPendingIntent(user.id), draft);
   } finally { globalThis.fetch = originalFetch; }

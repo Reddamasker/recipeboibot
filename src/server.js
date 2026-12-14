@@ -1,3 +1,5 @@
+import { enqueueImport, changeImport } from './import-queue.js';
+import { productContext } from './product-context.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
@@ -73,7 +75,8 @@ import { createMiniAppHealth, isIphoneWebView } from './mini-app-health.js';
 const publicDir = path.resolve('public');
 const gzipAsync = promisify(gzip);
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
-const rate = new Map();
+import { rateLimit } from './rate-limit.js';
+import { validDishName, offerForMissingDish, generationView, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
 let webDocument;
 let miniDocument;
 const miniAppHealth = createMiniAppHealth();
@@ -165,12 +168,6 @@ function htmlResponse(response, status, document, { paymentForm = false } = {}) 
   response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   response.end(document);
 }
-function rateLimit(key, limit = 90, windowMs = 60_000) {
-  const current = rate.get(key), now = Date.now();
-  if (!current || current.reset < now) { rate.set(key, { count: 1, reset: now + windowMs }); return; }
-  current.count += 1;
-  if (current.count > limit) throw Object.assign(new Error('Слишком много запросов'), { status: 429 });
-}
 export function clientIp(request, trustProxy = config.trustProxy) {
   const remote = String(request.socket?.remoteAddress || '').trim();
   if (!trustProxy) return remote || 'unknown';
@@ -235,12 +232,34 @@ async function api(request, response, url) {
       throw error;
     }
   }
+  if (url.pathname === '/api/catalog-name-search' && request.method === 'GET') {
+    const query = String(url.searchParams.get('q') || '').trim();
+    const result = catalogSearch(url.searchParams);
+    if (!result.total && validDishName(query) && [...url.searchParams.keys()].every(k=>['q','page'].includes(k))) {
+      const ref = offerForMissingDish(user.id, query);
+      result.generation = {ref, ...generationView(user.id,ref)};
+    }
+    return json(response,200,result);
+  }
+  const generation = url.pathname.match(/^\/api\/catalog-generation\/([0-9a-f-]{36})\/(create|save)$/);
+  if (generation) {
+    if (request.method !== 'POST') return json(response,405,{error:'Метод не поддерживается'});
+    const {attempt=0} = await bodyJson(request,512);
+    const [,ref,action] = generation;
+    return json(response,200,action==='save' ? saveGeneratedDish(user.id,ref) : await generateMissingDish(user.id,ref,attempt));
+  }
   if (url.pathname === '/api/chat-catalog') {
     if (request.method !== 'GET') return json(response,405,{error:'Метод не поддерживается'});
     const ref=url.searchParams.get('ref');
     const offer=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref||'') && getSearchOffer(user.id,ref);
     if (!offer || offer.query.length>100) return json(response,404,{error:'Срок поиска истёк. Введи название блюда ещё раз.'});
-    return json(response,200,{query:offer.query,result:catalogSearch(new URLSearchParams({q:offer.query}))});
+    const result = catalogSearch(new URLSearchParams({q:offer.query}));
+    const issued = db.prepare('SELECT 1 FROM catalog_generation_offers WHERE id=?').get(ref);
+    if (issued || (!result.total && validDishName(offer.query))) {
+      const offerRef = issued ? ref : offerForMissingDish(user.id,offer.query);
+      result.generation = {ref:offerRef,...generationView(user.id,offerRef)};
+    }
+    return json(response,200,{query:offer.query,result});
   }
   response.recipeGateUserId=user.id;
   if (request.method === 'POST' && url.pathname === '/api/analytics') {
@@ -404,6 +423,16 @@ async function api(request, response, url) {
     return json(response, 200, { status: selected.status, sessionId: selected.delivery.sessionId, recipe: selected.recipe, savedRecipe: selected.savedRecipe || null, telegramSent });
   }
   if (request.method === 'GET' && url.pathname === '/api/recipes') return json(response, 200, listRecipes(user.id));
+  if(request.method==='GET' && url.pathname==='/api/import-jobs')return json(response,200,listImportJobs(user.id));
+  const jobAction=/^\/api\/import-jobs\/([a-f0-9-]{36})\/(retry|remove)$/.exec(url.pathname);
+  if(request.method==='POST' && jobAction) {
+    const {revision}=await bodyJson(request,512);
+    if(!Number.isSafeInteger(revision) || revision<0)return json(response,400,{error:'Неверная версия задания.'});
+    const context=productContext.getStore();
+    const changed=changeImport(user.id,jobAction[1],jobAction[2],revision,context?.id);
+    if(context && changed && jobAction[2]==='retry')context.queuedImport=true;
+    return json(response,200,{changed});
+  }
   if (request.method === 'GET' && url.pathname === '/api/library') {
     const library = { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) };
     const plain = Buffer.from(serializeJson(response, library));
@@ -537,11 +566,19 @@ async function api(request, response, url) {
   }
   if (request.method === 'POST' && url.pathname === '/api/import') {
     rateLimit(`ai:${user.id}`, 8, 60_000); const input = await bodyJson(request);
+    const accept=source=>{
+      requireRecipeEntry(user.id);
+      const context=productContext.getStore();
+      const job=enqueueImport(user.id,source,null,context?.id);
+      if(context && job.status!=='ready')context.queuedImport=true;
+      return json(response,job.recipe?200:202,{state:job.recipe?'existing':job.status,jobId:job.id,...(job.recipe?{recipe:job.recipe}:{})});
+    };
     let outcome;
     if (input.kind === 'url') {
       const value = String(input.value || '');
       const playlist = youtubePlaylist(value);
       if (playlist && !getSubscriptionAccess(user.id).active) return json(response, 402, { error: 'Импорт плейлистов доступен только с активной подпиской или премиум-доступом к боту', offerPath: '/?view=offer' });
+      if(input.background===true)return accept({kind:'url',url:value});
       if (playlist) {
         void importYoutubePlaylist(user.id, playlist.url).catch(error => log('error', 'api_playlist_import_failed', { error, userId: user.id }));
         return json(response, 202, { state: 'playlist', accepted: true, limit: 30 });
@@ -561,10 +598,12 @@ async function api(request, response, url) {
         return { buffer, mime };
       });
       response.importKind = 'image';
+      if(input.background===true)return accept({kind:'image',photos:photos.map(p=>({value:p.buffer.toString('base64'),mime:p.mime})),text:String(input.caption || ''),sourceName:'Фото из Mini App'});
       outcome = await importText(user.id, String(input.caption || ''), { sourceType: 'image', sourceName: 'Фото из Mini App', photos });
     }
     if (!outcome) {
       response.importKind = 'text';
+      if(input.background===true)return accept({kind:'text',text:String(input.value || ''),sourceName:'Текст из Mini App'});
       outcome = await importText(user.id, String(input.value || ''), { sourceType: 'text', sourceName: 'Текст из Mini App' });
     }
     return json(response, outcome.state === 'created' ? 201 : outcome.state === 'processing' ? 202 : 200, outcome);

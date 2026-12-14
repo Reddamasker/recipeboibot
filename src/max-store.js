@@ -4,12 +4,16 @@ import { db } from './db.js';
 const canonical = (value) => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])])) : value;
 export const maxEventId = (event) => createHash('sha256').update(JSON.stringify(canonical(event))).digest('hex');
 
+// These expression keys are indexed only while a private-dialog event is live.
+const dialog = table => `COALESCE(CAST(json_extract(${table}event_json,'$.message.recipient.chat_id') AS TEXT),
+  CAST(json_extract(${table}event_json,'$.chat_id') AS TEXT),${table}event_id)`;
 export function createMaxStore(database) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS max_chat_bindings (chat_id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS max_messages (mid TEXT PRIMARY KEY, user_id TEXT NOT NULL, chat_id TEXT NOT NULL, created_at INTEGER NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]');
     CREATE TABLE IF NOT EXISTS max_callbacks (callback_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS max_inbox (event_id TEXT PRIMARY KEY, event_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, available_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS max_inbox_dialog_pending ON max_inbox(${dialog('')}) WHERE status IN ('pending','processing');
     CREATE INDEX IF NOT EXISTS max_inbox_pending ON max_inbox(status, available_at);
   `);
   if (!database.prepare('PRAGMA table_info(max_messages)').all().some((column) => column.name === 'attachments_json')) database.exec("ALTER TABLE max_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'");
@@ -47,7 +51,10 @@ export function createMaxStore(database) {
         UPDATE max_inbox SET status='pending' WHERE status='processing' AND attempts<8`);
     },
     claim() {
-      const row = database.prepare("SELECT * FROM max_inbox WHERE status='pending' AND available_at<=? ORDER BY created_at,rowid LIMIT 1").get(Date.now());
+      const row=database.prepare(`SELECT q.* FROM max_inbox q WHERE q.status='pending' AND q.available_at<=?
+        AND NOT EXISTS(SELECT 1 FROM max_inbox prior WHERE prior.status IN ('pending','processing')
+          AND prior.rowid<q.rowid AND ${dialog('prior.')}=${dialog('q.')})
+        ORDER BY q.rowid LIMIT 1`).get(Date.now());
       if (!row) return null;
       database.prepare("UPDATE max_inbox SET status='processing',attempts=attempts+1 WHERE event_id=?").run(row.event_id);
       return { eventId: row.event_id, event: JSON.parse(row.event_json), attempts: row.attempts + 1 };
