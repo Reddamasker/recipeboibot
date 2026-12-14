@@ -11,7 +11,7 @@ import subprocess as sp
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from graphics import Caption, DEFAULT_TITLE, FONT, INTRO_CUES, SIZE, Title, smooth, taps
+from graphics import Caption, FONT, INTRO_CUES, SIZE, Title, smooth, taps
 
 FPS = 30
 OUTPUT = (1080, 1920)
@@ -129,6 +129,16 @@ def guard_intervals(data, base, file, start, end):
                 raise ValueError(f"{selected.name} пересекает закрытый интервал {lo}–{hi}")
 
 
+def approved_title(data):
+    fragments = data.get("title")
+    if not (isinstance(fragments, list) and len(fragments) == 3 and
+            all(isinstance(s, str) and s.strip() for s in fragments)):
+        raise ValueError("Согласуйте вступление этого ролика и укажите три части фразы в title")
+    if data.get("approved_intro") != " ".join(fragments):
+        raise ValueError("Сверьте title с согласованным вступлением этого ролика в approved_intro")
+    return Title(fragments)
+
+
 def parse(plan):
     data = json.loads(plan.read_text(encoding="utf-8-sig"))
     clips = [data["intro"], *data.get("clips", [])]
@@ -162,6 +172,7 @@ def make_cover(frame, title, data, dest, review):
 
 def cover_only(plan, path):
     data = json.loads(plan.read_text(encoding="utf-8-sig"))
+    title = approved_title(data)
     c = data["intro"]
     idx = int(data["cover_frame"])
     if not (0 <= idx < 90):
@@ -174,7 +185,7 @@ def cover_only(plan, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() or path.with_name(path.stem+"-check.jpg").exists() or path.suffix.lower() not in (".jpg", ".jpeg"):
         raise ValueError("Укажите новое имя файла .jpg")
-    make_cover(framing(f, c, idx/89), Title(data.get("title", DEFAULT_TITLE)), data, path,
+    make_cover(framing(f, c, idx/89), title, data, path,
                path.with_name(path.stem+"-check.jpg"))
 
 
@@ -231,7 +242,7 @@ def render(plan, dest):
     if dest.exists():
         raise FileExistsError("Для новой сборки выберите новую папку. Исходники и готовые версии сохраняются.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    title = Title(data.get("title", DEFAULT_TITLE))
+    title = approved_title(data)
     cues = list(INTRO_CUES) if data.get("title_taps", True) else []
     cuts = []
     pos = 0

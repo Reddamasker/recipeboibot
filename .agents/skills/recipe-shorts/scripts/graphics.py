@@ -11,7 +11,6 @@ FONT = Path(__file__).resolve().parents[1] / "assets" / "Montserrat.ttf"
 D = 3
 INK = "#101113"
 ACID = "#DCFF47"
-DEFAULT_TITLE = ["Больше не теряю", "рецепты", "из ленты"]
 SIZE = (720, 1280)
 INTRO_CUES = [(0.045, "tock", .68), (.391, "sub", .88), (.929, "tap", .64)]
 
@@ -69,7 +68,7 @@ def paste(canvas, tile, x, y, scale, angle, alpha=1):
 
 
 class Title:
-    def __init__(self, fragments=DEFAULT_TITLE):
+    def __init__(self, fragments):
         if len(fragments) != 3 or isinstance(fragments, str):
             raise ValueError("title = [первая строка, выделенное слово, завершение]")
         self.first = label(fragments[0], 60, 875, -1.95)

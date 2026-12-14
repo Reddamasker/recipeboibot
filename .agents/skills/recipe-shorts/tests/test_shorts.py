@@ -34,13 +34,28 @@ class RecipeShorts(unittest.TestCase):
         duration = sum(c["n"] + c["pause"] for c in clips)
         self.assertEqual(duration, 858)
         self.assertEqual(data["voiceover"], "voice.mp3")
-        self.assertEqual(" ".join(data["title"]), "Больше не теряю рецепты из ленты")
+        self.assertIsNone(data["title"])
+        self.assertIsNone(data["approved_intro"])
+        with self.assertRaisesRegex(ValueError, "вступлени"):
+            shorts.render(path, self.base / "release")
+        with self.assertRaisesRegex(ValueError, "вступлени"):
+            shorts.cover_only(path, self.base / "new.jpg")
         end = 90
         for spec in data["captions"]:
             caption = Caption(spec, 30, duration, end, shorts.OUTPUT)
             end = caption.end
         self.assertEqual(end, duration)
         self.assertIn("@Recipeboibot", data["captions"][-1]["text"])
+
+    def test_intro_must_match_owner_selection(self):
+        data = {"title": ["Где же тот", "рецепт", "из ленты?"]}
+        with self.assertRaisesRegex(ValueError, "approved_intro"):
+            shorts.approved_title(data)
+        data["approved_intro"] = "Где же тот рецепт из ленты?"
+        shorts.approved_title(data)
+        data["title"][0] = "Как найти"
+        with self.assertRaisesRegex(ValueError, "approved_intro"):
+            shorts.approved_title(data)
 
     def test_caption_validation(self):
         for start, end, text in [(2, 4, "[Тест]"), (3, 5, "без выделения"),
@@ -60,13 +75,15 @@ class RecipeShorts(unittest.TestCase):
             with self.subTest(seconds=seconds, level=level), self.assertRaises(ValueError):
                 shorts.soundtrack({"voiceover": "voice.wav"}, self.base, self.base, 120, [])
 
-    def test_legacy_and_voiced_output(self):
+    def test_silent_and_voiced_output(self):
         # Distinct tone on camera input must never reach the released audio.
         sp.run(shorts.FF + ["-f", "lavfi", "-i", "color=c=gray:s=180x320:r=30:d=4",
                             "-f", "lavfi", "-i", "sine=f=3900:duration=4", "-c:v", "libx264",
                             "-c:a", "aac", str(self.base / "input.mp4")], check=True)
         self.voice(4, 5000)
         data = {"intro": {"file": "input.mp4"}, "cover_frame": 38,
+                "title": ["Сохраняю", "ужин", "на потом"],
+                "approved_intro": "Сохраняю ужин на потом",
                 "clips": [{"file": "input.mp4", "start": 3, "end": 3.5,
                            "hold": .5, "taps": [.1]}]}
         plan = self.base / "plan.json"
