@@ -1652,11 +1652,11 @@ export function sendOwnerSurveyPreview() {
   return inviteOwnerSurvey(telegram, webAppUrl({ view: 'collection' }));
 }
 
-export async function runSurveyPilot(phase) {
+export async function runSurveyPilot(phase, wave = 1) {
   const identify = config.botPlatform === 'max'
     ? async () => (await import('./max-client.js')).maxApiCall('/me')
     : () => telegram('getMe');
-  return pilotRun(phase, telegram, identify);
+  return pilotRun(phase, telegram, identify, Date.now, wave);
 }
 
 export async function handleChatUpdate(update) {

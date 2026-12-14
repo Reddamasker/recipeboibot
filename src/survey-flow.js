@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { getSubscriptionAccess, monthsAfter } from './subscriptions.js';
-import { surveyGoals, surveySources, surveyInvitation, surveyComments, surveyGifts, surveyResults } from './survey-copy.js';
+import { surveyGoals, surveySources, surveyInvitation, surveySecondInvitation, surveyComments, surveyGifts, surveyResults } from './survey-copy.js';
 
 
 const day = 86400000;
@@ -18,7 +18,7 @@ export function surveyPanel(s, url, preview = false) {
   let text;
   switch (s.step) {
     case 'consent':
-      text = surveyInvitation;
+      text = s.wave === 2 ? surveySecondInvitation : surveyInvitation;
       button('✅ Да, участвую', 'yes');
       button('Нет, спасибо', 'no');
       break;

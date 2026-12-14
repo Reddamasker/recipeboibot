@@ -2,7 +2,7 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { surveyGoals, surveySources, surveyResults } from './survey-copy.js';
-import './survey-pilot.js';
+import { surveyQuota } from './survey-pilot.js';
 
 const day = 86400000;
 function group() {
@@ -13,13 +13,13 @@ function group() {
     goals:counts(surveyGoals), sources:counts(surveySources), results:counts(surveyResults) };
 }
 
-export function pilotReport(at = Date.now()) {
+export function pilotReport(at = Date.now(), wave = 1) {
   if (config.testContour) return null;
-  const batch = db.prepare('SELECT * FROM survey_pilot_batch').get();
+  const batch = db.prepare('SELECT * FROM survey_pilot_batch WHERE id=?').get(wave);
   if (!batch) return null;
-  const report = { version:1, platform:batch.platform, since:batch.prepared, empty:group(), saved:group() };
+  const report = { version:1, ...(wave === 2 ? { wave } : {}), platform:batch.platform, since:batch.prepared, empty:group(), saved:group() };
   const rows = db.prepare(`SELECT p.*, n.submitted FROM survey_pilot p JOIN users u ON u.id=p.user_id
-    LEFT JOIN survey_pilot_notes n ON p.user_id=n.user_id WHERE ${analyticsUserCondition}`).all(...analyticsExcludedIds);
+    LEFT JOIN survey_pilot_notes n ON p.user_id=n.user_id WHERE p.wave=? AND ${analyticsUserCondition}`).all(wave,...analyticsExcludedIds);
   for (const r of rows) {
     const g = report[r.cohort], s = JSON.parse(r.state);
     g.selected++;
@@ -59,12 +59,13 @@ function validCounters(value, shape) {
       ? validCounters(value[k],v) : Number.isSafeInteger(value[k]) && value[k] >= 0));
 }
 
-export function validMaxPilot(data) {
-  if (!data || data.platform !== 'max' || data.version !== 1 || Object.keys(data).length !== 5 ||
+export function validMaxPilot(data, wave = 1) {
+  if (!data || data.platform !== 'max' || data.version !== 1 ||
+      (wave === 2 ? data.wave !== 2 || Object.keys(data).length !== 6 : Object.keys(data).length !== 5 || 'wave' in data) ||
       !Number.isSafeInteger(data.since) || data.since <= 0) return false;
   return ['empty','saved'].every(k => {
     const g = data[k];
-    return validCounters(g,group()) && g.selected <= (k === 'empty' ? 9 : 4)
+    return validCounters(g,group()) && g.selected <= surveyQuota(wave,'max')[k]
       && g.selected === g.queued+g.sending+g.sent+g.failed+g.unknown+g.skipped
       && g.accepted+g.declined <= g.sent && g.first <= g.accepted && g.second <= g.first && g.finished <= g.second
       && g.activated <= g.finished && g.comments <= g.finished && g.problems <= g.finished
@@ -73,19 +74,19 @@ export function validMaxPilot(data) {
   });
 }
 
-export async function pilotDashboard(transport = fetch) {
+export async function pilotDashboard(transport = fetch, wave = 1) {
   if (config.testContour || config.botPlatform !== 'telegram') return null;
-  const telegram = pilotReport();
+  const telegram = pilotReport(Date.now(),wave);
   if (!telegram) return null;
   const { maxFunnelOrigin:origin, maxFunnelToken:token } = config;
   let max = null;
   if (origin === 'https://recipeboibot-max.195-58-34-184.sslip.io' && /^[A-Za-z0-9_-]{43,128}$/.test(token)) {
     try {
-      const response = await transport(origin+'/api/internal/survey-pilot', { redirect:'error', signal:AbortSignal.timeout(4500),
+      const response = await transport(origin+'/api/internal/survey-pilot'+(wave === 2 ? '?wave=2' : ''), { redirect:'error', signal:AbortSignal.timeout(4500),
         headers:{ authorization:'Bearer '+token } });
       if (response.ok) {
         const data = await response.json();
-        if (validMaxPilot(data)) max = data;
+        if (validMaxPilot(data,wave)) max = data;
       }
     } catch { /* Missing coverage is shown separately. */ }
   }

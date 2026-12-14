@@ -6,7 +6,11 @@ import { grantSubscription, unlockFirstRecipe } from './subscriptions.js';
 
 const day = 86400000;
 const max = config.botPlatform === 'max';
-const quota = max ? { empty: 9, saved: 4 } : { empty: 1, saved: 1 };
+export function surveyQuota(wave, platform = config.botPlatform) {
+  if (wave === 1) return platform === 'max' ? { empty:9, saved:4 } : { empty:1, saved:1 };
+  if (wave === 2) return platform === 'max' ? { empty:8, saved:5 } : { empty:2, saved:0 };
+  throw Error('Unknown survey wave');
+}
 const enabled = !config.testContour && ['telegram', 'max'].includes(config.botPlatform);
 if (enabled) db.exec(`
   CREATE TABLE IF NOT EXISTS survey_pilot_batch (
@@ -23,6 +27,21 @@ if (enabled) db.exec(`
     body TEXT NOT NULL, submitted INTEGER NOT NULL
   );
 `);
+if (enabled && !db.prepare('PRAGMA table_info(survey_pilot)').all().some(column => column.name === 'wave')) {
+  transaction(() => {
+    if (db.prepare('PRAGMA table_info(survey_pilot)').all().some(column => column.name === 'wave')) return;
+    db.exec(`
+      ALTER TABLE survey_pilot_batch RENAME TO survey_pilot_batch_legacy;
+      CREATE TABLE survey_pilot_batch (
+        id INTEGER PRIMARY KEY CHECK(id IN (1,2)), platform TEXT NOT NULL, prepared INTEGER NOT NULL
+      );
+      INSERT INTO survey_pilot_batch SELECT id,platform,prepared FROM survey_pilot_batch_legacy;
+      DROP TABLE survey_pilot_batch_legacy;
+      ALTER TABLE survey_pilot ADD COLUMN wave INTEGER NOT NULL DEFAULT 1 CHECK(wave IN (1,2));
+      ALTER TABLE survey_pilot ADD COLUMN delivery_code INTEGER;
+    `);
+  });
+}
 // Unconfirmed comments never enter the database, backups or analytics.
 const drafts = new Map();
 function keepDraft(id, body, at) {
@@ -65,19 +84,22 @@ function candidates(at) {
   return rows.filter(r => (max ? /^max:[1-9]\d*$/ : /^[1-9]\d*$/).test(r.telegram_id));
 }
 
-function prepare(at) {
-  const existing = db.prepare('SELECT platform FROM survey_pilot_batch').get();
+function prepare(at, wave, quota) {
+  const existing = db.prepare('SELECT platform FROM survey_pilot_batch WHERE id=?').get(wave);
   if (existing) {
     if (existing.platform !== config.botPlatform) throw Error('Survey database mismatch');
     return;
   }
-  const pool = candidates(at);
-  db.prepare('INSERT INTO survey_pilot_batch VALUES(1,?,?)').run(config.botPlatform, at);
+  if (wave === 2 && !db.prepare('SELECT 1 FROM survey_pilot_batch WHERE id=1 AND platform=?').get(config.botPlatform))
+    throw Error('Missing first survey wave');
+  const previous = new Set(db.prepare('SELECT user_id FROM survey_pilot').all().map(row => row.user_id));
+  const pool = candidates(at).filter(row => !previous.has(row.id));
+  db.prepare('INSERT INTO survey_pilot_batch(id,platform,prepared) VALUES(?,?,?)').run(wave, config.botPlatform, at);
   for (const [cohort, count] of Object.entries(quota)) {
     const group = pool.filter(r => r.cohort === cohort).slice(0, count);
     if (group.length !== count) throw Error('Insufficient eligible recipients');
-    for (const r of group) db.prepare("INSERT INTO survey_pilot(user_id,cohort,state,status) VALUES(?,?,?,'queued')")
-      .run(r.id, cohort, JSON.stringify({ step:'consent', nonce:key() }));
+    for (const r of group) db.prepare("INSERT INTO survey_pilot(user_id,cohort,wave,state,status) VALUES(?,?,?,?,'queued')")
+      .run(r.id, cohort, wave, JSON.stringify({ step:'consent', nonce:key(), wave }));
   }
 }
 
@@ -88,22 +110,23 @@ function deliveryId(result, target) {
   return result.message_id;
 }
 
-export function pilotStatus() {
+export function pilotStatus(wave = 1) {
   if (!enabled) return null;
-  return db.prepare('SELECT cohort,status,count(*) n FROM survey_pilot GROUP BY cohort,status ORDER BY cohort,status').all();
+  return db.prepare('SELECT cohort,status,count(*) n FROM survey_pilot WHERE wave=? GROUP BY cohort,status ORDER BY cohort,status').all(wave);
 }
 
 // Manual operator entrypoint only. Never called by startup, cron, HTTP or chat.
 // A committed claim is never retried, even when the network result is ambiguous.
-export async function pilotRun(phase, tg, identify, now = Date.now) {
+export async function pilotRun(phase, tg, identify, now = Date.now, wave = 1) {
   if (!enabled || !['prepare','send'].includes(phase)) throw Error('Survey pilot unavailable');
+  const quota = surveyQuota(wave);
   const me = await identify();
   if (!me?.is_bot || me.username !== (max ? 'id500912857935_bot' : 'Recipeboibot')) throw Error('Survey bot mismatch');
-  if (phase === 'prepare') transaction(() => prepare(now()));
+  if (phase === 'prepare') transaction(() => prepare(now(), wave, quota));
   else {
-    const batch = db.prepare('SELECT * FROM survey_pilot_batch').get();
+    const batch = db.prepare('SELECT * FROM survey_pilot_batch WHERE id=?').get(wave);
     if (batch?.platform !== config.botPlatform || now()-batch.prepared > 3600000) throw Error('No current pilot roster');
-    const slots = db.prepare("SELECT * FROM survey_pilot ORDER BY rowid").all();
+    const slots = db.prepare("SELECT * FROM survey_pilot WHERE wave=? ORDER BY rowid").all(wave);
     if (Object.entries(quota).some(([group,n]) => slots.filter(r => r.cohort===group).length > n)) throw Error('Pilot cap exceeded');
     for (const slot of slots.filter(r => r.status === 'queued')) {
       const target = transaction(() => {
@@ -122,12 +145,13 @@ export async function pilotRun(phase, tg, identify, now = Date.now) {
       } catch (error) {
         const code = error.telegramStatus || error.status;
         const status = code >= 400 && code < 500 ? 'failed' : 'unknown';
-        db.prepare('UPDATE survey_pilot SET status=? WHERE user_id=?').run(status,slot.user_id);
+        db.prepare('UPDATE survey_pilot SET status=?,delivery_code=? WHERE user_id=?')
+          .run(status, Number.isInteger(code) ? code : null, slot.user_id);
         if (code !== 403) break;
       }
     }
   }
-  return pilotStatus();
+  return pilotStatus(wave);
 }
 
 function save(id, s) {

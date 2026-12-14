@@ -11,12 +11,12 @@ async function api(path, method = 'GET', body) {
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
 function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#login').hidden = false; }
-async function renderPilot(data) {
-  const panel = $('#survey-pilot');
+async function renderPilot(data, wave) {
+  const panel = $(wave === 2 ? '#survey-wave-two' : '#survey-pilot');
   if (!panel) return;
   panel.hidden = true;
   if (data.campaign?.slug && data.campaign.slug !== 'all') return;
-  const snapshot = await api('survey-pilot').catch(() => undefined);
+  const snapshot = await api(wave === 2 ? 'survey-pilot?wave=2' : 'survey-pilot').catch(() => undefined);
   if (data !== report || snapshot === null || $('#login').hidden === false && !snapshot) return;
   const content = panel.querySelector('div');
   content.replaceChildren();
@@ -51,7 +51,8 @@ async function renderPilot(data) {
 }
 function render(data) {
   report = data;
-  void renderPilot(data);
+  void renderPilot(data,1);
+  void renderPilot(data,2);
   const preview = data.ownerSurveyPreview, panel = $('#owner-survey');
   if (panel) {
     panel.hidden = !preview;

@@ -9,8 +9,18 @@ async function exercise(platform, dbPath) {
   const max = platform === 'max';
   Object.assign(process.env,{ DATABASE_PATH:dbPath, TEST_CONTOUR:'false', BOT_PLATFORM:platform, TELEGRAM_POLLING:'false',
     TELEGRAM_BOT_TOKEN:'offline', MAX_BOT_TOKEN:'offline', MAX_BOT_USERNAME:'id500912857935_bot', APP_URL:'https://example.test' });
-  const { handleChatUpdate } = await import('./src/telegram.js');
   const { db, upsertTelegramUser, allowUser, createRecipe } = await import('./src/db.js');
+  // Start with a completed first-wave invitation in the deployed December 11 schema.
+  const legacy = upsertTelegramUser({ id:max ? 'max:33300' : '33300' });
+  db.exec(`CREATE TABLE survey_pilot_batch(id INTEGER PRIMARY KEY CHECK(id=1),platform TEXT NOT NULL,prepared INTEGER NOT NULL);
+    CREATE TABLE survey_pilot(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      cohort TEXT NOT NULL,state TEXT NOT NULL,status TEXT NOT NULL,attempted INTEGER,sent INTEGER,
+      failures INTEGER NOT NULL DEFAULT 0,rejected INTEGER NOT NULL DEFAULT 0)`);
+  db.prepare('INSERT INTO survey_pilot_batch VALUES(1,?,?)').run(platform,1);
+  const legacyState = JSON.stringify({ step:'declined', declined:3, mid:32, nonce:'old' });
+  db.prepare("INSERT INTO survey_pilot(user_id,cohort,state,status,attempted,sent) VALUES(?,'saved',?,'sent',1,2)")
+    .run(legacy.id,legacyState);
+  const { handleChatUpdate } = await import('./src/telegram.js');
   const { surveyPanel } = await import('./src/survey-flow.js');
   const { pilotRun, pilotStatus, handlePilot } = await import('./src/survey-pilot.js');
   const { pilotReport, validMaxPilot } = await import('./src/survey-report.js');
@@ -68,6 +78,10 @@ async function exercise(platform, dbPath) {
     return reply;
   }
   const run = (phase,send=tg) => pilotRun(phase,send,me,()=>at);
+  assert.equal(pilotReport().saved.declined,1);
+  assert.equal(db.prepare('SELECT state FROM survey_pilot WHERE user_id=? AND wave=1').get(legacy.id).state,legacyState);
+  db.prepare('DELETE FROM users WHERE id=?').run(legacy.id);
+  db.prepare('DELETE FROM survey_pilot_batch WHERE id=1').run();
   assert.equal(pilotReport(),null);
   await assert.rejects(pilotRun('prepare',tg,async()=>({is_bot:true,username:'wrong'})));
   await assert.rejects(run('send'));
@@ -148,6 +162,45 @@ async function exercise(platform, dbPath) {
   const n=sent.length;
   await run('prepare'); await run('send');
   assert.equal(sent.length,n);
+  const original = JSON.stringify(pilotReport(at));
+  const runSecond = (phase,transport=tg) => pilotRun(phase,transport,me,()=>at,2);
+  await assert.rejects(runSecond('prepare'),/Insufficient/);
+  assert.equal(pilotReport(at,2),null);
+  for (let i=0;i<count;i++) {
+    const external = 8000+count+i;
+    const id = add(external);
+    ids.push(id);
+    targets.push((max ? 'max:' : '')+external);
+    if (max && i>=8) {
+      createRecipe(id,{title:'Saved',status:'ready'});
+      db.prepare('UPDATE recipes SET created_at=? WHERE user_id=?').run(iso(-30),id);
+    }
+  }
+  await runSecond('prepare');
+  await runSecond('prepare');
+  assert.equal(sent.length,n);
+  const failedTarget = targets.at(-1);
+  const transport = (method,body) => {
+    assert.ok(targets.slice(count).includes(body.chat_id));
+    if (body.chat_id === failedTarget) throw Object.assign(Error('forbidden'),{status:403});
+    return tg(method,body);
+  };
+  await Promise.all([runSecond('send',transport),runSecond('send',transport)]);
+  await runSecond('send',transport);
+  assert.deepEqual(sent.slice(n).sort(),targets.slice(count,-1).sort());
+  assert.equal(db.prepare('SELECT delivery_code FROM survey_pilot WHERE user_id=?').get(ids.at(-1)).delivery_code,403);
+  who=count;
+  assert.match(read().text,/как минимум <b>7 дней полного доступа/);
+  assert.equal(read().reply_markup.inline_keyboard.length,2);
+  await choose('yes','explore','later','skip','activate');
+  assert.equal(pilotReport(at,2).empty.activated,1);
+  assert.equal(JSON.stringify(pilotReport(at)),original);
+  assert.equal(getSubscriptionAccess(ids[who],new Date(at)).expiresAt,iso(7));
+  if (max) {
+    assert.equal(validMaxPilot(pilotReport(at,2),2),true);
+    assert.equal(validMaxPilot(pilotReport(at,2)),false);
+    assert.equal(validMaxPilot(pilotReport(at),2),false);
+  }
   db.close();
 }
 
