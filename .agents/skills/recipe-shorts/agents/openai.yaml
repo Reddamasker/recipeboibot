@@ -1,0 +1,4 @@
+interface:
+  display_name: "Твои рецепты — Shorts"
+  short_description: "Монтаж Shorts, обложка, тексты и ссылки для соцсетей"
+  default_prompt: "Используй $recipe-shorts и собери из этих материалов короткое видео для «Твоих рецептов» с моим лицом, субтитрами и обложкой. Подготовь тексты и ссылки для Instagram и TikTok."
