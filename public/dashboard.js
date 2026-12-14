@@ -443,6 +443,11 @@ function renderProductAnalytics(data) {
     container.lastElementChild.classList.add('benefits-report');
     table('Работа сервиса — доступная история',['Показатель','Значение'],[['AI-вызовы',a.provider.calls],['Ошибки AI',a.provider.errors],['Входные токены',a.provider.input],['Выходные токены',a.provider.output],['Вызовы с полным учётом расхода',a.provider.complete],...Object.entries(a.imports).map(([k,v])=>['Импорт: '+k,v]),...Object.entries(a.notifications).map(([k,v])=>['Старое напоминание: '+k,v])],
       'Расход токенов не равен стоимости в рублях. Импорт — одна задача на источник, включая пины Pinterest и клипы Одноклассников. Один клип по ссылкам OK и VK не создаёт два рецепта. Повтор после ошибки обновляет прежнюю задачу; попытки и время учитываются отдельно в шаге «Импорт». Кадры видео Pinterest читаются как источник рецепта, а не только как обложка. Для клипов Одноклассников используются описание и расшифровка звука. Повторное распознавание фото увеличивает AI-вызовы, но не число импортов. Непрочитанный рецепт учитывается как failed, а не ready. Ошибки, очереди и успешные действия показаны отдельно; отправленное напоминание не считается прочитанным.');
+    const video=a.videoNutrition;
+    table('Импорт рецептов из видео',['От принятия импорта','Число','Медиана','p95'],video?[
+      ['Карточка доступна',video.card.samples,seconds(video.card.p50),seconds(video.card.p95)],
+      ['КБЖУ доступны',video.nutrition.samples,seconds(video.nutrition.p50),seconds(video.nutrition.p95)]
+    ]:[],video?'Сбор с '+new Date(video.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Время до сохранения ингредиентов и шагов и до первого расчёта на порцию. Ошибок расчёта: '+video.failures+'. Доставка в чат и открытие пользователем учитываются отдельно.':'Данные о времени готовности карточек и КБЖУ пока недоступны.');
     const photos=a.photoImports;
     table('Рецепты из фото',['Показатель','Значение'],photos?[
       ['Импорты из одного / нескольких фото',photos.single+' / '+photos.multiple],

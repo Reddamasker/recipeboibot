@@ -42,6 +42,7 @@ import { getSubscriptionAccess, getPendingFirstRecipe, startTrial, getTrialStatu
 import { queueTrialWelcome, deliverTrialWelcome, markFirstRecipeReadForWelcome } from './trial-welcome.js';
 import { digestMember } from './trial-digest-store.js';
 import { youtubePlaylist } from './youtube.js';
+import { retryVideoNutrition } from './video-nutrition.js';
 import { ensureNutrition } from './nutrition-service.js';
 import { advertisingRedirect, campaignLink, createCampaign, setCampaignStats, isAdvertisingProbe } from './funnel.js';
 import { recordCampaignPriceExposure } from './campaign-prices.js';
@@ -201,7 +202,7 @@ function cleanRecipeInput(input, existing = {}) {
   const title = String(input.title ?? existing.title ?? '').trim().slice(0, 180);
   if (!title) throw Object.assign(new Error('Нужно название'), { status: 400 });
   const strings = (value, max = 100) => Array.isArray(value) ? value.slice(0, max).map((x) => String(x).trim()).filter(Boolean) : [];
-  const ingredients = Array.isArray(input.ingredients) ? input.ingredients.slice(0, 100).map((x) => typeof x === 'string' ? { raw: x.slice(0, 400), name: x.slice(0, 180), quantity: null, unit: null, comment: null, confidence: 1 } : { raw: String(x.raw || x.name || '').slice(0, 400), name: String(x.name || x.raw || '').slice(0, 180), quantity: Number.isFinite(Number(x.quantity)) ? Number(x.quantity) : null, unit: x.unit ? String(x.unit).slice(0, 40) : null, comment: x.comment ? String(x.comment).slice(0, 180) : null, confidence: Math.max(0, Math.min(1, Number(x.confidence ?? 1))) }) : existing.ingredients || [];
+  const ingredients = Array.isArray(input.ingredients) ? input.ingredients.slice(0, 100).map((x) => typeof x === 'string' ? { raw: x.slice(0, 400), name: x.slice(0, 180), quantity: null, unit: null, comment: null, confidence: 1 } : { raw: String(x.raw || x.name || '').slice(0, 400), name: String(x.name || x.raw || '').slice(0, 180), quantity: x.quantity != null && x.quantity !== '' && Number.isFinite(Number(x.quantity)) ? Number(x.quantity) : null, unit: x.unit ? String(x.unit).slice(0, 40) : null, comment: x.comment ? String(x.comment).slice(0, 180) : null, confidence: Math.max(0, Math.min(1, Number(x.confidence ?? 1))) }) : existing.ingredients || [];
   const steps = Array.isArray(input.steps) ? input.steps.slice(0, 100).map((x, i) => ({ position: i + 1, text: String(typeof x === 'string' ? x : x.text || '').trim().slice(0, 1200), confidence: Math.max(0, Math.min(1, Number(x.confidence ?? 1))) })).filter((x) => x.text) : existing.steps || [];
   const minutes = key => { const value = input[key] !== undefined ? input[key] : existing[key]; return value == null || value === '' ? null : Math.max(0, Math.min(2880, Number(value) || 0)); };
   return { ...(Object.hasOwn(input, 'totalMinutes') ? { totalMinutes: minutes('totalMinutes') } : {}), title, description: String(input.description ?? existing.description ?? '').slice(0, 2000), servings: input.servings === null || input.servings === '' ? null : Math.max(1, Math.min(100, Number(input.servings ?? existing.servings) || 1)), prepMinutes: minutes('prepMinutes'), cookMinutes: minutes('cookMinutes'), ingredients, steps, tags: input.tags ? strings(input.tags, 20).map((x) => x.slice(0, 50)) : existing.tags || [], warnings: input.warnings ? strings(input.warnings, 20).map((x) => x.slice(0, 300)) : existing.warnings || [], notes: String(input.notes ?? existing.notes ?? '').slice(0, 3000), sourceUrl: input.sourceUrl ?? existing.sourceUrl ?? null, sourceName: input.sourceName ?? existing.sourceName ?? null, status: ['draft','ready'].includes(input.status) ? input.status : existing.status || 'draft' };
@@ -547,11 +548,28 @@ async function api(request, response, url) {
     else void ensureRecipeImage(user.id, recipe);
     return json(response, 200, recipe);
   }
+  const nutritionRoute = /^\/api\/recipes\/([^/]+)\/nutrition$/.exec(url.pathname);
+  if (nutritionRoute && ['GET','POST'].includes(request.method)) {
+    const id = decodeURIComponent(nutritionRoute[1]);
+    let recipe = getRecipe(user.id,id);
+    if (!recipe?.nutritionState || recipe.status === 'archived') return json(response,404,{error:'Рецепт не найден'});
+    assertFirstRecipeReadable(user.id,{recipeId:id});
+    if (request.method === 'POST') {
+      rateLimit('nutrition-retry:'+user.id, 6, 60_000);
+      recipe = retryVideoNutrition(user.id,id);
+    }
+    const { nutrition, nutritionState, nutritionRetryAvailable, servings, ingredients } = recipe;
+    return json(response,200,{ nutrition, nutritionState, nutritionRetryAvailable, servings, ...(nutritionState==='ready'?{ingredients}:{}) });
+  }
   if (request.method === 'GET' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) {
-    const found=getRecipe(user.id,decodeURIComponent(url.pathname.split('/').at(-1)));
+    let found=getRecipe(user.id,decodeURIComponent(url.pathname.split('/').at(-1)));
     if(!found||found.status==='archived')return json(response,404,{error:'Рецепт не найден'});
     assertFirstRecipeReadable(user.id,{recipeId:found.id});
-    const recipe = isPublicCatalogRecipe(user.id,found.id) ? found : await ensureNutrition(user.id, found);
+    if (!found.nutritionState && !found.nutrition && /^(youtube|instagram|tiktok|vk|ok):/.test(found.sourceKey || '')) {
+      db.prepare("UPDATE recipes SET nutrition_state='pending' WHERE id=? AND user_id=? AND nutrition_state IS NULL AND status='ready'").run(found.id,user.id);
+      found=getRecipe(user.id,found.id);
+    }
+    const recipe = found.nutritionState || isPublicCatalogRecipe(user.id,found.id) ? found : await ensureNutrition(user.id, found);
     if(recipe)response.once('finish',()=>markFirstRecipeReadForWelcome(user.id,recipe.id));
     return recipe ? json(response, 200, recipe) : json(response, 404, { error: 'Рецепт не найден' });
   }
@@ -560,7 +578,7 @@ async function api(request, response, url) {
     const recipe = getRecipe(user.id, id);
     if (!recipe || recipe.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
-    if(!isPublicCatalogRecipe(user.id,id))await ensureNutrition(user.id, recipe);
+    if(!recipe.nutritionState && !isPublicCatalogRecipe(user.id,id))await ensureNutrition(user.id, recipe);
     const token = createRecipeShare(user.id, id);
     return token ? json(response, 200, { token, path: `/share/${token}` }) : json(response, 404, { error: 'Рецепт не найден' });
   }
@@ -613,9 +631,9 @@ async function api(request, response, url) {
     if (!existing || existing.status === 'archived') return json(response, 404, { error: 'Рецепт не найден' });
     assertFirstRecipeReadable(user.id,{recipeId:id});
     const input = cleanRecipeInput(await bodyJson(request), existing);
-    const changed = input.servings !== existing.servings || JSON.stringify(input.ingredients) !== JSON.stringify(existing.ingredients) || JSON.stringify(input.steps) !== JSON.stringify(existing.steps);
+    const changed = (existing.nutritionState && input.title !== existing.title) || input.servings !== existing.servings || JSON.stringify(input.ingredients) !== JSON.stringify(existing.ingredients) || JSON.stringify(input.steps) !== JSON.stringify(existing.steps);
     const candidate = { ...existing, ...input, nutrition: changed ? null : existing.nutrition };
-    const enriched = isPublicCatalogRecipe(user.id,id) ? candidate : await ensureNutrition(user.id, candidate);
+    const enriched = existing.nutritionState || isPublicCatalogRecipe(user.id,id) ? candidate : await ensureNutrition(user.id, candidate);
     return json(response, 200, updateRecipe(user.id, id, { ...input, nutrition: enriched.nutrition }));
   }
   if (request.method === 'DELETE' && /^\/api\/recipes\/[^/]+$/.test(url.pathname)) return json(response, archiveRecipe(user.id, decodeURIComponent(url.pathname.split('/').at(-1))) ? 204 : 404, {});
@@ -1000,7 +1018,8 @@ async function handleRequest(request, response) {
         return response.end(image.bytes);
       }
       if (request.method === 'GET' && /^\/api\/shares\/[A-Za-z0-9_-]{32}$/.test(url.pathname)) {
-        const recipe = await ensureNutrition(null, getSharedRecipe(url.pathname.split('/').at(-1)));
+        const found = getSharedRecipe(url.pathname.split('/').at(-1));
+        const recipe = found?.nutritionState ? found : await ensureNutrition(null, found);
         return recipe ? json(response, 200, recipe) : json(response, 404, { error: 'Ссылка на рецепт недоступна' });
       }
       if (url.pathname.startsWith('/api/')) return await api(request, response, url);

@@ -228,6 +228,11 @@ ensureColumn('provider_requests', 'catalog_offer_id', 'TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS provider_catalog_offer ON provider_requests(catalog_offer_id) WHERE catalog_offer_id IS NOT NULL');
 ensureColumn('recipe_suggestions', 'request_json', 'TEXT');
 ensureColumn('recipes', 'nutrition_json', 'TEXT');
+ensureColumn('recipes', 'nutrition_state', 'TEXT');
+ensureColumn('recipes', 'nutrition_attempts', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('recipes', 'nutrition_revision', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('recipes', 'import_started_at', 'INTEGER');
+db.exec("CREATE INDEX IF NOT EXISTS recipes_nutrition_pending ON recipes(created_at) WHERE nutrition_state='pending' AND status='ready'");
 ensureColumn('recipes', 'total_minutes', 'INTEGER');
 // Suggestions expire after seven days; analytics must survive their cache cleanup.
 db.exec(`INSERT OR IGNORE INTO recipe_request_results(result_key,user_id,source,created_at)
@@ -249,6 +254,8 @@ export function cacheNutrition(recipe, nutrition) {
 }
 export function withNutrition(recipe) {
   if (!recipe) return recipe;
+  if (recipe.nutrition_state) return { ...recipe, nutritionState: recipe.nutrition_state === 'running' ? 'pending' : recipe.nutrition_state,
+    nutritionRetryAvailable: recipe.nutrition_state === 'failed' && recipe.nutrition_attempts < 3 };
   return { ...recipe, nutrition: normalizeNutrition(recipe.nutrition, recipe) || cachedNutrition(recipe) || recipeNutrition(recipe) };
 }
 db.exec(`
@@ -586,15 +593,14 @@ export function saveDinnerRecipe(userId, recipeKey, recipe, image = null, { rest
 
 export function createRecipe(userId, input) {
   const id = randomUUID(), at = now();
-  db.prepare(`INSERT INTO recipes(id,user_id,status,origin,title,description,servings,prep_minutes,cook_minutes,ingredients_json,steps_json,tags_json,warnings_json,source_url,source_key,source_type,source_name,thumbnail_url,notes,created_at,updated_at,total_minutes)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  const nutrition = input.nutritionState ? input.nutrition : recipeNutrition(input);
+  db.prepare(`INSERT INTO recipes(id,user_id,status,origin,title,description,servings,prep_minutes,cook_minutes,ingredients_json,steps_json,tags_json,warnings_json,source_url,source_key,source_type,source_name,thumbnail_url,notes,created_at,updated_at,total_minutes,nutrition_json,nutrition_state,import_started_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       id, userId, input.status || 'draft', input.origin || 'imported', input.title, input.description || '', input.servings ?? null,
       input.prepMinutes ?? null, input.cookMinutes ?? null, JSON.stringify(input.ingredients || []), JSON.stringify(input.steps || []),
       JSON.stringify(input.tags || []), JSON.stringify(input.warnings || []), input.sourceUrl || null, input.sourceKey || null, input.sourceType || 'text', input.sourceName || null,
-      input.thumbnailUrl || null, input.notes || '', at, at, input.totalMinutes ?? null
+      input.thumbnailUrl || null, input.notes || '', at, at, input.totalMinutes ?? null, nutrition ? JSON.stringify(nutrition) : null, input.nutritionState || null, input.importStartedAt || null
     );
-  const nutrition = recipeNutrition(input);
-  if (nutrition) db.prepare('UPDATE recipes SET nutrition_json=? WHERE id=?').run(JSON.stringify(nutrition), id);
   return getRecipe(userId, id);
 }
 
@@ -635,6 +641,7 @@ const publicRecipe = (recipe, sharedBy, thumbnailUrl = recipe.thumbnailUrl) => (
   description: recipe.description,
   servings: recipe.servings,
   nutrition: withNutrition(recipe).nutrition,
+  ...(recipe.nutritionState ? { nutritionState: recipe.nutritionState } : {}),
   prepMinutes: recipe.prepMinutes,
   cookMinutes: recipe.cookMinutes,
   totalMinutes: recipe.totalMinutes ?? null,
@@ -685,17 +692,18 @@ export function updateRecipe(userId, id, input) {
   if (!current) return null;
   const next = { ...current, ...input };
   if (!Object.hasOwn(input, 'totalMinutes') && (next.prepMinutes !== current.prepMinutes || next.cookMinutes !== current.cookMinutes)) next.totalMinutes = null;
-  const changed = next.servings !== current.servings || JSON.stringify(next.ingredients) !== JSON.stringify(current.ingredients) || JSON.stringify(next.steps) !== JSON.stringify(current.steps);
-  const nutrition = recipeNutrition(changed ? { ...next, nutrition: input.nutrition || null } : next);
-  db.prepare(`UPDATE recipes SET status=?,title=?,description=?,servings=?,prep_minutes=?,cook_minutes=?,ingredients_json=?,steps_json=?,tags_json=?,warnings_json=?,source_url=?,source_name=?,notes=?,updated_at=?,total_minutes=? WHERE id=? AND user_id=?`).run(
+  const changed = (current.nutritionState && next.title !== current.title) || next.servings !== current.servings || JSON.stringify(next.ingredients) !== JSON.stringify(current.ingredients) || JSON.stringify(next.steps) !== JSON.stringify(current.steps);
+  const nutrition = current.nutritionState ? (changed ? input.nutrition : current.nutrition) : recipeNutrition(changed ? { ...next, nutrition: input.nutrition || null } : next);
+  db.prepare(`UPDATE recipes SET status=?,title=?,description=?,servings=?,prep_minutes=?,cook_minutes=?,ingredients_json=?,steps_json=?,tags_json=?,warnings_json=?,source_url=?,source_name=?,notes=?,updated_at=?,total_minutes=?,nutrition_json=?,nutrition_state=?,nutrition_revision=?,nutrition_attempts=? WHERE id=? AND user_id=?`).run(
     next.status, next.title, next.description || '', next.servings ?? null, next.prepMinutes ?? null, next.cookMinutes ?? null,
     JSON.stringify(next.ingredients || []), JSON.stringify(next.steps || []), JSON.stringify(next.tags || []), JSON.stringify(next.warnings || []),
-    next.sourceUrl || null, next.sourceName || null, next.notes || '', now(), next.totalMinutes ?? null, id, userId
+    next.sourceUrl || null, next.sourceName || null, next.notes || '', now(), next.totalMinutes ?? null, nutrition ? JSON.stringify(nutrition) : null,
+    current.nutritionState && changed ? 'pending' : current.nutrition_state,
+    current.nutrition_revision + Number(Boolean(current.nutritionState && changed)), current.nutritionState && changed ? 0 : current.nutrition_attempts, id, userId
   );
-  db.prepare('UPDATE recipes SET nutrition_json=? WHERE id=? AND user_id=?').run(nutrition ? JSON.stringify(nutrition) : null, id, userId);
   return getRecipe(userId, id);
 }
-export function archiveRecipe(userId, id) { return db.prepare("UPDATE recipes SET status='archived',updated_at=? WHERE id=? AND user_id=?").run(now(), id, userId).changes > 0; }
+export function archiveRecipe(userId, id) { return db.prepare("UPDATE recipes SET status='archived',updated_at=?,nutrition_revision=nutrition_revision+(nutrition_state IS 'running'),nutrition_state=CASE WHEN nutrition_state='running' THEN CASE WHEN nutrition_attempts>=3 THEN 'failed' ELSE 'pending' END ELSE nutrition_state END WHERE id=? AND user_id=?").run(now(), id, userId).changes > 0; }
 
 const searchStopWords = new Set(['рецепт', 'рецепта', 'рецепты', 'рецептов', 'рецепте', 'рецептом', 'с', 'со', 'из', 'на', 'для', 'и', 'в', 'во', 'по', 'как', 'приготовить', 'найти', 'найди', 'покажи', 'блюдо', 'блюда', 'ужин', 'ужина', 'за', 'до', 'минут', 'минуты', 'минуту', 'не', 'слишком', 'я', 'мне', 'хочу', 'хотелось', 'бы', 'что', 'нибудь', 'что-нибудь', 'сделай', 'подбери', 'посоветуй', 'можно', 'какой', 'какое', 'какую', 'пожалуйста']);
 const searchTokens = (value) => String(value).toLocaleLowerCase('ru').replaceAll('ё', 'е').match(/[\p{L}\p{N}]+/gu) || [];

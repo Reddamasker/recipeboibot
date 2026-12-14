@@ -41,6 +41,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_gen
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('chat_catalog_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_goals_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_paths_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('video_nutrition_since',?)").run(new Date().toISOString());
 export const productTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='tracking_since'").get().value;
 export const workspaceTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_since'").get().value;
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
@@ -188,6 +189,14 @@ export function validProductReport(value, { legacy = false } = {}) {
   }
   if (value.workspace != null && !validWorkspaceReport(value.workspace)) return false;
   if (value.catalogJourney != null && !validCatalogJourneyReport(value.catalogJourney)) return false;
+  if (value.videoNutrition != null) {
+    const report = value.videoNutrition;
+    if (!Number.isFinite(Date.parse(report.trackingSince)) || !Number.isSafeInteger(report.failures) || report.failures < 0) return false;
+    for (const t of [report.card,report.nutrition]) {
+      if (!t || !Number.isSafeInteger(t.samples) || t.samples<0 ||
+          !(t.samples ? Number.isFinite(t.p50) && t.p50>=0 && Number.isFinite(t.p95) && t.p95>=t.p50 : t.p50===null && t.p95===null)) return false;
+    }
+  }
   if (value.photoImports != null) {
     const r = value.photoImports, t = r.assemblyTiming;
     if (!Number.isFinite(Date.parse(r.trackingSince)) || !['single','multiple','images','ready','failed','pending','drafts','cancelled'].every(k => Number.isSafeInteger(r[k]) && r[k] >= 0)
@@ -359,6 +368,13 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
   const imports = exists('import_jobs') ? db.prepare('SELECT user_id,created_at,status,image_count FROM import_jobs').all().filter(eligible) : [];
   const photoJobs = imports.filter(r => Number.isInteger(r.image_count) && r.image_count > 0);
   const photoDraftFlows = new Set(events.filter(r => r.event === 'photo_draft_started').map(r => r.flow_id));
+  const videoEvents = events.filter(row=>row.created_at<=at && row.event.startsWith('video_'));
+  const videoNutrition = {
+    trackingSince: db.prepare("SELECT value FROM product_analytics_metadata WHERE key='video_nutrition_since'").get().value,
+    card: timing(videoEvents.filter(row=>row.event==='video_card_ready')),
+    nutrition: timing(videoEvents.filter(row=>row.event==='video_nutrition_ready')),
+    failures: videoEvents.filter(row=>row.event==='video_nutrition_failed').length
+  };
   const photoImports = {
     trackingSince: db.prepare("SELECT value FROM product_analytics_metadata WHERE key='photo_imports_since'").get().value,
     single: photoJobs.filter(r => r.image_count === 1).length, multiple: photoJobs.filter(r => r.image_count > 1).length,
@@ -469,7 +485,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     p95:percentile(guideEvents.filter(r=>r.event==='screen_view' && Number.isInteger(r.duration_ms)).map(r=>r.duration_ms),.95)};
   return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
-    imports:groupStatuses(imports),photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,
+    imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };

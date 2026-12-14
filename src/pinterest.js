@@ -113,7 +113,7 @@ export async function extractPinterestRecipe(input, adapters = {}) {
       }
     }
     const recipe = data.video ? await normalizeVideoRecipe(input, normalize, adapters.readEvidence) : await normalize(input);
-    return { source, recipe };
+    return { source, recipe, video: Boolean(data.video) };
   } catch (error) {
     propagateImportOutage(error);
     if (['RECIPE_NOT_FOUND', 'RECIPE_EXTRACTION_INCOMPLETE'].includes(error.code)) throw fail('В описании и изображениях пина Pinterest не удалось прочитать полный рецепт. Пришлите текст или скриншоты с ингредиентами и шагами.', 'PINTEREST_RECIPE_NOT_FOUND');
