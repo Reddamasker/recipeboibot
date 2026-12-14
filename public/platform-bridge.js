@@ -22,14 +22,13 @@
       const match=/^recipe_([a-f0-9-]{36})$/.exec(sdk()?.initDataUnsafe?.start_param || '');
       return match?{recipe:match[1]}:null;
     }
-    // /api/me authenticates first. The payload supplies only a navigation hint.
     const app = sdk();
     const parameter = (source, key) => {
       const values = new URLSearchParams(source || '').getAll(key);
       return values.length === 1 ? values[0] : null;
     };
     const launchLocation = typeof location === 'undefined' ? {} : location;
-    // Older MAX clients append a second question mark before WebAppStartParam.
+    // MAX can append a second question mark.
     const launchParameter = source => parameter(String(source || '').replace(/[?#]/g, '&'), 'WebAppStartParam');
     const payloads = [parameter(app?.initData, 'start_param'), app?.initDataUnsafe?.start_param,
       launchParameter(launchLocation.search), launchParameter(launchLocation.hash)];
@@ -46,8 +45,8 @@
           if (input.generated === '1') route.generated = '1';
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
-        if (({discover:['today','dish','find','products'],'meal-plan':['week','draft'],collection:['social']})[route.view]?.includes(input.entry)) route.entry = input.entry;
-        if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
+        const entries = { discover:['welcome','today','dish','find','products'], collection:['welcome','social'], 'meal-plan':['week','draft'] };
+        if (entries[route.view]?.includes(input.entry)) route.entry = input.entry;
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;
         if (route.view === 'payment-result' && typeof input.order === 'string' && /^[0-9a-f-]{36}$/i.test(input.order)) route.order = input.order;
