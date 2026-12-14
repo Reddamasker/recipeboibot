@@ -6,7 +6,8 @@ import { catalogDaily } from '../src/web-catalog.js';
 
 const shell=fs.readFileSync(new URL('../public/review/recime-20261109/shell.js',import.meta.url),'utf8');
 const core=fs.readFileSync(new URL('../public/review/recime-20261109/core.js',import.meta.url),'utf8');
-const code=shell.slice(shell.indexOf('  const chips='),shell.indexOf('  function note('));
+const code=shell.slice(shell.indexOf('  function beginWelcome('),shell.indexOf('  const previousRecipeDetail=')) +
+  shell.slice(shell.indexOf('  const chips='),shell.indexOf('  function note('));
 function harness(transport){
   let now=1000,handler=async()=>catalogDaily(new Date('2026-11-09T20:59:59Z'));
   const content={innerHTML:''},events=[],requests=[],timers=new Map(),listeners={};let timerId=0;

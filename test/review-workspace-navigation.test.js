@@ -233,6 +233,7 @@ function routeHarness(view, directRecipe = false) {
   };
   vm.createContext(sandbox);
   for (const code of [
+    section(shell, '  function beginWelcome(', '  const previousRecipeDetail='),
     section(core, 'function setRoute(', 'const trialGuideKey'),
     section(core, 'let recipeOpenRevision = 0;', 'async function waitForRecipeImage('),
     section(shell, '  render=async function(){', "  root.addEventListener('click'"),
