@@ -102,3 +102,19 @@ test('permanent errors, expired material and deletion are owner-scoped',async()=
   assert.equal(db.prepare('SELECT 1 FROM import_origins WHERE job_id=?').get(next.id),undefined);
   assert.equal(db.prepare('SELECT 1 FROM import_queue WHERE job_id=?').get(next.id),undefined);
 });
+
+test('MAX preserves dialog order across transport backoff and continues other dialogs',async()=>{
+  const {createMaxStore}=await import('../src/max-store.js');
+  const store=createMaxStore(db);
+  const event=(chat,id)=>({update_type:'message_created',message:{recipient:{chat_id:chat},body:{mid:id,text:'/help'}}});
+  const first=store.enqueue(event(100,'one')), next=store.enqueue(event(100,'two')), other=store.enqueue(event(200,'three'));
+  assert.equal(store.claim().eventId,first.eventId);
+  assert.equal(store.retry(first.eventId,1,{delayMs:60000}),true);
+  assert.equal(store.enqueue(event(100,'one')).inserted,false);
+  assert.equal(store.claim().eventId,other.eventId);store.complete(other.eventId);
+  assert.equal(store.claim(),null);
+  db.prepare('UPDATE max_inbox SET available_at=0 WHERE event_id=?').run(first.eventId);
+  assert.equal(store.claim().eventId,first.eventId);store.complete(first.eventId);
+  assert.equal(store.claim().eventId,next.eventId);store.complete(next.eventId);
+  assert.equal(store.claim(),null);
+});

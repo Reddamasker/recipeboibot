@@ -20,6 +20,7 @@ const read = id => db.prepare('SELECT j.*,q.material,q.expires,q.cycle,q.attempt
 const sourceLost = () => Object.assign(new Error('Исходный материал больше недоступен.'), {code:'IMPORT_SOURCE_GONE',status:410});
 export { sourceLost };
 function transaction(fn) {
+  if(db.isTransaction)return fn();
   db.exec('BEGIN IMMEDIATE');
   try { const result = fn(); db.exec('COMMIT'); return result; }
   catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -120,6 +121,15 @@ export function enqueueImport(userId, source, origin=null, clientFlow=null) {
       if(!origin.silent || terminal(job.status))enqueueNotice(event,terminal(job.status)?'result':'ack',read(job.id).cycle || 0);
     }
     return {id:job.id,status:job.status,recipe:existing && getRecipe(userId,existing.id)};
+  });
+}
+export function acceptChatImports(userId,sources,origin,afterAccept) {
+  transaction(()=>{
+    let added=false;
+    for(const source of sources) {
+      if(!enqueueImport(userId,source,origin).duplicate)added=true;
+    }
+    if(added)afterAccept?.();
   });
 }
 function noteResult(job,status,at) {

@@ -3,7 +3,7 @@ import { productOperation, identifyProductUser, identifyProductStep, recordProdu
 import { productError } from './product-analytics.js';
 import { importErrorMessage } from './import-error-message.js';
 import { addPhotoDraft, getPhotoDraft, changePhotoDraft, finishPhotoDraft } from './photo-drafts.js';
-import { enqueueImport, bindResolvedSource, changeImport, retainMaterial, sourceLost } from './import-queue.js';
+import { acceptChatImports, enqueueImport, bindResolvedSource, changeImport, retainMaterial, sourceLost } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
@@ -1164,21 +1164,22 @@ async function saveContent(message, user, content, options = {}) {
     await sendPhotoDraft(chatId, draft);
     return false;
   }
-  if(content.voice) {
-    enqueueImport(user.id,content,{chat:chatId,mid:message.message_id,event:message.message_id || message.importEvent});
-    deferImportMetrics();return true;
-  }
   const links = content.url ? [...new Set((content.text?.match(/https?:\/\/[^\s<>]+/gi) || [content.url]).map(extractSharedUrl))] : [];
   if (links.some(link=>youtubePlaylist(link)) && !canUsePlaylistImport(user.id)) {
     await send(chatId,'Импорт плейлистов доступен с активной подпиской.'); return false;
   }
-  if(!links.length && String(content.text || '').trim().length<10) {
+  if(!content.voice && !links.length && String(content.text || '').trim().length<10) {
     productError(400);await send(chatId,escapeHtml(importErrorMessage({code:'SOURCE_TOO_SHORT'})));return false;
   }
-  const origin={chat:chatId,onboarding:!options.groupMode && getPendingIntent(user.id)?.collectionOnboarding,mid:message.message_id,event:message.message_id || message.importEvent,groupMode:options.groupMode};
-  for (const source of links.length ? links.map(url=>({kind:'url',url})) : [{kind:content.sourceType || 'text',text:content.text,sourceKey:content.sourceKey,groupMode:options.groupMode}]) {
-    enqueueImport(user.id,source,origin);
-  }
+  const pending=options.groupMode?null:getPendingIntent(user.id);
+  const mid=content.originalMid || message.message_id;
+  const origin={chat:chatId,onboarding:pending?.collectionOnboarding,mid,event:mid || message.importEvent,groupMode:options.groupMode};
+  const sources=links.length?links.map(url=>({kind:'url',url})):
+    [content.voice?content:{kind:content.sourceType || 'text',text:content.text,sourceKey:content.sourceKey,groupMode:options.groupMode}];
+  acceptChatImports(user.id,sources,origin,()=>{
+    if(pending?.kind==='recipe-save')finishSaveIntent(user.id,pending);
+    else if(options.confirmChoice)clearPendingIntent(user.id);
+  });
   deferImportMetrics();
   return true;
 }
@@ -1240,13 +1241,12 @@ export async function handlePhotoDraftCallback(callback) {
   }
   const current=getPhotoDraft(user.id,chat.id,callback.from.id);
   if(current?.id!==draft.id || current.revision!==draft.revision)return true;
-  enqueueImport(user.id,{kind:'image',parts,groupMode},{chat:chat.id,mid:draft.parts[0].mid,event:draft.id,groupMode});
+  acceptChatImports(user.id,[{kind:'image',parts,groupMode}],{chat:chat.id,mid:draft.parts[0].mid,event:draft.id,groupMode},()=>{
+    finishPhotoDraft(draft,true);
+    const pending=!groupMode && getPendingIntent(user.id);
+    if(pending?.kind==='recipe-save')finishSaveIntent(user.id,pending);
+  });
   deferImportMetrics();
-  finishPhotoDraft(draft,true);
-  if (!groupMode) {
-    const pending = getPendingIntent(user.id);
-    if (pending?.kind === 'recipe-save') finishSaveIntent(user.id,pending);
-  }
   return true;
 }
 
@@ -1301,7 +1301,7 @@ async function handlePendingChoice(message, user, pending) {
     clearPendingIntent(user.id); await sendSearchResults(message.chat.id, user, pending.text); return true;
   }
   if (/^(?:сохранить|сохрани|добавить|добавь)[.!]?$/iu.test(answer)) {
-    clearPendingIntent(user.id); await saveContent(message, user, pending); return true;
+    await saveContent(message,user,pending,{confirmChoice:true}); return true;
   }
   return false;
 }
@@ -1571,7 +1571,7 @@ export async function handleMessage(message, updateId = null) {
     else if(!voice.mid || String(voice.mid).startsWith('event:'))voice.bytes=(await downloadTelegramFile(media.file_id,config.maxUploadBytes)).buffer.toString('base64');
     else voice.initialUrl=media.file_id;
     const sourceKey=config.botPlatform+'-voice:'+(media.file_unique_id || message.message_id || createHash('sha256').update(media.file_id).digest('hex'));
-    if(await saveContent(message,user,{kind:'audio',voice,sourceKey}) && pending?.kind==='recipe-save')finishSaveIntent(user.id,pending);
+    await saveContent(message,user,{kind:'audio',voice,sourceKey});
     return;
   }
   if (message.voice || message.audio) {
@@ -1606,11 +1606,11 @@ export async function handleMessage(message, updateId = null) {
       cancelDishChoice(user.id,pending);
       setPendingIntent(user.id,{...pending,dishChoice:undefined});
     }
-    if (await saveContent(message, user, content) && pending?.kind === 'recipe-save') finishSaveIntent(user.id, pending);
+    await saveContent(message,user,content);
     return;
   }
   if (!config.legacyRecipeFlowsEnabled) { await sendChatGenerationDisabled(chatId, user.id); return; }
-  setPendingIntent(user.id, content);
+  setPendingIntent(user.id,{...content,originalMid:message.message_id});
   await send(chatId, 'Найти в вашей коллекции или сохранить ваш рецепт? Ответьте «найти» или «сохранить».');
 }
 
