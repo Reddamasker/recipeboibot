@@ -57,9 +57,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   stopCatalogHandoffScheduler();
   stopJourneyEnrichmentScheduler();
   stopTrialReminderScheduler();
-  stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler(); stopTelegramPolling();
+  stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler();
   const deadline = setTimeout(() => process.exit(1), 80000); deadline.unref();
-  await Promise.all([maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([stopTelegramPolling(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
   stopImportFailureCleanup();
   clearTimeout(deadline); process.exit(0);
 });

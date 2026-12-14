@@ -1,3 +1,4 @@
+import { drainTelegramInbox, recordTelegramBatch, recoverTelegramInbox, telegramWorkflowCall } from './telegram-inbox.js';
 import { productOperation, identifyProductUser, identifyProductStep, recordProduct } from './product-analytics.js';
 import { productError } from './product-analytics.js';
 import { importErrorMessage, isNetworkError } from './import-error-message.js';
@@ -9,7 +10,7 @@ import { config } from './config.js';
 import { handleWebLoginUpdate } from './web-login-prototype.js';
 import { handleOwnerSurvey, inviteOwnerSurvey } from './owner-survey.js';
 import { handlePilot, pilotRun } from './survey-pilot.js';
-import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, claimUpdate, clearPendingIntent, completeUpdate, createSearchOffer, deactivateTelegramGroup, deleteUserData, failUpdate, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
+import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, clearPendingIntent, createSearchOffer, deactivateTelegramGroup, deleteUserData, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
 import { importTextWithAccess as importText, importUrlWithAccess as importUrl, importYoutubePlaylist } from './importer.js';
 import { extractDinnerIntake, transcribeAudio, interpretRecipeDialogue } from './openai.js';
 import { getRecipe, saveDinnerRecipe } from './db.js';
@@ -55,9 +56,20 @@ const fileBase = () => `${apiOrigin}/file/bot${config.telegramToken}`;
 
 async function telegram(method, body = {}) {
   if (config.botPlatform === 'max') return maxChatCall(method, body);
+  return telegramWorkflowCall(method, () => callTelegramApi(method, body));
+}
+
+async function callTelegramApi(method, body) {
   const response = await fetch(`${apiBase()}/${method}`, { method: 'POST', signal: AbortSignal.timeout(method === 'getUpdates' ? 40000 : 15000), headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const payload = await response.json();
-  if (!payload.ok) throw Object.assign(new Error(`Telegram ${method}: ${payload.description || response.status}`), {telegramStatus:Number(payload.error_code || response.status),retryAfter:Number(payload.parameters?.retry_after)||null});
+  if (typeof payload?.ok !== 'boolean') throw new Error('Invalid Telegram API response');
+  if (!payload.ok) {
+    const status = Number(payload.error_code || response.status);
+    if (!Number.isInteger(status) || status < 400 || status > 599) throw new Error('Invalid Telegram API error');
+    throw Object.assign(new Error(`Telegram ${method}: ${payload.description || status}`), {
+      telegramStatus: status, retryAfter: Number(payload.parameters?.retry_after) || null
+    });
+  }
   return payload.result;
 }
 
@@ -1610,7 +1622,23 @@ async function handleGroupMessage(message) {
   await send(chatId, 'Не понял цель. Для поиска напишите <code>/find запрос</code>, для сохранения — <code>/save рецепт</code>.');
 }
 
-let running = false, pollingReady = false;
+let running = false, pollingReady = false, draining, inboxTimer, inboxRecoveryNeeded = false;
+function wakeTelegramInbox() {
+  if (!running || draining) return;
+  if (inboxRecoveryNeeded) {
+    try { recoverTelegramInbox(); inboxRecoveryNeeded = false; }
+    catch { return; }
+  }
+  draining = drainTelegramInbox(async update => {
+    if (update.my_chat_member) await handleMyChatMember(update.my_chat_member);
+    else await handleChatUpdate(update);
+  }, { running: () => running }).catch(() => {
+    log('error', 'telegram_inbox_storage_error');
+    // No handler remains active. Retry recovery once storage becomes writable.
+    inboxRecoveryNeeded = true;
+  })
+    .finally(() => { draining = null; });
+}
 export const telegramPollingReady = () => pollingReady;
 export async function startTelegramPolling() {
   if (config.botPlatform !== 'telegram' || running || !config.telegramToken) return;
@@ -1624,6 +1652,10 @@ export async function startTelegramPolling() {
           if (bot.username?.toLowerCase() !== config.testBotUsername.toLowerCase()) throw new Error('Unexpected bot token for test contour');
         }
         await configureTelegramMenuButton();
+        recoverTelegramInbox();
+        wakeTelegramInbox();
+        inboxTimer = setInterval(wakeTelegramInbox, 1000);
+        inboxTimer.unref();
         initialized = true;
       }
       if (!running) break;
@@ -1631,20 +1663,18 @@ export async function startTelegramPolling() {
       if (!running) break;
       if (!pollingReady) log('info', 'telegram_polling_started');
       pollingReady = true;
-      for (const update of updates) {
-        offset = Math.max(offset, update.update_id + 1);
-        if ((!update.message && !update.my_chat_member && !update.callback_query) || !claimUpdate(update.update_id)) continue;
-        try {
-          if (update.my_chat_member) await handleMyChatMember(update.my_chat_member);
-          else await handleChatUpdate(update);
-          completeUpdate(update.update_id);
-        }
-        catch (error) { failUpdate(update.update_id); log('error', 'telegram_update_failed', { error, updateId: update.update_id }); }
-      }
+      offset = recordTelegramBatch(updates);
+      wakeTelegramInbox();
     } catch (error) { pollingReady = false; log('error', 'telegram_polling_error', { error }); await new Promise((resolve) => setTimeout(resolve, 3000)); }
   }
+  await draining;
 }
-export function stopTelegramPolling() { pollingReady = false; running = false; }
+export function stopTelegramPolling() {
+  clearInterval(inboxTimer);
+  pollingReady = false;
+  running = false;
+  return draining;
+}
 
 // Both transports execute the same recipe workflow. MAX normalizes events only
 // after verifying the private chat binding; external IDs remain namespaced.

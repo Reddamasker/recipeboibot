@@ -182,6 +182,13 @@ ensureColumn('import_jobs', 'thumbnail_url', 'TEXT');
 ensureColumn('import_jobs', 'error_message', 'TEXT');
 ensureColumn('processed_updates', 'status', "TEXT NOT NULL DEFAULT 'done'");
 ensureColumn('processed_updates', 'updated_at', 'TEXT');
+for (const [name, definition] of [
+  ['body', 'TEXT'], ['dialog', 'TEXT'], ['reason', 'TEXT'],
+  ['attempts', 'INTEGER NOT NULL DEFAULT 0'], ['effect', 'INTEGER NOT NULL DEFAULT 0'],
+  ['available_at', 'INTEGER NOT NULL DEFAULT 0']
+]) ensureColumn('processed_updates', name, definition);
+db.exec(`CREATE INDEX IF NOT EXISTS telegram_inbox_due ON processed_updates(available_at) WHERE status='queued';
+  CREATE INDEX IF NOT EXISTS telegram_inbox_dialog ON processed_updates(dialog) WHERE body IS NOT NULL`);
 ensureColumn('provider_requests', 'provider_status', 'INTEGER');
 ensureColumn('provider_requests', 'reasoning_units', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('provider_requests', 'cached_input_units', 'INTEGER NOT NULL DEFAULT 0');
@@ -720,15 +727,15 @@ export function claimUpdate(updateId) {
   const id = String(updateId), at = now();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const current = db.prepare('SELECT status FROM processed_updates WHERE update_id=?').get(id);
-    if (current?.status === 'done') { db.exec('COMMIT'); return false; }
+    const current = db.prepare('SELECT status,body,reason FROM processed_updates WHERE update_id=?').get(id);
+    if (current?.body || current?.reason || current?.status === 'done') { db.exec('COMMIT'); return false; }
     if (current) db.prepare("UPDATE processed_updates SET status='processing',updated_at=? WHERE update_id=?").run(at, id);
     else db.prepare("INSERT INTO processed_updates(update_id,created_at,status,updated_at) VALUES(?,?,'processing',?)").run(id, at, at);
     db.exec('COMMIT'); return true;
   } catch (error) { db.exec('ROLLBACK'); throw error; }
 }
-export function completeUpdate(updateId) { db.prepare("UPDATE processed_updates SET status='done',updated_at=? WHERE update_id=?").run(now(), String(updateId)); }
-export function failUpdate(updateId) { db.prepare("UPDATE processed_updates SET status='failed',updated_at=? WHERE update_id=?").run(now(), String(updateId)); }
+export function completeUpdate(updateId) { db.prepare("UPDATE processed_updates SET status='done',updated_at=? WHERE update_id=? AND status='processing' AND body IS NULL").run(now(), String(updateId)); }
+export function failUpdate(updateId) { db.prepare("UPDATE processed_updates SET status='failed',updated_at=? WHERE update_id=? AND status='processing' AND body IS NULL").run(now(), String(updateId)); }
 export function markUpdate(updateId) { if (!claimUpdate(updateId)) return false; completeUpdate(updateId); return true; }
 
 export function deleteUserData(userId) {
