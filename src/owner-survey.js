@@ -1,6 +1,6 @@
 import { config } from './config.js';
 import { db } from './db.js';
-import { key, replyTitle, surveyPanel, surveyNext } from './survey-flow.js';
+import { surveyReplyTo, key, replyTitle, surveyPanel, surveyNext } from './survey-flow.js';
 
 // Private rehearsal only. No campaign scheduler, recipient parameter or billing writes.
 const owner = '6971956699';
@@ -148,7 +148,7 @@ export async function handleOwnerSurvey(update, tg, url, at = Date.now()) {
       await startRun(null, tg, url, at);
       return true;
     }
-    const reply = msg.reply_to_message;
+    const reply = surveyReplyTo(msg);
     const toPrompt = s.version === version && s.accepted && s.prompt && reply?.message_id === s.prompt;
     if (reply?.from?.username === bot && reply.text?.startsWith(replyTitle) && !toPrompt) {
       await tg('sendMessage', { chat_id: owner, text: 'Этот вопрос уже закрыт. Пройти опрос заново — /survey.' });

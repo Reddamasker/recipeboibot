@@ -1,7 +1,7 @@
 import { db } from './db.js';
 import { config } from './config.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
-import { key, surveyPanel, surveyNext, replyTitle } from './survey-flow.js';
+import { surveyReplyTo, key, surveyPanel, surveyNext, replyTitle } from './survey-flow.js';
 import { grantSubscription, unlockFirstRecipe } from './subscriptions.js';
 
 const day = 86400000;
@@ -232,7 +232,7 @@ export async function handlePilot(update, tg, url, at = Date.now()) {
       }
       return true;
     }
-    const reply = msg.reply_to_message;
+    const reply = surveyReplyTo(msg);
     const direct = reply && s.prompt && reply.message_id === s.prompt;
     if (!direct && reply?.from?.is_bot && reply.text?.startsWith(replyTitle)) {
       await post({ text:'Этот вопрос уже закрыт.' });
