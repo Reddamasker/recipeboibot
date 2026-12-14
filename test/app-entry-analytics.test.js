@@ -85,7 +85,8 @@ test('welcome paths distinguish authenticated intent, visible screen, completion
   assert.throws(()=>acceptProductEvents(u.id,{events:[emit('result','social')]}));
   assert.throws(()=>acceptProductEvents(u.id,{events:[emit('chat','unknown')]}));
   assert.equal(validProductReport(report),true);
-  assert.equal(validProductReport({...report,welcomePaths:undefined}),true);
+  const legacy={...report};delete legacy.welcomePaths;
+  assert.equal(validProductReport(legacy),true);
   assert.equal(validProductReport({...report,welcomePaths:{...report.welcomePaths,products:{...path,shown:-1}}}),false);
 });
 
@@ -107,4 +108,3 @@ test('a saved import after the guide belongs to the last selected goal within 24
   db.prepare('UPDATE recipes SET created_at=? WHERE id=?').run(time(60),recipe.id);
   event('find','switch',50,randomUUID());assert.equal(report().result,0);
 });
-
