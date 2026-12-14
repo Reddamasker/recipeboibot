@@ -13,6 +13,8 @@ export function createMaxStore(database) {
     CREATE INDEX IF NOT EXISTS max_inbox_pending ON max_inbox(status, available_at);
   `);
   if (!database.prepare('PRAGMA table_info(max_messages)').all().some((column) => column.name === 'attachments_json')) database.exec("ALTER TABLE max_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'");
+  // Keep the deduplication key and attempt count even for historical failures.
+  database.exec("UPDATE max_inbox SET event_json='{}' WHERE status='failed' AND event_json<>'{}'");
   const id = (value) => String(value);
   return {
     bind(chatId, userId) {
@@ -40,7 +42,10 @@ export function createMaxStore(database) {
       const inserted = database.prepare('INSERT OR IGNORE INTO max_inbox(event_id,event_json,available_at,created_at) VALUES(?,?,?,?)').run(eventId, json, Date.now(), Date.now()).changes > 0;
       return { eventId, inserted };
     },
-    recover() { database.prepare("UPDATE max_inbox SET status='pending' WHERE status='processing'").run(); },
+    recover() {
+      database.exec(`UPDATE max_inbox SET status='failed',event_json='{}' WHERE status='processing' AND attempts>=8;
+        UPDATE max_inbox SET status='pending' WHERE status='processing' AND attempts<8`);
+    },
     claim() {
       const row = database.prepare("SELECT * FROM max_inbox WHERE status='pending' AND available_at<=? ORDER BY created_at,rowid LIMIT 1").get(Date.now());
       if (!row) return null;
@@ -48,9 +53,11 @@ export function createMaxStore(database) {
       return { eventId: row.event_id, event: JSON.parse(row.event_json), attempts: row.attempts + 1 };
     },
     complete(eventId) { database.prepare("UPDATE max_inbox SET status='done',event_json='{}' WHERE event_id=?").run(eventId); },
-    fail(eventId) { database.prepare("UPDATE max_inbox SET status='failed' WHERE event_id=? AND status='processing'").run(eventId); },
+    fail(eventId) { database.prepare("UPDATE max_inbox SET status='failed',event_json='{}' WHERE event_id=? AND status='processing'").run(eventId); },
     retry(eventId, attempts, { maxAttempts = 8, delayMs = Math.min(300000, 1000 * 2 ** attempts) } = {}) {
-      database.prepare('UPDATE max_inbox SET status=?,available_at=? WHERE event_id=?').run(attempts >= maxAttempts ? 'failed' : 'pending', Date.now() + delayMs, eventId);
+      if (attempts >= maxAttempts) { this.fail(eventId); return false; }
+      database.prepare("UPDATE max_inbox SET status='pending',available_at=? WHERE event_id=? AND status='processing'").run(Date.now() + delayMs, eventId);
+      return true;
     },
     status(eventId) { return database.prepare('SELECT status,attempts FROM max_inbox WHERE event_id=?').get(eventId); }
   };

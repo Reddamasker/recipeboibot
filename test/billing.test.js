@@ -460,3 +460,102 @@ test('recurring skips parents with unknown or other payment mode and missing con
     cancelAutoRenew(account.id, due);
   }
 });
+
+test('lost recurring response survives restart, 36h timeout, unavailable checks and duplicate late confirmations', async () => {
+  const at = new Date('2027-01-03T11:00:00Z');
+  const account = upsertTelegramUser({ id: 600001000 });
+  startTrial(account.id, at);
+  const parent = createPaymentOrder(account.id, { autoRenew: true, consentVersion: '2026-10-03-v1' }, at);
+  callback(parent, at);
+  const due = new Date(getBillingOffer(account.id, at).recurring.nextChargeAt);
+  let chargeCount = 0, checks = 0, state, resultCode = 0;
+  let invoice;
+  const transport = async (url, { body }) => {
+    if (url.endsWith('/Recurring')) {
+      if (Number(body.get('PreviousInvoiceID')) === parent.invId) { chargeCount++; invoice = Number(body.get('InvoiceID')); }
+      throw Error('connection lost');
+    }
+    assert.ok(url.endsWith('/OpStateExt'));
+    if (Number(body.get('InvoiceID')) !== invoice) throw Error('ignore unrelated fixture');
+    checks++;
+    assert.equal(body.get('Signature'), digest([process.env.ROBOKASSA_MERCHANT_LOGIN,invoice,process.env.ROBOKASSA_PASSWORD2].join(':')));
+    if (!state) throw Error('status unavailable');
+    return new Response(`<OperationStateResponse><Result><Code>${resultCode}</Code></Result><State><Code>${state}</Code></State><Info><OutSum>${parent.priceRub}.000000</OutSum></Info></OperationStateResponse>`);
+  };
+  await runRecurringCycle(due, transport);
+  const status = () => db.prepare('SELECT * FROM payment_orders WHERE inv_id=?').get(invoice);
+  assert.equal(status().status, 'pending');
+  const { runRecurringCycle: restarted } = await import('../src/billing.js?lost-response');
+  const later = n => new Date(+due + (48 + n) * 3600000);
+  for (const [n, pair] of [[0,null],[3,'100'],[0,'5'],[0,'10'],[0,'20'],[0,'50'],[0,'80']].entries()) {
+    [resultCode,state] = pair;
+    await restarted(later(n), transport);
+    assert.equal(chargeCount, 1);
+    assert.equal(status().status, 'pending');
+  }
+  assert.equal(checks, 7);
+  state = '100';
+  await restarted(later(7), transport);
+  assert.equal(status().status, 'paid');
+  const expires = getSubscriptionAccess(account.id, later(7)).expiresAt;
+  callback(getPaymentOrder(account.id, status().id), later(8));
+  callback(getPaymentOrder(account.id, status().id), later(9));
+  assert.equal(getSubscriptionAccess(account.id, later(9)).expiresAt, expires);
+  assert.equal(chargeCount, 1);
+  cancelAutoRenew(account.id);
+});
+
+test('legacy failed and pending children block a replacement and grant the same period only once', async () => {
+  const at = new Date('2027-02-01T10:00:00Z'), account = upsertTelegramUser({ id: 600001001 });
+  startTrial(account.id, at);
+  const parent = createPaymentOrder(account.id, { autoRenew: true, consentVersion: '2026-10-03-v1' }, at);
+  callback(parent, at);
+  const due = new Date(getBillingOffer(account.id, at).recurring.nextChargeAt);
+  const legacy = db.prepare(`INSERT INTO payment_orders(id,user_id,experiment_key,variant,amount_kopeks,kind,parent_inv_id,auto_renew,status,created_at,updated_at,is_test)
+    VALUES(?,?,'legacy','legacy',?,'recurring',?,1,?,?,?,1)`);
+  for (const status of ['failed','pending']) legacy.run('old-'+status, account.id, parent.priceRub*100, parent.invId, status, due.toISOString(), due.toISOString());
+  const { runRecurringCycle: restarted } = await import('../src/billing.js?legacy-migration');
+  const later = new Date(+due + 3*86400000);
+  let checks = 0, charges = 0;
+  await restarted(later, async (url, {body}) => {
+    if (url.endsWith('/Recurring') && +body.get('PreviousInvoiceID') === parent.invId) charges++;
+    if (db.prepare('SELECT parent_inv_id p FROM payment_orders WHERE inv_id=?').get(+body.get('InvoiceID'))?.p === parent.invId) checks++;
+    throw Error('status offline');
+  });
+  assert.equal(checks, 2); assert.equal(charges, 0);
+  callback(getPaymentOrder(account.id, 'old-pending'), later);
+  const expires = getSubscriptionAccess(account.id, later).expiresAt;
+  callback(getPaymentOrder(account.id, 'old-failed'), later);
+  assert.equal(getPaymentOrder(account.id, 'old-failed').status, 'paid');
+  assert.equal(getSubscriptionAccess(account.id, later).expiresAt, expires);
+  cancelAutoRenew(account.id);
+});
+
+test('confirmed return permits a later retry; cancellation during reconciliation suppresses it', async () => {
+  for (const cancel of [false,true]) {
+    const at = new Date('2027-03-01T10:00:00Z'), account = upsertTelegramUser({ id: 600001010 + Number(cancel) });
+    startTrial(account.id, at);
+    const parent = createPaymentOrder(account.id, { autoRenew: true, consentVersion: '2026-10-03-v1' }, at);
+    callback(parent, at);
+    const due = new Date(getBillingOffer(account.id, at).recurring.nextChargeAt);
+    const invoices = [];
+    const transport = async (url, {body}) => {
+      if (url.endsWith('/Recurring')) {
+        if (+body.get('PreviousInvoiceID') === parent.invId) invoices.push(+body.get('InvoiceID'));
+        return new Response('OK+'+body.get('InvoiceID'));
+      }
+      if (!invoices.includes(+body.get('InvoiceID'))) throw Error('other fixture');
+      if (cancel) cancelAutoRenew(account.id, due);
+      return new Response('<OperationStateResponse><Result><Code>0</Code></Result><State><Code>60</Code></State></OperationStateResponse>');
+    };
+    await runRecurringCycle(due, transport);
+    await runRecurringCycle(new Date(+due + 3600000), transport);
+    assert.equal(invoices.length, 1);
+    await runRecurringCycle(new Date(+due + 14*3600000), transport);
+    assert.equal(invoices.length, cancel ? 1 : 2);
+    const returned = db.prepare('SELECT id FROM payment_orders WHERE inv_id=?').get(invoices[0]);
+    callback(getPaymentOrder(account.id, returned.id), due);
+    assert.equal(getPaymentOrder(account.id, returned.id).status, 'failed');
+    if (!cancel) cancelAutoRenew(account.id);
+  }
+});

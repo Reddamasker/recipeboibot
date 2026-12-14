@@ -72,6 +72,18 @@ if (!db.prepare('PRAGMA table_info(payment_orders)').all().some(column => column
 if (!db.prepare('PRAGMA table_info(payment_orders)').all().some(column => column.name === 'is_test')) db.exec('ALTER TABLE payment_orders ADD COLUMN is_test INTEGER CHECK(is_test IN (0,1))');
 if (!db.prepare('PRAGMA table_info(payment_recurring)').all().some(column => column.name === 'period_months')) db.exec('ALTER TABLE payment_recurring ADD COLUMN period_months INTEGER NOT NULL DEFAULT 1');
 
+// A period is identified by its parent and the last paid child preceding the
+// first attempt. Old retries issued before that callback share the same anchor.
+for (const [name, type] of [['renewal_anchor', 'INTEGER'], ['renewal_check_at', 'TEXT'], ['renewal_resolution', 'TEXT']]) {
+  if (!db.prepare('PRAGMA table_info(payment_orders)').all().some(column => column.name === name)) db.exec(`ALTER TABLE payment_orders ADD COLUMN ${name} ${type}`);
+}
+db.exec(`CREATE INDEX IF NOT EXISTS payment_orders_renewal ON payment_orders(parent_inv_id,renewal_anchor) WHERE kind='recurring';
+  UPDATE payment_orders AS child SET renewal_anchor=COALESCE((
+    SELECT prior.inv_id FROM payment_orders prior WHERE prior.parent_inv_id=child.parent_inv_id
+      AND prior.kind='recurring' AND prior.inv_id<child.inv_id AND prior.paid_at<=child.created_at
+    ORDER BY prior.paid_at DESC, prior.inv_id DESC LIMIT 1),child.parent_inv_id)
+  WHERE child.kind='recurring' AND child.renewal_anchor IS NULL`);
+
 // Each database shares one merchant, so MAX invoices use a disjoint namespace.
 // Never reclassify or renumber existing orders: recurring parents keep their IDs.
 function assertInvoiceNamespace(invId) {
@@ -118,7 +130,7 @@ function recordConsent(userId, order, action, at) {
 const formatAmount = (kopeks) => `${Math.floor(kopeks / 100)}.${String(kopeks % 100).padStart(2, '0')}`;
 const parseAmount = (value) => {
   const match = String(value || '').match(/^(\d+)(?:\.(\d{1,6}))?$/);
-  if (!match) return null;
+  if (!match || /[1-9]/.test((match[2] || '').slice(2))) return null;
   return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0').slice(0, 2));
 };
 const hash = (value, password = '') => createHash(config.robokassaHash).update(`${value}${password}`).digest('hex');
@@ -350,36 +362,48 @@ function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, 
   db.exec('BEGIN IMMEDIATE');
   try {
     const current = db.prepare('SELECT * FROM payment_orders WHERE inv_id=?').get(invId);
-    if (['pending', 'failed'].includes(current.status)) {
+    if (['pending', 'failed'].includes(current.status) && current.renewal_resolution !== 'returned') {
       db.prepare("UPDATE payment_orders SET status='paid',provider_method=?,provider_op_key=?,paid_at=?,updated_at=? WHERE inv_id=?")
         .run(paymentMethod || null, opKey || null, timestamp, timestamp, invId);
-      const access = db.prepare('SELECT * FROM user_subscriptions WHERE user_id=?').get(current.user_id);
-      const currentAccess = getSubscriptionAccess(current.user_id, at);
-      const baseDate = currentAccess.active ? new Date(currentAccess.expiresAt) : at;
-      const expiresAt = monthsAfter(baseDate, current.period_months || 1);
-      const startsAt = access && !access.revoked_at && Date.parse(access.expires_at) > at.getTime() ? access.starts_at : timestamp;
-      db.prepare(`INSERT INTO user_subscriptions(user_id,plan,starts_at,expires_at,updated_at) VALUES(?,'subscription',?,?,?)
-        ON CONFLICT(user_id) DO UPDATE SET plan='subscription',starts_at=excluded.starts_at,expires_at=excluded.expires_at,revoked_at=NULL,updated_at=excluded.updated_at`)
-        .run(current.user_id, startsAt, expiresAt, timestamp);
-      if (current.promo_code) {
-        consumePromo(current.user_id, current.id, at, expiresAt);
-        db.prepare('UPDATE payment_recurring SET next_charge_at=?,updated_at=? WHERE user_id=? AND enabled=1')
-          .run(new Date(Date.parse(expiresAt) - 86400000).toISOString(), timestamp, current.user_id);
-      }
-      if (current.kind === 'initial' && current.auto_renew) {
-        db.prepare(`INSERT INTO payment_recurring(user_id,enabled,parent_inv_id,amount_kopeks,period_months,next_charge_at,retry_count,updated_at)
-          VALUES(?,1,?,?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,parent_inv_id=excluded.parent_inv_id,amount_kopeks=excluded.amount_kopeks,period_months=excluded.period_months,next_charge_at=excluded.next_charge_at,retry_count=0,cancelled_at=NULL,updated_at=excluded.updated_at`)
-          .run(current.user_id, current.inv_id, current.amount_kopeks, current.period_months || 1, new Date(Date.parse(expiresAt) - 24 * 60 * 60 * 1000).toISOString(), timestamp);
-      } else if (current.kind === 'recurring') {
-        db.prepare('UPDATE payment_recurring SET next_charge_at=?,retry_count=0,updated_at=? WHERE user_id=? AND enabled=1')
-          .run(new Date(Date.parse(expiresAt) - 24 * 60 * 60 * 1000).toISOString(), timestamp, current.user_id);
-      }
+      const alreadyGranted = current.kind === 'recurring' && db.prepare(`SELECT 1 FROM payment_orders
+        WHERE parent_inv_id=? AND renewal_anchor=? AND paid_at IS NOT NULL AND inv_id<>?`).get(current.parent_inv_id, current.renewal_anchor, invId);
+      if (alreadyGranted) log('warn', 'payment_recurring_duplicate_paid', { invId });
+      else grantPaidPeriod(current, timestamp, at);
     }
-    db.prepare("INSERT OR IGNORE INTO payment_events(id,inv_id,kind,signature_hash,created_at) VALUES(?,?,'paid',?,?)")
-      .run(randomUUID(), invId, signatureHash, timestamp);
+    const eventKind = current.renewal_resolution === 'returned' ? 'confirmation_after_return' : 'paid';
+    db.prepare('INSERT OR IGNORE INTO payment_events(id,inv_id,kind,signature_hash,created_at) VALUES(?,?,?,?,?)')
+      .run(randomUUID(), invId, eventKind, signatureHash, timestamp);
     db.exec('COMMIT');
   } catch (cause) { db.exec('ROLLBACK'); throw cause; }
   return `OK${invId}`;
+}
+
+function grantPaidPeriod(current, timestamp, at) {
+  const access = db.prepare('SELECT * FROM user_subscriptions WHERE user_id=?').get(current.user_id);
+  const currentAccess = getSubscriptionAccess(current.user_id, at);
+  const baseDate = currentAccess.active ? new Date(currentAccess.expiresAt) : at;
+  const expiresAt = monthsAfter(baseDate, current.period_months || 1);
+  const startsAt = access && !access.revoked_at && Date.parse(access.expires_at) > at.getTime() ? access.starts_at : timestamp;
+  db.prepare(`INSERT INTO user_subscriptions(user_id,plan,starts_at,expires_at,updated_at) VALUES(?,'subscription',?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET plan='subscription',starts_at=excluded.starts_at,expires_at=excluded.expires_at,revoked_at=NULL,updated_at=excluded.updated_at`)
+    .run(current.user_id, startsAt, expiresAt, timestamp);
+  if (current.promo_code) {
+    consumePromo(current.user_id, current.id, at, expiresAt);
+    db.prepare('UPDATE payment_recurring SET next_charge_at=?,updated_at=? WHERE user_id=? AND enabled=1')
+      .run(new Date(Date.parse(expiresAt) - 86400000).toISOString(), timestamp, current.user_id);
+  }
+  if (current.kind === 'initial' && current.auto_renew) {
+    db.prepare(`INSERT INTO payment_recurring(user_id,enabled,parent_inv_id,amount_kopeks,period_months,next_charge_at,retry_count,updated_at)
+      VALUES(?,1,?,?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,parent_inv_id=excluded.parent_inv_id,amount_kopeks=excluded.amount_kopeks,period_months=excluded.period_months,next_charge_at=excluded.next_charge_at,retry_count=0,cancelled_at=NULL,updated_at=excluded.updated_at`)
+      .run(current.user_id, current.inv_id, current.amount_kopeks, current.period_months || 1, new Date(Date.parse(expiresAt) - 24 * 60 * 60 * 1000).toISOString(), timestamp);
+  } else if (current.kind === 'recurring') {
+    // An older mandate can settle after a replacement was activated. The newly
+    // paid access also postpones that mandate, without changing its consent.
+    db.prepare(`UPDATE payment_recurring SET next_charge_at=MAX(next_charge_at,?),updated_at=?
+      WHERE user_id=? AND enabled=1 AND parent_inv_id<>?`).run(new Date(Date.parse(expiresAt) - 86400000).toISOString(), timestamp, current.user_id, current.parent_inv_id);
+    db.prepare('UPDATE payment_recurring SET next_charge_at=?,retry_count=0,updated_at=? WHERE user_id=? AND enabled=1 AND parent_inv_id=?')
+      .run(new Date(Date.parse(expiresAt) - 24 * 60 * 60 * 1000).toISOString(), timestamp, current.user_id, current.parent_inv_id);
+  }
 }
 
 export function processRobokassaResult(params, at = new Date()) {
@@ -452,16 +476,16 @@ export function cancelAutoRenew(userId, at = new Date()) {
   return recurringFor(userId);
 }
 
-function createRecurringOrder(row, at) {
+function createRecurringOrder(row, at, anchor) {
   assertInvoiceNamespace(row.parent_inv_id);
   assertNextInvoiceNamespace();
   const assignment = db.prepare('SELECT * FROM payment_experiment_assignments WHERE user_id=? AND experiment_key=?').get(row.user_id, config.paymentExperimentKey);
   const parent = db.prepare('SELECT experiment_key,variant FROM payment_orders WHERE inv_id=? AND user_id=?').get(row.parent_inv_id, row.user_id);
   const id = randomUUID();
   const timestamp = nowIso(at);
-  db.prepare(`INSERT INTO payment_orders(id,user_id,experiment_key,variant,amount_kopeks,kind,parent_inv_id,auto_renew,status,created_at,updated_at,period_months,is_test)
-    VALUES(?,?,?,?,?,'recurring',?,1,'pending',?,?,?,?)`)
-    .run(id, row.user_id, parent?.experiment_key || config.paymentExperimentKey, parent?.variant || assignment?.variant || `price_${row.amount_kopeks / 100}`, renewalAmount(row), row.parent_inv_id, timestamp, timestamp, row.period_months || 1, config.robokassaTest || config.testContour ? 1 : 0);
+  db.prepare(`INSERT INTO payment_orders(id,user_id,experiment_key,variant,amount_kopeks,kind,parent_inv_id,auto_renew,status,created_at,updated_at,period_months,is_test,renewal_anchor,renewal_check_at)
+    VALUES(?,?,?,?,?,'recurring',?,1,'pending',?,?,?,?,?,?)`)
+    .run(id, row.user_id, parent?.experiment_key || config.paymentExperimentKey, parent?.variant || assignment?.variant || `price_${row.amount_kopeks / 100}`, renewalAmount(row), row.parent_inv_id, timestamp, timestamp, row.period_months || 1, config.robokassaTest || config.testContour ? 1 : 0, anchor, nextCheck(at));
   return db.prepare('SELECT * FROM payment_orders WHERE id=?').get(id);
 }
 
@@ -481,53 +505,101 @@ async function submitRecurring(order, transport = fetch) {
     Shp_contour: paymentContour(config),
     ...(config.robokassaTest ? { IsTest: '1' } : {})
   });
-  const response = await transport(RECURRING_ACTION, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' }, body: fields, signal: AbortSignal.timeout(15000) });
+  const response = await transport(RECURRING_ACTION, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' }, body: fields, signal: AbortSignal.timeout(15000) });
   const text = (await response.text()).trim();
   if (!response.ok || text !== `OK+${order.inv_id}`) throw new Error(`Robokassa recurring rejected: ${response.status} ${text.slice(0, 120)}`);
 }
 
+const nextCheck = at => new Date(at.getTime() + 15 * 60_000).toISOString();
+const unresolved = "kind='recurring' AND status IN ('pending','failed') AND renewal_resolution IS NULL";
+const dueRenewals = `SELECT r.* FROM payment_recurring r
+  JOIN payment_orders p ON p.inv_id=r.parent_inv_id AND p.user_id=r.user_id
+  WHERE r.enabled=1 AND r.next_charge_at<=? AND p.kind='initial' AND p.status='paid'
+    AND p.auto_renew=1 AND p.is_test=?
+    AND EXISTS(SELECT 1 FROM payment_consent_history c WHERE c.inv_id=p.inv_id AND c.user_id=r.user_id AND c.action='granted')
+    AND NOT EXISTS(SELECT 1 FROM payment_orders o WHERE o.user_id=r.user_id AND ${unresolved})`;
+
+async function reconcileRecurring(order, at, transport) {
+  // Claim the read-only check before awaiting the provider. A crash only delays a read.
+  if (!db.prepare(`UPDATE payment_orders SET renewal_check_at=? WHERE inv_id=? AND ${unresolved}
+    AND (renewal_check_at IS NULL OR renewal_check_at<=?)`).run(nextCheck(at), order.inv_id, nowIso(at)).changes) return;
+  const body = new URLSearchParams({
+    MerchantLogin: config.robokassaMerchantLogin, InvoiceID: String(order.inv_id),
+    Signature: hash(`${config.robokassaMerchantLogin}:${order.inv_id}:${config.robokassaPassword2}`)
+  });
+  const response = await transport('https://auth.robokassa.ru/Merchant/WebService/Service.asmx/OpStateExt', {
+    method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error('Status check unavailable');
+  const xml = (await response.text()).trim();
+  // Read only the documented response envelope. Ambiguous or incomplete XML,
+  // query errors (including "not found") and non-final states keep the hold.
+  const root = xml.replace(/^<\?xml[^?]*\?>\s*/, '').match(/^<OperationStateResponse(?:\s[^>]*)?>([\s\S]*)<\/OperationStateResponse>$/);
+  const fields = root?.[1].match(/^\s*<Result>([\s\S]*?)<\/Result>\s*<State>([\s\S]*?)<\/State>([\s\S]*)$/);
+  const code = section => section.match(/^\s*<Code>(\d+)<\/Code>(?![\s\S]*<Code>)/)?.[1];
+  if (!fields || /<!|<(?:State|Result)>/.test(fields.slice(1).join('')) || code(fields[1]) !== '0') throw new Error('Status check inconclusive');
+  const state = code(fields[2]);
+  if (state === '100') {
+    const info = fields[3].match(/^\s*<Info>([\s\S]*?)<\/Info>/)?.[1];
+    const sums = [...(info || '').matchAll(/<OutSum>([\d.]+)<\/OutSum>/g)];
+    const currency = info?.match(/<OutCurrLabel>([^<]+)<\/OutCurrLabel>/)?.[1];
+    const outSum = sums.length === 1 ? sums[0][1] : null;
+    if ((currency && !/^(?:RUB|RUR)$/i.test(currency)) || parseAmount(outSum) !== order.amount_kopeks) throw new Error('Status check amount mismatch');
+    confirmRobokassaPayment({ invId: order.inv_id, outSum, signatureHash: hash(`OpStateExt:${order.inv_id}:100`) }, at);
+  } else if (state === '60') {
+    // Money was returned. State 10 can still be revised by support.
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed = db.prepare(`UPDATE payment_orders SET status='failed',renewal_resolution='returned',updated_at=?
+        WHERE inv_id=? AND ${unresolved}`).run(nowIso(at), order.inv_id).changes;
+      if (changed) db.prepare(`UPDATE payment_recurring SET retry_count=retry_count+?,next_charge_at=MAX(next_charge_at,?),updated_at=?
+        WHERE parent_inv_id=? AND enabled=1 AND NOT EXISTS(SELECT 1 FROM payment_orders
+          WHERE parent_inv_id=? AND renewal_anchor=? AND paid_at IS NOT NULL)`).run(order.status === 'failed' ? 0 : 1, new Date(at.getTime() + 12 * 3600000).toISOString(),
+          nowIso(at), order.parent_inv_id, order.parent_inv_id, order.renewal_anchor);
+      db.exec('COMMIT');
+    } catch (cause) { db.exec('ROLLBACK'); throw cause; }
+  }
+}
+
+function reserveRenewal(userId, at, mode) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db.prepare(`${dueRenewals} AND r.user_id=?`).get(nowIso(at), mode, userId);
+    let order;
+    if (row && invoiceBelongsToContour(row.parent_inv_id, config)) {
+      if (row.retry_count >= 3) {
+        db.prepare('UPDATE payment_recurring SET enabled=0,next_charge_at=NULL,updated_at=? WHERE user_id=?').run(nowIso(at), userId);
+      } else {
+        const previous = db.prepare(`SELECT inv_id FROM payment_orders WHERE parent_inv_id=? AND paid_at IS NOT NULL
+          ORDER BY paid_at DESC,inv_id DESC LIMIT 1`).get(row.parent_inv_id);
+        order = createRecurringOrder(row, at, previous?.inv_id || row.parent_inv_id);
+        db.prepare('UPDATE payment_recurring SET last_attempt_at=?,updated_at=? WHERE user_id=?').run(nowIso(at), nowIso(at), userId);
+      }
+    }
+    db.exec('COMMIT');
+    return order;
+  } catch (cause) { db.exec('ROLLBACK'); throw cause; }
+}
+
 let recurringCycleRunning = false;
 export async function runRecurringCycle(at = new Date(), transport = fetch) {
-  // Merchant/Recurring cannot be made safe with IsTest; only injected mock transports may run in test contours.
-  if ((config.robokassaTest || config.testContour) && transport === fetch) return;
+  const mode = config.robokassaTest || config.testContour ? 1 : 0;
+  if (mode && transport === fetch) return;
   if (recurringCycleRunning || !config.robokassaConfigured || !config.robokassaRecurring) return;
   recurringCycleRunning = true;
   try {
-    // Only a confirmed parent from this payment mode with recorded consent may renew.
-    const due = db.prepare(`SELECT r.* FROM payment_recurring r
-      JOIN payment_orders p ON p.inv_id=r.parent_inv_id AND p.user_id=r.user_id
-      WHERE r.enabled=1 AND r.next_charge_at IS NOT NULL AND r.next_charge_at<=?
-        AND p.kind='initial' AND p.status='paid' AND p.auto_renew=1 AND p.is_test=?
-        AND EXISTS(SELECT 1 FROM payment_consent_history c WHERE c.inv_id=p.inv_id AND c.user_id=r.user_id AND c.action='granted')
-      ORDER BY r.next_charge_at LIMIT 20`).all(nowIso(at), config.robokassaTest || config.testContour ? 1 : 0);
-    for (const recurring of due) {
-      if (!invoiceBelongsToContour(recurring.parent_inv_id, config)) continue;
-      // Another request may cancel or replace a subscription while the previous transport is awaited.
-      if (!db.prepare(`SELECT 1 FROM payment_recurring WHERE user_id=? AND enabled=1
-        AND parent_inv_id=? AND next_charge_at IS NOT NULL AND next_charge_at<=?`)
-        .get(recurring.user_id, recurring.parent_inv_id, nowIso(at))) continue;
-      const pending = db.prepare("SELECT * FROM payment_orders WHERE user_id=? AND kind='recurring' AND status='pending' ORDER BY created_at DESC LIMIT 1").get(recurring.user_id);
-      if (pending && Date.parse(pending.created_at) > at.getTime() - 36 * 60 * 60 * 1000) continue;
-      if (pending) db.prepare("UPDATE payment_orders SET status='failed',updated_at=? WHERE inv_id=?").run(nowIso(at), pending.inv_id);
-      if (recurring.retry_count >= 3) {
-        db.prepare('UPDATE payment_recurring SET enabled=0,next_charge_at=NULL,updated_at=? WHERE user_id=?').run(nowIso(at), recurring.user_id);
-        continue;
-      }
-      const order = createRecurringOrder(recurring, at);
-      try {
-        await submitRecurring(order, transport);
-        db.prepare(`UPDATE payment_recurring SET last_attempt_at=?,next_charge_at=?,updated_at=?
-          WHERE user_id=? AND enabled=1 AND parent_inv_id=?
-          AND EXISTS(SELECT 1 FROM payment_orders WHERE inv_id=? AND status='pending')`)
-          .run(nowIso(at), new Date(at.getTime() + 36 * 60 * 60 * 1000).toISOString(), nowIso(at), recurring.user_id, recurring.parent_inv_id, order.inv_id);
-      } catch (cause) {
-        db.prepare("UPDATE payment_orders SET status='failed',updated_at=? WHERE inv_id=? AND status='pending'").run(nowIso(at), order.inv_id);
-        db.prepare(`UPDATE payment_recurring SET retry_count=retry_count+1,last_attempt_at=?,next_charge_at=?,updated_at=?
-          WHERE user_id=? AND enabled=1 AND parent_inv_id=?
-          AND EXISTS(SELECT 1 FROM payment_orders WHERE inv_id=? AND status='failed')`)
-          .run(nowIso(at), new Date(at.getTime() + 12 * 60 * 60 * 1000).toISOString(), nowIso(at), recurring.user_id, recurring.parent_inv_id, order.inv_id);
-        log('warn', 'payment_recurring_failed', { error: cause, invId: order.inv_id });
-      }
+    const outstanding = db.prepare(`SELECT * FROM payment_orders WHERE ${unresolved} AND is_test=?
+      AND (renewal_check_at IS NULL OR renewal_check_at<=?) ORDER BY renewal_check_at,inv_id LIMIT 20`).all(mode, nowIso(at));
+    for (const order of outstanding) {
+      try { await reconcileRecurring(order, at, transport); }
+      catch { log('warn', 'payment_recurring_check_inconclusive', { invId: order.inv_id }); }
+    }
+    const due = db.prepare(`${dueRenewals} ORDER BY r.next_charge_at LIMIT 20`).all(nowIso(at), mode);
+    for (const { user_id } of due) {
+      const order = reserveRenewal(user_id, at, mode);
+      if (!order) continue;
+      try { await submitRecurring(order, transport); }
+      catch { log('warn', 'payment_recurring_submission_unknown', { invId: order.inv_id }); }
     }
   } finally { recurringCycleRunning = false; }
 }
