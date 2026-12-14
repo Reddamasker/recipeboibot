@@ -46,13 +46,16 @@ try{
   await handleChatUpdate(initial);
   assert.equal(messages.at(-1).text,collectionWelcome);assert.equal(calls,0);assert.equal(getSubscriptionAccess(user.id).active,false);
   const buttons=platform==='max'?messages.at(-1).attachments[0].payload.buttons:messages.at(-1).reply_markup.inline_keyboard;
-  assert.deepEqual(buttons.map(row=>row.map(b=>b.text)),[['Моя коллекция'],['Подобрать рецепт']]);
-  for(const [index,view] of ['collection','discover'].entries()){
-    const b=buttons[index][0], route=platform==='telegram'?Object.fromEntries(new URL(b.web_app.url).searchParams):JSON.parse(Buffer.from(b.payload,'base64url'));
-    assert.equal(route.view,view);assert.equal(route.entry,'welcome');
+  assert.equal(collectionWelcome,'Привет! Спасибо за выбор бота "Твои рецепты". Какая у тебя цель?');
+  assert.deepEqual(buttons.map(row=>row.map(b=>b.text)),[
+    ['Я какой-нибудь рецепт на сегодня'], ['Я ищу рецепт конкретного блюда'], ['Я хочу запланировать рацион на неделю']
+  ]);
+  const expected=[{view:'discover',entry:'today'},{view:'discover',entry:'dish'},{view:'meal-plan',entry:'week'}];
+  for(const [index,[button]] of buttons.entries()){
+    if(platform==='max')assert.equal(button.type,'open_app');
+    const route=platform==='telegram'?Object.fromEntries(new URL(button.web_app.url).searchParams):JSON.parse(Buffer.from(button.payload,'base64url'));
+    assert.equal(route.view,expected[index].view);assert.equal(route.entry,expected[index].entry);
   }
-  if(platform==='telegram')assert.equal(new URL(buttons[0][0].web_app.url).searchParams.get('view'),'collection');
-  else assert.equal(JSON.parse(Buffer.from(buttons[0][0].payload,'base64url')).view,'collection');
   await send('/start collection');assert.deepEqual(getPendingIntent(user.id).resumeIntent,null);
   await send('/cancel');assert.deepEqual(getPendingIntent(user.id),null);
   await send('/start collection_save');assert.match(messages.at(-1).text,/Добавить рецепт/);
@@ -89,7 +92,7 @@ try{
   assert.equal(db.prepare("SELECT COUNT(*) n FROM product_events WHERE event='chat_prompt_delivered' AND user_id=?").get(user.id).n,prompts);
   const operations=db.prepare("SELECT step,duration_ms,detail_json FROM product_events WHERE event='operation_finished' AND user_id=?").all(user.id);
   assert.ok(operations.some(o=>o.step==='import'&&o.duration_ms>=0));assert.ok(operations.some(o=>JSON.parse(o.detail_json).status>=400));
-  console.log(JSON.stringify({platform,checks:['entry','collection-button','no-auto-trial','resume-cancel','explicit-import','access-denial','failed-import-retry','saved-confirmation','duplicate-import','duplicate-update','delivery-failure','analytics'],recipes:listRecipes(user.id).length,operations:operations.length,network:'intercepted',database:'temporary'}));
+  console.log(JSON.stringify({platform,checks:['entry','three-goals','no-auto-trial','resume-cancel','explicit-import','access-denial','failed-import-retry','saved-confirmation','duplicate-import','duplicate-update','delivery-failure','analytics'],recipes:listRecipes(user.id).length,operations:operations.length,network:'intercepted',database:'temporary'}));
 } finally {
   globalThis.fetch=originalFetch;db.close();
   for(const suffix of ['','-wal','-shm'])fs.rmSync(path.join(directory,'test.sqlite')+suffix,{force:true});
