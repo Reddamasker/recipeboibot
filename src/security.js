@@ -78,7 +78,7 @@ async function pinnedRequest(url, maxBytes, body = null, binary = false, range =
       const contentType = response.headers['content-type'] || '';
       const validStatus = range ? response.statusCode === 206 && response.headers['content-range'] === `bytes ${range.start}-${range.end}/${range.total}` : response.statusCode === 200;
       if (!validStatus || (!binary && !/(text\/|html|json|xml)/i.test(contentType))) {
-        response.destroy(); reject(Object.assign(new Error('Источник недоступен. Пришлите текст или скриншот рецепта.'), { code: 'SOURCE_UNAVAILABLE', status: 422 })); return;
+        response.destroy(); reject(Object.assign(new Error('Источник недоступен. Пришлите текст или скриншот рецепта.'), { code: 'SOURCE_UNAVAILABLE', status: 422, providerStatus:response.statusCode })); return;
       }
       const chunks = []; let size = 0;
       response.on('data', (chunk) => {

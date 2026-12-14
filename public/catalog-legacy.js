@@ -150,6 +150,10 @@
       const filters=filterNames.filter(k=>p.get(k)).length;
       if(filters)window.RecipeAnalytics?.event('catalog_filter','catalog',{...analyticsDetail(),filters,resultsTotal:result.total});
       $('#cards').innerHTML=result.recipes.length?result.recipes.map(card).join(''):`<div class="empty"><h3>${p.get('favorites')==='1'&&!favorites.size?'Здесь будут любимые рецепты':'Подходящих рецептов пока нет'}</h3><p>${p.get('favorites')==='1'&&!favorites.size?'Нажмите «В избранное» на понравившейся карточке.':'Попробуйте убрать часть фильтров или увеличить время приготовления.'}</p><button data-reset>Показать все рецепты</button></div>`;
+      const query = p.get('q')?.trim();
+      if (!result.total && !filters && !p.has('favorites') && query?.length<=100 && /^[\p{L}][\p{L}\p{M}\d '’-]+$/u.test(query)) {
+        window.CatalogHandoff?.mountEmpty($('#cards .empty'),query,()=>{$('#search').focus();$('#search').select();});
+      }
       const hint=result.suggestion;
       if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){
         const n=hint.total,unit=n%100>=11&&n%100<=14?'рецептов':n%10===1?'рецепт':n%10>=2&&n%10<=4?'рецепта':'рецептов';

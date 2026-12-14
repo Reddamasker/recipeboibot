@@ -1,4 +1,4 @@
-import { db, saveRecipeSuggestion } from './db.js';
+import { db, getRecipe, saveRecipeSuggestion } from './db.js';
 import {selectionRecord,selectionMetadata,stageSelection,unlockSelection,redactRecipeData} from './first-recipe-selection.js';
 import { config } from './config.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -152,6 +152,15 @@ export function requireRecipeEntry(userId) {
 }
 
 // One successful result shared by requests, dinner and import. Failed attempts do not use it.
+export function recoverFirstRecipeImport(userId,requestKey,recipeId) {
+  const row=db.prepare('SELECT owner FROM first_recipe_results WHERE user_id=? AND request_key=? AND result_json IS NULL').get(userId,requestKey);
+  if(!row)return;
+  const recipe=recipeId && getRecipe(userId,recipeId);
+  if(!recipe) { db.prepare('DELETE FROM first_recipe_results WHERE user_id=? AND owner=?').run(userId,row.owner);return; }
+  stageFirstRecipe(userId,{recipe,recipeId,source:'import'});
+  db.prepare('UPDATE first_recipe_results SET result_json=?,completed_at=? WHERE user_id=? AND owner=?')
+    .run(JSON.stringify({state:'created',recipe,firstFreeRecipe:true}),new Date().toISOString(),userId,row.owner);
+}
 export async function withFirstRecipe(userId, requestKey, operation, succeeded = () => true) {
   if (getSubscriptionAccess(userId).active || firstRecipeContext.getStore() === userId) return operation();
   if (hasFirstDinnerPreview(userId)) return requireUnexpiredTrial(userId);

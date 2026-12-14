@@ -1,3 +1,4 @@
+import {drainImportFixture} from './check-import-worker.mjs';
 // Runs against isolated data and intercepted transports, including in a published container.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,7 +38,8 @@ globalThis.fetch=async(url,options)=>{
   const body=JSON.parse(options.body);messages.push(body);
   return platform==='max'?Response.json({message:{body:{mid:'qa-'+messages.length,text:body.text},recipient:{chat_type:'dialog',chat_id:id}}}):Response.json({ok:true,result:{message_id:messages.length}});
 };
-const send=text=>handleChatUpdate({message:{from,chat,text}});
+let incoming=100;
+const send=async text=>{await handleChatUpdate({message:{from,chat,text,message_id:++incoming}});await drainImportFixture();};
 try{
   const previous={kind:'dinner-intake',profileOnly:true,intake:{householdSize:2}};
   setPendingIntent(user.id,previous);
@@ -63,7 +65,12 @@ try{
   const omelet='Семейный омлет. Взбить 2 яйца, вылить на сковороду и жарить до готовности.';
   const second='Другой семейный рецепт. Взбить 2 яйца с молоком и обжарить на сковороде.';
   failImport=true;await send(omelet);assert.equal(listRecipes(user.id).length,0);assert.equal(getPendingIntent(user.id).collectionOnboarding,true);
-  failImport=false;await send(omelet);assert.equal(listRecipes(user.id).length,1);assert.equal(getSubscriptionAccess(user.id).active,false);
+  failImport=false;
+  const {changeImport}=await fromRoot('import-queue.js');
+  const failed=db.prepare("SELECT id,status FROM import_jobs WHERE user_id=?").get(user.id);
+  assert.equal(failed.status,'failed');
+  assert.equal(changeImport(user.id,failed.id,'retry',0),true);
+  await drainImportFixture();assert.equal(listRecipes(user.id).length,1);assert.equal(getSubscriptionAccess(user.id).active,false);
   const accessCalls=calls;await send(second);assert.equal(calls,accessCalls);
   await send('/cancel');assert.deepEqual(getPendingIntent(user.id),null);
   await send('/start collection');assert.equal(messages.at(-1).text,collectionWelcome);
@@ -95,7 +102,7 @@ try{
   console.log(JSON.stringify({platform,checks:['entry','three-goals','no-auto-trial','resume-cancel','explicit-import','access-denial','failed-import-retry','saved-confirmation','duplicate-import','duplicate-update','delivery-failure','analytics'],recipes:listRecipes(user.id).length,operations:operations.length,network:'intercepted',database:'temporary'}));
 } finally {
   globalThis.fetch=originalFetch;db.close();
-  for(const suffix of ['','-wal','-shm'])fs.rmSync(path.join(directory,'test.sqlite')+suffix,{force:true});
+  for(const suffix of ['','-wal','-shm','.import-key'])fs.rmSync(path.join(directory,'test.sqlite')+suffix,{force:true});
   const diagnosticDirectory=path.resolve(directory,'test.sqlite.failed-imports');
   assert.equal(path.dirname(diagnosticDirectory),path.resolve(directory));
   fs.rmSync(diagnosticDirectory,{recursive:true,force:true});fs.rmdirSync(directory);
