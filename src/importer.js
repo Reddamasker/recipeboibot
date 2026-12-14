@@ -1,3 +1,4 @@
+import { propagateImportOutage } from './import-attempt-context.js';
 import { videoWorkerEnabled, prepareWithWorker } from './video-worker-client.js';
 import crypto from 'node:crypto';
 import { config } from './config.js';
@@ -263,6 +264,7 @@ export async function prepareUrlRecipe(userId, normalizedSource, adapters, phase
     normalized = youtubeResult?.recipe || await normalize(input);
     if (social || youtube) validateVideoRecipe(normalized);
   } catch (error) {
+    propagateImportOutage(error);
     if (!source?.readFrames || (error.code !== 'RECIPE_NOT_FOUND' && !retryableVideoResponse(error))) throw error;
     const images = await source.readFrames();
     const evidence = await (adapters.inspectFrames || inspectCookingFrames)({ ...input, images });

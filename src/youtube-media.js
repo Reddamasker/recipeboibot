@@ -1,3 +1,4 @@
+import { downloaderRetries } from './import-attempt-context.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,7 +118,7 @@ export async function downloadRecipeVideo(video, adapters = {}) {
     const output = adapters.useEmbedMedia && !pinterest ? await downloadEmbedFile(video, directory, adapters) : await execute(config.ytDlpPath, [
       '--no-playlist', '--no-progress', '--no-warnings', '--no-cache-dir', '--no-part',
       '--js-runtimes', `node:${process.execPath}`,
-      '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1', '--extractor-retries', '1',
+      '--socket-timeout', '15', '--retries', downloaderRetries(), '--fragment-retries', downloaderRetries(), '--extractor-retries', downloaderRetries(),
       '--max-filesize', String(MAX_BYTES), '--match-filters', 'duration <= 600 & !is_live',
       ...(pinterest ? ['--use-extractors', 'Pinterest'] : []),
       '--format', 'bestvideo[height<=480]+worstaudio/best[height<=480]/bestvideo[height<=480]',

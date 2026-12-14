@@ -406,6 +406,7 @@ async function api(request, response, url) {
     return json(response, 200, { status: selected.status, sessionId: selected.delivery.sessionId, recipe: selected.recipe, savedRecipe: selected.savedRecipe || null, telegramSent });
   }
   if (request.method === 'GET' && url.pathname === '/api/recipes') return json(response, 200, listRecipes(user.id));
+  if(request.method==='GET' && url.pathname==='/api/import-jobs')return json(response,200,listImportJobs(user.id));
   const jobAction=/^\/api\/import-jobs\/([a-f0-9-]{36})\/(retry|remove)$/.exec(url.pathname);
   if(request.method==='POST' && jobAction) {
     const {revision}=await bodyJson(request,512);

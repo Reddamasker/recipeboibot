@@ -51,6 +51,10 @@ function open(job) {
   try { return JSON.parse(Buffer.concat([cipher.update(data.subarray(28)),cipher.final()])); }
   catch { throw sourceLost(); }
 }
+// Remember only the digest of a short link, so repeated deliveries reuse its resolved job.
+db.exec(`CREATE TABLE IF NOT EXISTS import_aliases(
+ user_id TEXT NOT NULL,alias TEXT NOT NULL,job_id TEXT NOT NULL REFERENCES import_jobs(id) ON DELETE CASCADE,
+ PRIMARY KEY(user_id,alias))`);
 function identity(source) {
   if (source.url) {
     const parsed=new URL(source.url);
@@ -83,11 +87,13 @@ function attachQueue(job,source,options={}) {
     .run(job.id,seal(job.id,source),expires,options.budget ?? 5,Date.now());
 }
 export function enqueueImport(userId, source, origin=null, clientFlow=null) {
-  const {key,label,url} = identity(source);
-  const event = origin && hash(JSON.stringify([userId,origin.chat,origin.event || origin.mid,key]));
+  const {key:inputKey,label,url} = identity(source);
+  const event = origin && hash(JSON.stringify([userId,origin.chat,origin.event || origin.mid,inputKey]));
   return transaction(() => {
     const previous = event && db.prepare('SELECT job_id FROM import_origins WHERE id=?').get(event);
     if (previous) return {id:previous.job_id,duplicate:true};
+    const alias=db.prepare('SELECT j.source_key FROM import_aliases a JOIN import_jobs j ON j.id=a.job_id WHERE a.user_id=? AND a.alias=?').get(userId,inputKey);
+    const key=alias?.source_key || inputKey;
     let job = db.prepare('SELECT * FROM import_jobs WHERE user_id=? AND source_key=?').get(userId,key);
     const existing = db.prepare('SELECT id FROM recipes WHERE user_id=? AND source_key=?').get(userId,key);
     if (!job) {
@@ -195,6 +201,7 @@ export function bindResolvedSource(job,source) {
   if(job.source_key===source.sourceKey)return true;
   return transaction(()=>{
     const other=db.prepare('SELECT id FROM import_jobs WHERE user_id=? AND source_key=?').get(job.user_id,source.sourceKey);
+    db.prepare('INSERT OR REPLACE INTO import_aliases VALUES(?,?,?)').run(job.user_id,job.source_key,other?.id || job.id);
     if(other) {
       const target=read(other.id);
       if(terminal(target.status))noteResult(job,target.status==='ready'?200:422,Date.now());
@@ -239,6 +246,9 @@ export function startImportWorker(processSource,deliver) {
   let active=null,sending=null,lastClean=0;
   const tick=()=>{
     if(Date.now()-lastClean>60000) {
+      db.prepare(`INSERT OR IGNORE INTO import_notices(origin,stage,cycle) SELECT o.id,'result',0 FROM import_origins o
+        JOIN import_jobs j ON j.id=o.job_id LEFT JOIN import_queue q ON q.job_id=j.id
+        WHERE o.chat IS NOT NULL AND q.job_id IS NULL AND j.status IN ('ready','failed','interrupted')`).run();
       db.prepare('UPDATE import_queue SET material=NULL WHERE expires<=? AND running=0 AND material IS NOT NULL').run(Date.now());
       lastClean=Date.now();
     }

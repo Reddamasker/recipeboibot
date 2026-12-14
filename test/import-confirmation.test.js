@@ -44,7 +44,7 @@ if (!platform) {
   const message = { from, chat: { id: from.id, type: 'private' }, text: 'https://youtu.be/abcd1234XYZ' };
   const saved = () => db.prepare("SELECT r.id FROM recipes r JOIN import_jobs j ON j.recipe_id=r.id WHERE j.status='ready' AND r.status='ready'").all();
   const attempts = [], delivered = [];
-  let extractions = 0, resets = 1;
+  let extractions = 0, resets = 1, missingReply=false;
   // Emulate the isolated video worker, keeping the real claim, write and response path.
   fs.writeFileSync(database + '.video-worker', '');
   http.request = (options, done) => {
@@ -69,6 +69,9 @@ if (!platform) {
       resets--;
       throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
     }
+    if(missingReply && body.link && /^Этот рецепт уже есть/.test(body.text)) {
+      missingReply=false;return Response.json({code:'message.not.found'},{status:404});
+    }
     delivered.push(body.text);
     return Response.json(platform === 'max'
       ? { message: { body: { mid: 'm' + attempts.length, text: body.text }, recipient: { chat_id: 987654, chat_type: 'dialog' } } }
@@ -81,6 +84,8 @@ if (!platform) {
     assert.equal(saved().length, 1);
     assert.equal(attempts.length, 3);
     assert.deepEqual(attempts[1], attempts[2]);
+    if(platform==='max')assert.deepEqual(attempts[1].link,{type:'reply',mid:'1'});
+    else assert.equal(attempts[1].reply_parameters.message_id,1);
     assert.match(delivered.at(-1), /Сохранено.*Паста/);
     assert.match(JSON.stringify(attempts[2]), /Открыть рецепт/);
     assert.ok(!getPendingIntent(user.id));
@@ -152,6 +157,14 @@ if (!platform) {
     const again = await importUrlWithAccess(fresh.id, direct);
     assert.equal(again.recipe.id, created.recipe.id);
     assert.equal(extractions, 3);
+    if(platform==='max') {
+      missingReply=true;
+      await sendLink(direct,9);
+      assert.deepEqual(attempts.at(-2).link,{type:'reply',mid:'9'});
+      assert.equal(attempts.at(-1).link,undefined);
+      assert.match(attempts.at(-1).text,/Instagram · [a-f0-9]{8}/);
+      assert.equal(extractions,3);
+    }
     console.log('confirmation checks passed', platform);
   } finally {
     db.close();

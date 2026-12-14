@@ -1054,7 +1054,11 @@ export async function processQueuedImport(job,source) {
     }
     const resolved=await resolveSourceUrl(source.url,undefined,true);
     if(!bindResolvedSource(job,resolved))return {merged:true};
-    return withFirstRecipe(job.user_id,'import-url:'+resolved.sourceKey,()=>importResolvedUrl(job.user_id,resolved,{},null,claim),result=>Boolean(result.recipe));
+    return withFirstRecipe(job.user_id,'import-url:'+resolved.sourceKey,()=>{
+      const saved=db.prepare('SELECT id FROM recipes WHERE user_id=? AND source_key=?').get(job.user_id,resolved.sourceKey);
+      if(saved)return {state:'existing',recipe:getRecipe(job.user_id,saved.id)};
+      return importResolvedUrl(job.user_id,resolved,{},null,claim);
+    },result=>Boolean(result.recipe));
   }
   let text=source.text || '', photos=[];
   if(source.voice) {

@@ -3922,43 +3922,11 @@ function card(recipe) {
 }
 
 function jobCard(job) {
-  const failed=['failed','interrupted'].includes(job.status);
-  let status=failed?'Не удалось':job.status==='queued'?'В очереди':'Обрабатывается';
-  if(job.status==='retry_wait')status='Следующая попытка после '+new Date(job.nextAttemptAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-  const action=(name,label)=>`<button type="button" class="r-plain" data-import-action="${name}" data-job="${esc(job.id)}" data-revision="${job.revision}">${label}</button>`;
-  return `<article class="r-job"><strong>${esc(job.label || 'Источник')} · ${esc(job.id.slice(0,8))}</strong><div>${esc(status)}${failed && !job.canRetry?' · Исходник недоступен':''}</div>${failed?(job.canRetry?action('retry','Повторить')+' ':'')+action('remove','Убрать'):''}</article>`;
+  return `<div data-job-holder="${esc(job.id)}">${esc(job.label)}</div>`;
 }
-let libraryJobTimer, libraryJobGeneration=0;
 function watchLibraryJobs(redraw) {
-  clearTimeout(libraryJobTimer);
-  const generation=++libraryJobGeneration;
-  if(!state.jobs.some(job=>!['failed','interrupted'].includes(job.status)))return;
-  const poll=async()=>{
-    if(generation!==libraryJobGeneration || !root.querySelector('[data-import-jobs]'))return;
-    if(!document.hidden && !root.querySelector('input:focus') && !document.querySelector('dialog[open]')) {
-      try {
-        const library=await readLibrary();
-        if(generation!==libraryJobGeneration || !root.querySelector('[data-import-jobs]') || document.hidden)return;
-        if(JSON.stringify(state.jobs)!==JSON.stringify(library.jobs) || state.recipes.length!==library.recipes.length) {
-          state.jobs=library.jobs;state.recipes=library.recipes;redraw();return;
-        }
-      } catch { /* Retry on the next visible poll. */ }
-    }
-    libraryJobTimer=setTimeout(poll,3000);
-  };
-  libraryJobTimer=setTimeout(poll,3000);
+  void import('/import-job-controls.js').then(controls=>controls.watchLibraryJobs(redraw)).catch(()=>{});
 }
-globalThis.document?.addEventListener?.('click',async event=>{
-  const button=event.target.closest?.('[data-import-action]');
-  if(!button || button.disabled)return;
-  button.disabled=true;
-  try {
-    await api('/api/import-jobs/'+encodeURIComponent(button.dataset.job)+'/'+button.dataset.importAction,{method:'POST',body:JSON.stringify({revision:Number(button.dataset.revision)})});
-    const library=await readLibrary();state.jobs=library.jobs;state.recipes=library.recipes;
-    if(button.isConnected)await render();
-  } catch {toast('Не удалось обновить задание. Попробуйте ещё раз.');}
-  finally {button.disabled=false;}
-});
 async function activateTrial(event) {
   if (state.trialStarting) return;
   state.trialStarting = true;
@@ -4136,6 +4104,7 @@ function mainMenuPage() {
 }
 
 function home() {
+  if(state.jobs.length)watchLibraryJobs(home);
   if (root.dataset) root.dataset.analyticsStep = 'home';
   const recent = state.recipes.slice(0, 4);
   const firstRecipe = state.payment?.firstRecipe?.available;

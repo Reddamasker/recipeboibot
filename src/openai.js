@@ -1,3 +1,4 @@
+import { propagateImportOutage } from './import-attempt-context.js';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { recordAiAttempt, recordProviderRequest } from './db.js';
@@ -251,13 +252,15 @@ export async function normalizeVideoRecipe(input, normalize = normalizeRecipe, r
   try {
     return await normalize(first);
   } catch (error) {
+    propagateImportOutage(error);
     if (!retryableVideoResponse(error)) throw error;
   }
   if (first === input) {
     try {
       return await normalize({ ...compact, compactVideo: true });
     } catch (error) {
-      if (!retryableVideoResponse(error)) throw error;
+      propagateImportOutage(error);
+    if (!retryableVideoResponse(error)) throw error;
     }
   }
   const ingredients = await read(compact, 'ingredients');
@@ -271,6 +274,7 @@ async function requestVideoEvidence(options) {
   try {
     return await requestResponse(options);
   } catch (error) {
+    propagateImportOutage(error);
     if (!retryableVideoResponse(error)) throw error;
     return requestResponse({ ...options, maxOutputTokens: Math.max(6500, options.maxOutputTokens),
       timeoutMs: 100000, instructions: options.instructions + ' Ответ максимально краткий, без повторов.' });
