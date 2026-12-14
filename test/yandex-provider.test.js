@@ -100,3 +100,78 @@ test('SpeechKit receives the audio in an MP4 with its index at the end', async t
   });
   assert.equal(await transcribeMedia({userId:null,buffer:bytes,mime:'video/mp4'}),'готово');
 });
+
+const pilotFlashModel = 'gpt://test-folder/aliceai-llm-flash';
+const pilotText = 'Рис с морковью\nИнгредиенты:\nрис — 100 г\nморковь — 1 шт.\nПриготовление:\n1. Промойте рис.\n2. Нарежьте морковь и варите с рисом 20 минут.';
+const pilotCard = { title: 'Рис с морковью', ingredients: [
+  { name: 'рис', quantity: 100, unit: 'г', confidence: 1 }, { name: 'морковь', quantity: 1, unit: 'шт', confidence: 1 }
+], steps: [{ position: 1, text: 'Промойте рис.', confidence: 1 },
+  { position: 2, text: 'Нарежьте морковь и варите с рисом 20 минут.', confidence: 1 }],
+nutrition: { calories: 180, protein: 4, fat: 1, carbs: 37, basis: 'serving', servings: 2 } };
+
+function pilotRequests(t, answer) {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    const data = answer(body.model);
+    if (data instanceof Response) return data;
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }],
+      usage: { prompt_tokens: 60, completion_tokens: 25, total_tokens: 85 } });
+  });
+  return calls;
+}
+
+test('verified Flash text is used once, incomplete text bypasses the pilot', async t => {
+  const calls = pilotRequests(t, () => pilotCard);
+  const recipe = await normalizeRecipe({ text: pilotText }, { useFlash: true });
+  assert.equal(recipe.ingredients[0].quantity, 100);
+  await normalizeRecipe({ text: pilotText.replace('морковь — 1 шт.', 'морковь по вкусу') }, { useFlash: true });
+  await normalizeRecipe({ text: pilotText }, { useFlash: false });
+  assert.deepEqual(calls.map(c => c.model), [pilotFlashModel, config.textModel, config.textModel]);
+});
+
+for (const [label, change] of [
+  ['wrong amount', r => { r.ingredients[0].quantity = 10; }],
+  ['missing ingredient', r => r.ingredients.pop()],
+  ['invented ingredient', r => r.ingredients.push(r.ingredients[0])],
+  ['missing or altered units', r => { r.ingredients[1].unit = 'кг'; }],
+  ['wrong cooking time', r => { r.steps[1].text = r.steps[1].text.replace('20', '2'); }],
+  ['missing step', r => r.steps.pop()]
+]) {
+  test('Flash fallback on ' + label, async t => {
+    const calls = pilotRequests(t, model => {
+      const card = structuredClone(pilotCard);
+      if (model === pilotFlashModel) change(card);
+      return card;
+    });
+    const result = await normalizeRecipe({ text: pilotText }, { useFlash: true });
+    assert.deepEqual(result.ingredients, pilotCard.ingredients);
+    assert.deepEqual(calls.map(c => c.model), [pilotFlashModel, config.textModel]);
+  });
+}
+
+test('photos keep the Qwen transcript as input and do not echo it in either Alice response', async t => {
+  const calls = pilotRequests(t, model => model === config.visionModel ? { transcript: pilotText }
+    : { ...pilotCard, coverageComplete: model === config.textModel, missingParts: [] });
+  const result = await normalizeRecipe({ image: { mime: 'image/png', buffer: Buffer.from('fixture') } }, { useFlash: true });
+  assert.equal(result.coverageComplete, undefined);
+  assert.deepEqual(calls.map(c => c.model), [config.visionModel, pilotFlashModel, config.textModel]);
+  for (const body of calls.slice(1)) {
+    const schema = body.response_format.json_schema.schema;
+    assert.ok(schema.required.includes('coverageComplete'));
+    assert.equal('sourceText' in schema.properties, false);
+    assert.ok(!body.messages[0].content.includes('заполни sourceText'));
+    assert.ok(body.messages[1].content.some(p => p.text?.includes('морковь')));
+  }
+});
+
+test('retry a truncated Flash result on Alice, propagate a provider refusal', async t => {
+  let refusal = false;
+  const calls = pilotRequests(t, model => model === config.textModel ? pilotCard :
+    Response.json({ choices: [{ finish_reason: refusal ? 'content_filter' : 'length', message: {} }] }));
+  await normalizeRecipe({ text: pilotText }, { useFlash: true });
+  refusal = true;
+  await assert.rejects(normalizeRecipe({ text: pilotText }, { useFlash: true }), { errorCode: 'provider_refusal' });
+  assert.deepEqual(calls.map(c => c.model), [pilotFlashModel, config.textModel, pilotFlashModel]);
+});
