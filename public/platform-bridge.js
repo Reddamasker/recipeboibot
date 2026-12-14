@@ -42,7 +42,7 @@
           route.chatRef = input.chatRef;
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
-        if (route.view === 'discover' && ['today', 'dish'].includes(input.entry) || route.view === 'meal-plan' && input.entry === 'week') route.entry = input.entry;
+        if (({discover:['today','dish','find','products'],'meal-plan':['week','draft'],collection:['social']})[route.view]?.includes(input.entry)) route.entry = input.entry;
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;

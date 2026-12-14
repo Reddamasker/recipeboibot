@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { welcomeGoals } from './collection-onboarding.js';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
@@ -49,7 +50,7 @@ export function acceptsGzip(header = '') {
 // One shared application, with identity supplied by the serving contour.
 export function buildMiniAppDocument(publicDir, { botPlatform = 'telegram', botUsername } = {}) {
   const name = botPlatform === 'max' ? 'max' : 'telegram';
-  const settings = JSON.stringify({ name, botUsername: botUsername || (name === 'telegram' ? 'Recipeboibot' : '') }).replaceAll('<', '\\u003c');
+  const settings = JSON.stringify({ name, welcomeGoals, botUsername: botUsername || (name === 'telegram' ? 'Recipeboibot' : '') }).replaceAll('<', '\\u003c');
   const source = `window.__recipePlatform=${settings};`;
   const hash = text => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
   const hashes = [hash(source)];

@@ -318,8 +318,8 @@ test('authorization failures and mutations with an unreadable response are never
   assert.deepEqual(f.requests.map(({ path }) => path), ['/api/me', '/api/library', '/api/import']);
 });
 
-test('MAX restores the three welcome goals from the app button payload',async()=>{
-  for(const [view,entry] of [['discover','today'],['discover','dish'],['meal-plan','week']]){
+test('MAX restores the current and legacy welcome goals from the app button payload',async()=>{
+  for(const [view,entry] of [['discover','today'],['discover','dish'],['meal-plan','week'],['discover','find'],['discover','products'],['collection','social'],['meal-plan','draft']]){
     const f=await bootFixture({route:{view,entry},unsafe:false});
     assert.equal(f.location.searchParams.get('view'),view);
     assert.equal(f.location.searchParams.get('entry'),entry);

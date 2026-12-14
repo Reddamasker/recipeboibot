@@ -185,13 +185,13 @@ function priceExperimentReport(cohort, recipeTimes, trialTimes, paidTimes, class
 export function funnelReport(slug = 'all', snapshot = {}) {
   const campaign = slug === 'all' ? null : getCampaign(slug);
   const cohort = campaign
-    ? db.prepare(`SELECT u.id,s.started_at,s.click_token FROM acquisition_starts s JOIN users u ON u.id=s.user_id
+    ? db.prepare(`SELECT u.id,u.created_at,s.started_at,s.click_token FROM acquisition_starts s JOIN users u ON u.id=s.user_id
         WHERE s.campaign=? AND s.is_returning=0 AND ${analyticsUserCondition}`).all(slug, ...analyticsExcludedIds)
-    : db.prepare(`SELECT u.id,CASE WHEN s.is_returning=0 THEN s.started_at END AS started_at,CASE WHEN s.is_returning=0 THEN s.click_token END AS click_token FROM users u LEFT JOIN acquisition_starts s ON s.user_id=u.id
+    : db.prepare(`SELECT u.id,u.created_at,CASE WHEN s.is_returning=0 THEN s.started_at END AS started_at,CASE WHEN s.is_returning=0 THEN s.click_token END AS click_token FROM users u LEFT JOIN acquisition_starts s ON s.user_id=u.id
         WHERE (u.is_allowed=1 OR s.user_id IS NOT NULL) AND ${analyticsUserCondition}`).all(...analyticsExcludedIds);
   // App authentication is distinct from starting a chat. Include authenticated
   // app-only accounts in product metrics without manufacturing bot starts.
-  const productCohort = campaign ? cohort : [...cohort, ...db.prepare(`SELECT u.id FROM users u
+  const productCohort = campaign ? cohort : [...cohort, ...db.prepare(`SELECT u.id,u.created_at FROM users u
     WHERE u.is_allowed<>1 AND NOT EXISTS(SELECT 1 FROM acquisition_starts s WHERE s.user_id=u.id)
       AND EXISTS(SELECT 1 FROM product_events p WHERE p.user_id=u.id AND p.event='operation_finished' AND p.step='boot')
       AND ${analyticsUserCondition}`).all(...analyticsExcludedIds)];

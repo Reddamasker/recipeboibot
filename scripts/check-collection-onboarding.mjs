@@ -46,11 +46,11 @@ try{
   await handleChatUpdate(initial);
   assert.equal(messages.at(-1).text,collectionWelcome);assert.equal(calls,0);assert.equal(getSubscriptionAccess(user.id).active,false);
   const buttons=platform==='max'?messages.at(-1).attachments[0].payload.buttons:messages.at(-1).reply_markup.inline_keyboard;
-  assert.equal(collectionWelcome,'Привет! Спасибо за выбор бота "Твои рецепты". Какая у тебя цель?');
+  assert.equal(collectionWelcome,'Привет! Это «Твои рецепты» — помощник для тех, кто готовит дома.\n\nС чем тебе помочь?');
   assert.deepEqual(buttons.map(row=>row.map(b=>b.text)),[
-    ['Я какой-нибудь рецепт на сегодня'], ['Я ищу рецепт конкретного блюда'], ['Я хочу запланировать рацион на неделю']
+    ['Хочу конкретный рецепт'], ['Хочу рецепт из того, что есть дома'], ['Хочу сохранять рецепты из соцсетей'], ['Планировать меню на неделю']
   ]);
-  const expected=[{view:'discover',entry:'today'},{view:'discover',entry:'dish'},{view:'meal-plan',entry:'week'}];
+  const expected=[{view:'discover',entry:'find'},{view:'discover',entry:'products'},{view:'collection',entry:'social'},{view:'meal-plan',entry:'draft'}];
   for(const [index,[button]] of buttons.entries()){
     if(platform==='max')assert.equal(button.type,'open_app');
     const route=platform==='telegram'?Object.fromEntries(new URL(button.web_app.url).searchParams):JSON.parse(Buffer.from(button.payload,'base64url'));

@@ -68,3 +68,43 @@ test('welcome goals count visible destinations once per account in the chosen co
  assert.equal(validProductReport(legacy),true);
  assert.equal(validProductReport({...report,welcomeGoals:{...report.welcomeGoals,goal_week:-1}}),false);
 });
+
+test('welcome paths distinguish authenticated intent, visible screen, completion, replay and acquisition cohort',()=>{
+  const u=user(), other=user(), flowId=randomUUID();
+  const emit=(phase, goal='products')=>({id:randomUUID(),event:'welcome_path',step:'other',goal,phase,flowId});
+  const intent={events:[emit('chat')]};
+  acceptProductEvents(u.id,intent);acceptProductEvents(u.id,intent);
+  acceptProductEvents(other.id,{events:[emit('shown')]});
+  assert.equal(productReport([u]).welcomePaths.products.chat,1);
+  assert.equal(productReport([u]).welcomePaths.products.shown,0);
+  acceptProductEvents(u.id,{events:[{...emit('shown'),durationMs:345},emit('result')]});
+  const report=productReport([u]), path=report.welcomePaths.products;
+  assert.deepEqual([path.chat,path.shown,path.result,path.p95],[1,1,1,345]);
+  assert.equal(productReport([{...u,started_at:'2099-01-01'}],true).welcomePaths.products.result,0);
+  assert.throws(()=>acceptProductEvents(null,{visitor:randomUUID(),events:[emit('chat')]}));
+  assert.throws(()=>acceptProductEvents(u.id,{events:[emit('result','social')]}));
+  assert.throws(()=>acceptProductEvents(u.id,{events:[emit('chat','unknown')]}));
+  assert.equal(validProductReport(report),true);
+  assert.equal(validProductReport({...report,welcomePaths:undefined}),true);
+  assert.equal(validProductReport({...report,welcomePaths:{...report.welcomePaths,products:{...path,shown:-1}}}),false);
+});
+
+test('a saved import after the guide belongs to the last selected goal within 24 hours',async()=>{
+  const {createRecipe,claimImport}=await import('../src/db.js');
+  const u=user(),flowId=randomUUID();
+  const {value:since}=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='welcome_paths_since'").get();
+  const base=Date.parse(since)+1000, time=offset=>new Date(base+offset).toISOString();
+  const event=(goal,phase,offset,id=flowId)=>recordProduct(u.id,'welcome_path',{step:'other',detail:{goal,phase},flowId:id,at:time(offset)});
+  event('social','chat',20);event('social','shown',30);
+  const job=claimImport(u.id,{sourceType:'url'}).job;
+  const recipe=createRecipe(u.id,{title:'Проверка',origin:'imported',status:'ready',ingredients:[],steps:[]});
+  db.prepare("UPDATE import_jobs SET status='ready',recipe_id=?,created_at=? WHERE id=?").run(recipe.id,time(40),job.id);
+  db.prepare('UPDATE recipes SET created_at=? WHERE id=?').run(time(60),recipe.id);
+  const report=()=>productReport([u],false,time(86400099)).welcomePaths.social;
+  assert.equal(report().result,1);
+  db.prepare('UPDATE recipes SET created_at=? WHERE id=?').run(time(86400031),recipe.id);
+  assert.equal(report().result,0);
+  db.prepare('UPDATE recipes SET created_at=? WHERE id=?').run(time(60),recipe.id);
+  event('find','switch',50,randomUUID());assert.equal(report().result,0);
+});
+

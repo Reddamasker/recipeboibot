@@ -3446,7 +3446,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
           route.chatRef = input.chatRef;
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
-        if (route.view === 'discover' && ['today', 'dish'].includes(input.entry) || route.view === 'meal-plan' && input.entry === 'week') route.entry = input.entry;
+        if (({discover:['today','dish','find','products'],'meal-plan':['week','draft'],collection:['social']})[route.view]?.includes(input.entry)) route.entry = input.entry;
         if (input.entry === 'welcome' && ['collection', 'discover'].includes(route.view)) route.entry = 'welcome';
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;
@@ -4946,7 +4946,7 @@ function overlay(content, sheetClass = '', dismissible = true) {
   return el;
 }
 
-function showForwardGuide() {
+function showForwardGuide(back) {
   const platform = state.me.platform;
   const isMax = platform === 'max';
   const messenger = isMax ? 'MAX' : 'Telegram';
@@ -4960,15 +4960,18 @@ function showForwardGuide() {
   const rows = steps.map(([image,title,caption],i) => '<li><img src="/assets/forward-guide/'+image+'.webp" alt=""><div><strong>'+(i+1)+'. '+title+'</strong><p>'+caption+'</p></div></li>').join('');
   const started = Date.now();
   const panel = overlay('<div class="sheet-head"><h2>Как переслать рецепт боту</h2><button class="icon-btn" data-close aria-label="Закрыть">×</button></div><ol>'+rows+'</ol>','forward-guide');
-  panel.querySelector('[data-close]').onclick = () => unmountModal(panel);
+  panel.querySelector('[data-close]').onclick = back || (() => unmountModal(panel));
   const analytics = window.RecipeAnalytics;
   analytics?.event('step_submit','forward_guide');
   Promise.all([...panel.querySelectorAll('img')].map(img => img.decode())).then(() => {
-    if (panel.isConnected) analytics?.observe(panel.querySelector('h2'),'screen_view','forward_guide',{_started:started});
-  }).catch(() => { if(panel.isConnected) analytics?.event('client_error','forward_guide',{code:'network'}); });
+    if (panel.isConnected) {
+      analytics?.observe(panel.querySelector('h2'),'screen_view','forward_guide',{_started:started});
+      window.RecipeReview?.forwardGuide('shown',panel.querySelector('.sheet-head'));
+    }
+  }).catch(() => { if(panel.isConnected) { analytics?.event('client_error','forward_guide',{code:'network'}); window.RecipeReview?.forwardGuide('error'); } });
 }
 
-function importSheet(source = 'url') {
+function importSheet(source = 'url', {back, forward} = {}) {
   if (root.dataset) root.dataset.analyticsStep = 'import';
   state.tab = source === 'social' ? 'url' : source;
   const titles = {social:'Рецепт из соцсети',url:'Рецепт с сайта',image:'Рецепт с фотографии',text:'Рецепт из текста'};
@@ -4979,14 +4982,14 @@ function importSheet(source = 'url') {
     : '<label class="label" for="source-value">Текст рецепта</label><textarea class="field" id="source-value" placeholder="Ингредиенты и шаги приготовления"></textarea>';
   const el = overlay('<div class="sheet-head"><h2>'+titles[source]+'</h2><button class="icon-btn" data-close aria-label="Закрыть">×</button></div><p class="help">'+hints[source]+'</p><form id="import-form" novalidate class="form-stack"><div id="import-field">'+field+'</div><button class="primary accent" type="submit">Сохранить</button></form>','r-import-form');
   const guide = el.querySelector('[data-forward]');
-  if (guide) guide.onclick = showForwardGuide;
+  if (guide) guide.onclick = forward || (() => showForwardGuide());
   const paste = el.querySelector('[data-paste]');
   if (paste) paste.onclick = async () => {
     const input = el.querySelector('#source-value'); input.focus();
     try { const value = await navigator.clipboard.readText(); if (value && input.isConnected) { input.value=value; input.dispatchEvent(new Event('input',{bubbles:true})); } }
     catch { if(input.isConnected)toast('Нажми на поле и выбери «Вставить».'); }
   };
-  el.querySelector('[data-close]').onclick = closeOverlay;
+  el.querySelector('[data-close]').onclick = back || closeOverlay;
   const form = el.querySelector('#import-form');
   form.recipePhotoFiles = [];
   el.onDispose = () => { for (const item of form.recipePhotoFiles) URL.revokeObjectURL(item.url); };
@@ -5788,6 +5791,7 @@ async function boot() {
     const launchParams = new URLSearchParams(location.search);
     if (launchRoute && (window.RecipePlatform.name === 'max' || !launchParams.has('view') && !launchParams.has('recipe'))) setRoute(launchRoute, { replace: true });
     else if (state.me.platform === 'max' && state.me.chatStarted === false && !launchParams.has('recipe') && (!launchParams.has('view') || ['menu', 'dinner'].includes(launchParams.get('view')))) setRoute({ view: 'collection' }, { replace: true });
+    const welcome = window.RecipeReview?.beginWelcome(new URLSearchParams(location.search));
     window.miniProbe?.('profile-loaded');
     await refresh();
     window.__miniLoadingData = false;
@@ -5807,13 +5811,14 @@ async function boot() {
       setTrialOnboardingStep(null);
       setRoute({ view: 'collection', recipe: firstRecipeReopen }, { replace: true });
       await render();
-    } else if (routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
+    } else if (welcome || routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
     else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();
     else if (['menu','trial-guide','tastes','notifications'].includes(routeParams.get('view')) || routeParams.has('recipe') || maxRecipeLaunch || maxPaymentLaunch || maxAccessLaunch || !await resumePendingTrialTastePreferences()) await render();
     window.miniProbe?.('view-rendered');
   } catch (error) {
     window.__miniLoadingData = false;
     window.__miniRendered = true;
+    window.RecipeReview?.welcomeError();
     window.miniProbe?.('app-error');
     const title = authenticated && error.status !== 401 && error.status !== 403 ? 'Не удалось загрузить рецепты' : 'Не получилось войти';
     entryRecovery(error.status ? error.message : 'Попробуйте ещё раз через несколько секунд.', { title });

@@ -70,6 +70,7 @@
     document.body.append(dialog);draw();dialog.showModal();dialog.querySelector('[data-close]').focus();
     window.RecipeAnalytics?.observe(dialog,'screen_view','other');
     track('open',sheetId,dialog.querySelector('h2'));recalculate();
+    return dialog;
   }
   window.RecipeDiscovery={render,open,suggestionLabel,track};
 })();

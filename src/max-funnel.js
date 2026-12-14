@@ -105,6 +105,7 @@ export async function mergeMaxFunnelReport(report, { transport = fetch, origin =
       product.workspace ??= null;
       product.appEntry ??= null;
       product.welcomeGoals ??= null;
+      product.welcomePaths ??= null;
       if (product.workspace) product.workspace.interactions ??= null;
       // Website-origin flows already include authenticated remote receipts.
       // Keep origins separate; adding the target's confirmations doubles them.
