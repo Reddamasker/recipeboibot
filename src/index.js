@@ -1,3 +1,5 @@
+import { startImportWorker } from './import-queue.js';
+import { processQueuedImport, deliverQueuedImport } from './telegram.js';
 import { assertConfig, config } from './config.js';
 import { createServer } from './server.js';
 import { recoverPhotoDrafts } from './photo-drafts.js';
@@ -30,6 +32,7 @@ if (config.botPlatform === 'max') {
 const interruptedJobs = interruptActiveJobs();
 recoverPhotoDrafts();
 if (interruptedJobs) log('warn', 'import_jobs_recovered', { count: interruptedJobs });
+const importWorker=startImportWorker(processQueuedImport,deliverQueuedImport);
 const server = createServer();
 const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate, { botId: maxBotId, onError: detail => log('warn', 'max_update_failed', detail) }) : null;
 server.listen(config.port, '0.0.0.0', () => {
@@ -59,7 +62,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   stopTrialReminderScheduler();
   stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler(); stopTelegramPolling();
   const deadline = setTimeout(() => process.exit(1), 80000); deadline.unref();
-  await Promise.all([maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([importWorker.stop(),maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
   stopImportFailureCleanup();
   clearTimeout(deadline); process.exit(0);
 });

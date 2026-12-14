@@ -5,7 +5,7 @@ import { config } from './config.js';
 export const workerSocket = config.databasePath + '.video.sock';
 export const videoWorkerEnabled = () => fs.existsSync(config.databasePath + '.video-worker');
 
-export function prepareWithWorker(userId, url, phase) {
+export function prepareWithWorker(userId, url, phase, jobId) {
   return new Promise((resolve, reject) => {
     const unavailable = () => Object.assign(new Error('Обработчик видео временно недоступен. Повторите попытку.'), { code: 'VIDEO_WORKER_UNAVAILABLE', status: 503 });
     const request = http.request({ socketPath: workerSocket, path: '/prepare', method: 'POST', signal: AbortSignal.timeout(20 * 60000) }, response => {
@@ -29,6 +29,6 @@ export function prepareWithWorker(userId, url, phase) {
       response.on('end', () => result ? resolve(result) : reject(unavailable()));
     });
     request.on('error', () => reject(unavailable()));
-    request.end(JSON.stringify({ userId, url }));
+    request.end(JSON.stringify({ userId, url, jobId }));
   });
 }

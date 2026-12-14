@@ -1,3 +1,4 @@
+import {drainImportFixture} from '../scripts/check-import-worker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,18 +76,19 @@ if (!platform) {
   };
   try {
     setPendingIntent(user.id, { kind: 'recipe-save' });
-    await handleChatUpdate({ message, update_id: 1 });
+    const drain=async()=>{await drainImportFixture();await drainImportFixture({deliverAt:Date.now()+60_000});};
+    await handleChatUpdate({ message:{...message,message_id:1}, update_id: 1 });await drain();
     assert.equal(saved().length, 1);
     assert.equal(attempts.length, 3);
     assert.deepEqual(attempts[1], attempts[2]);
     assert.match(delivered.at(-1), /Сохранено.*Паста/);
     assert.match(JSON.stringify(attempts[2]), /Открыть рецепт/);
     assert.ok(!getPendingIntent(user.id));
-    resets = 2;
-    await handleChatUpdate({ message, update_id: 2 });
+    resets = 1;
+    await handleChatUpdate({ message:{...message,message_id:2}, update_id: 2 });await drain();
     // A duplicate never claims a job. Only the two delivery attempts follow.
     assert.equal(attempts.length, 5);
-    assert.equal(attempts.filter(m => /Извлекаю/.test(m.text)).length, 1);
+    assert.equal(attempts.filter(m => /^Получено/.test(m.text)).length, 1);
     assert.match(attempts[3].text, /уже есть/);
     assert.deepEqual(attempts[3], attempts[4]);
     assert.doesNotMatch(JSON.stringify(attempts), /Не удалось|позже|ECONNRESET/);
@@ -116,7 +118,7 @@ if (!platform) {
       req.end = () => done(Object.assign(Readable.from([]), { statusCode: 302, headers: { location } }));
       return req;
     };
-    const sendLink = (text, update_id) => handleChatUpdate({ message: { ...message, text }, update_id });
+    const sendLink = async(text, update_id) => {await handleChatUpdate({ message: { ...message, text, message_id:update_id }, update_id });await drain();};
     const direct = 'https://www.instagram.com/reel/Media_id1/';
     await sendLink('https://www.instagram.com/share/_short-token?igsh=private', 3);
     assert.match(delivered.at(-1), /Сохранено.*Паста/);
@@ -128,7 +130,7 @@ if (!platform) {
     assert.match(delivered.at(-1), /короткой ссылке Instagram/);
     assert.equal(extractions, 2);
     assert.equal(saved().length, 2);
-    assert.equal(attempts.filter(m => /Извлекаю/.test(m.text)).length, 2);
+    assert.equal(attempts.filter(m => /^Получено/.test(m.text)).length, 4);
     assert.ok(lookups.length > 0 && lookups.every(h => h === 'www.instagram.com'));
     const jobs = db.prepare("SELECT source_url FROM import_jobs WHERE source_key='instagram:Media_id1'").all();
     assert.deepEqual(jobs.map(j => j.source_url), [direct]);

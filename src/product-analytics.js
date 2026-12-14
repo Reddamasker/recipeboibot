@@ -39,6 +39,7 @@ export const productTrackingSince = () => db.prepare("SELECT value FROM product_
 export const workspaceTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_since'").get().value;
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
 const smartPlanTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='smart_plan_since'").get().value;
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('import_queue_since',?)").run(new Date().toISOString());
 let writeFailures = 0;
 export function recordProduct(userId, event, { id = randomUUID(), visitor = null, step = 'other', flowId = null, durationMs = null, detail = {}, at = new Date().toISOString() } = {}) {
   try {
@@ -126,7 +127,7 @@ export function productOperation(step, fn, { userId = null, flowId = null } = {}
     try { const result = await fn(c); return result; }
     catch (error) { c.error = Number(error.status) || 500; throw error; }
     finally { c.finished = true;
-      if (c.userId) {
+      if (c.userId && !c.queuedImport) {
         recordProduct(c.userId, 'operation_finished', { step:c.step, flowId: c.id, durationMs: Date.now() - c.started, detail: { status: c.status >= 400 ? c.status : c.error || c.status || 200, ...(c.resultMode ? { resultMode: c.resultMode } : {}), ...(c.photoCount ? { photoCount: c.photoCount } : {}) } });
         for (const stage of c.stages || []) recordProduct(c.userId, 'request_stage', {step:c.step,flowId:c.id,durationMs:stage.durationMs,detail:{stage:stage.stage}});
       }

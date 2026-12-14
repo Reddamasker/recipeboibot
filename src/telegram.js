@@ -1,16 +1,19 @@
 import { productOperation, identifyProductUser, identifyProductStep, recordProduct } from './product-analytics.js';
 import { productError } from './product-analytics.js';
-import { importErrorMessage, isNetworkError } from './import-error-message.js';
-import { addPhotoDraft, getPhotoDraft, changePhotoDraft, claimPhotoDraft, finishPhotoDraft } from './photo-drafts.js';
+import { importErrorMessage } from './import-error-message.js';
+import { addPhotoDraft, getPhotoDraft, changePhotoDraft, finishPhotoDraft } from './photo-drafts.js';
+import { enqueueImport, bindResolvedSource, changeImport, retainTranscript, sourceLost } from './import-queue.js';
+import { productContext } from './product-context.js';
+import { withFirstRecipe } from './subscriptions.js';
+import { db } from './db.js';
 import { recipePhotos } from './photo-sources.js';
-import { setPhotoImportCount } from './product-context.js';
 import { assertMaxDeliveryAvailable } from './max-api-error.js';
 import { config } from './config.js';
 import { handleWebLoginUpdate } from './web-login-prototype.js';
 import { handleOwnerSurvey, inviteOwnerSurvey } from './owner-survey.js';
 import { handlePilot, pilotRun } from './survey-pilot.js';
 import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, claimUpdate, clearPendingIntent, completeUpdate, createSearchOffer, deactivateTelegramGroup, deleteUserData, failUpdate, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
-import { importTextWithAccess as importText, importUrlWithAccess as importUrl, importYoutubePlaylist } from './importer.js';
+import { importTextWithAccess as importText, importResolvedUrl, resolveSourceUrl } from './importer.js';
 import { extractDinnerIntake, transcribeAudio, interpretRecipeDialogue } from './openai.js';
 import { getRecipe, saveDinnerRecipe } from './db.js';
 import { getDinnerHistory, getDinnerOption } from './dinner-store.js';
@@ -28,13 +31,13 @@ import { getDinnerMealRequest } from './dinner-store.js';
 import { canResetTestUser, canUseTestImport, claimMockOffer, mockPaymentStatus, resetTestUser } from './contour-sandbox.js';
 import { billingAvailable, canUseAutomaticImport, getBillingOffer, recordBillingExposure } from './billing.js';
 import { getSubscriptionAccess, requireRecipeEntry, canReceiveFirstRecipe, getFirstRecipeResult, startTrial, getTrialStatus, canChooseFirstDinner, getPendingFirstRecipe, isFirstRecipeAwaitingTrial, unlockFirstRecipe, assertFirstRecipeReadable } from './subscriptions.js';
-import { youtubePlaylist } from './youtube.js';
+import { extractYoutubePlaylist, youtubePlaylist } from './youtube.js';
 import { submitFeedback } from './feedback.js';
 import { recordBotStart } from './funnel.js';
 import { parseMaxLandingPayload } from './max-landing-acquisition.js';
 import { landingStartIntent } from './landing-funnel.js';
 import { collectionWelcome, collectionSaved, collectionButtonText } from './collection-onboarding.js';
-import { maxChatCall } from './max-client.js';
+import { maxApiCall, maxChatCall } from './max-client.js';
 import { safeFetchBuffer } from './security.js';
 import { inspectMaxAudio } from './max-media.js';
 import { createHash } from 'node:crypto';
@@ -597,7 +600,7 @@ async function downloadTelegramFile(fileId, maxBytes) {
   const info = await telegram('getFile', { file_id: fileId });
   if (info.file_size && info.file_size > maxBytes) throw Object.assign(new Error('Файл слишком большой'), { status: 413 });
   const response = await fetch(`${fileBase()}/${info.file_path}`, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error('Не удалось скачать Telegram-файл');
+  if (!response.ok) throw Object.assign(new Error('Не удалось скачать Telegram-файл'),{status:response.status});
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length > maxBytes) throw Object.assign(new Error('Файл слишком большой'), { status: 413 });
   return { buffer, path: info.file_path };
@@ -1002,37 +1005,115 @@ export async function handleSuggestionCallback(callback) {
   if (!groupMode) await sendTestOffer(chat.id, userId);
 }
 
-// The importer has already returned. Only retry the individual notification,
-// never extraction, a database write, or the whole sequence of messages.
-async function deliverImportNotice(stage, deliver, retryNetwork = true) {
-  for (let attempt = 1; ; attempt++) {
-    try { await deliver(); return true; }
-    catch (error) {
-      const status = error?.telegramStatus || error?.status;
-      const retry = retryNetwork && attempt === 1 && !error?.telegramStatus
-        && (isNetworkError(error) || error?.reason === 'network' || error?.name === 'TimeoutError');
-      log('warn', 'import_notice_failed', { platform: config.botPlatform, stage, attempt, retry, status, reason: error?.reason || error?.cause?.code || error?.name });
-      if (!retry) return false;
-    }
-  }
+function deferImportMetrics() {
+  const context=productContext.getStore();
+  if(context)context.queuedImport=true;
 }
 
-async function finishImport(chatId, outcome, options = {}) {
-  if (outcome.state === 'processing') return deliverImportNotice('processing', () => send(chatId, 'Этот источник уже обрабатывается. Новую задачу не создаю.'));
-  const recipe = outcome.recipe;
-  const userId = options.userId || recipe?.user_id;
-  if (outcome.state === 'created' && !options.groupMode && getPendingIntent(userId)?.collectionOnboarding) {
-    const url = webAppUrl({ view: 'collection' });
-    const markup = { inline_keyboard: url ? [[{ text: collectionButtonText, web_app: { url } }]] : [] };
-    const sent = await deliverImportNotice('collection', () => send(chatId, `<b>${escapeHtml(recipe.title)}</b>\n\n${collectionSaved}`, { reply_markup: markup }));
-    if (sent && awaitingFirstRecipe(userId)) await deliverImportNotice('benefits', () => sendFirstRecipeBenefits(chatId, userId));
-    return sent;
+async function queuedPhoto(part,remaining) {
+  let buffer;
+  if(part.bytes) buffer=Buffer.from(part.bytes,'base64');
+  else if(config.botPlatform==='max') {
+    const page=await maxApiCall('/messages',{query:{message_ids:part.mid}});
+    const original=page.messages?.find(m=>String(m.body?.mid)===String(part.mid));
+    const pictures=[...(original?.body?.attachments || []),...(original?.link?.type==='forward'?original.link.message?.attachments || []:[])].filter(a=>a.type==='image');
+    const attachment=pictures.find(a=>String(a.payload?.token || a.payload?.photo_id)===part.key) || pictures[part.index || 0];
+    if(!attachment?.payload?.url)throw sourceLost();
+    ({buffer}=await downloadTelegramFile(attachment.payload.url,remaining));
+  } else {
+    try { ({buffer}=await downloadTelegramFile(part.fileId,remaining)); }
+    catch(error) { if([400,404].includes(error.telegramStatus))throw sourceLost(); throw error; }
   }
-  if (awaitingFirstRecipe(userId)) return deliverImportNotice('benefits', () => sendFirstRecipeBenefits(chatId, userId));
-  const text = outcome.state === 'existing'
-    ? `Этот рецепт уже есть: <b>${escapeHtml(recipe.title)}</b>.`
-    : `Сохранено: <b>${escapeHtml(recipe.title)}</b>. Рецепт уже появился ${options.groupMode ? 'в коллекции владельца группы' : 'в вашей коллекции'}.`;
-  return deliverImportNotice(outcome.state, () => send(chatId, text, { reply_markup: recipeButton(recipe, options) }));
+  return {buffer,mime:maxPhotoMime(buffer)};
+}
+export async function processQueuedImport(job,source) {
+  const claim={state:'claimed',job:{id:job.id}};
+  if(source.url) {
+    if(youtubePlaylist(source.url)) {
+      if(!canUsePlaylistImport(job.user_id))throw Object.assign(new Error('Для плейлиста нужна подписка.'),{status:402});
+      const playlist=await extractYoutubePlaylist(source.url);
+      const origins=db.prepare('SELECT * FROM import_origins WHERE job_id=? AND chat IS NOT NULL').all(job.id);
+      for(const video of playlist.videos) {
+        const child={kind:'url',url:video.url};
+        if(!origins.length)enqueueImport(job.user_id,child);
+        for(const o of origins)enqueueImport(job.user_id,child,{chat:o.chat,mid:o.mid,event:o.id,groupMode:o.group_mode,silent:true});
+      }
+      return {playlist:true};
+    }
+    const resolved=await resolveSourceUrl(source.url,undefined,true);
+    if(!bindResolvedSource(job,resolved))return {merged:true};
+    return withFirstRecipe(job.user_id,'import-url:'+resolved.sourceKey,()=>importResolvedUrl(job.user_id,resolved,{},null,claim),result=>Boolean(result.recipe));
+  }
+  let text=source.text || '', photos=[];
+  if(source.voice) {
+    const media={...source.voice};
+    if(config.botPlatform==='max' && !media.bytes) {
+      const page=await maxApiCall('/messages',{query:{message_ids:media.mid}});
+      const m=page.messages?.find(m=>m.body?.mid===media.mid);
+      const audio=[...(m?.body?.attachments || []),...(m?.link?.type==='forward'?m.link.message?.attachments || []:[])].find(a=>a.type==='audio');
+      if(!audio?.payload?.url)throw sourceLost();
+      media.file_id=audio.payload.url;
+    }
+    const result=await interpretVoice({audio:media},{id:job.user_id},media.bytes?{download:async()=>({buffer:Buffer.from(media.bytes,'base64')})}:{});
+    text=result.text; retainTranscript(job,text,source);
+  }
+  if(source.parts) {
+    let remaining=config.maxUploadBytes;
+    for(const part of source.parts) {
+      const photo=await queuedPhoto(part,remaining);
+      remaining-=photo.buffer.length;photos.push(photo);
+    }
+    text=[...new Set(source.parts.map(p=>p.caption).filter(Boolean))].join('\n');
+  } else if(source.photos)photos=source.photos.map(p=>({buffer:Buffer.from(p.value,'base64'),mime:p.mime}));
+  const sourceName=source.sourceName || (source.kind==='image'?'Фото из '+chatPlatformLabel:source.kind==='audio'?'Ваше голосовое':'Сообщение в '+chatPlatformLabel);
+  return importText(job.user_id,text,{claim,sourceType:source.kind,sourceKey:job.source_key,sourceName,photos:recipePhotos({photos}),diagnosticsDisabled:Boolean(source.groupMode)});
+}
+
+function importSourceLabel(item) { return escapeHtml(item.label)+' · '+item.id.slice(0,8); }
+export async function deliverQueuedImport(item) {
+  const label=importSourceLabel(item);
+  let text,markup;
+  if(item.stage==='ack') text='Получено. '+label+'. Результат пришлю сюда.';
+  else if(item.status==='ready') {
+    const recipe=item.recipe_id && getRecipe(item.user_id,item.recipe_id);
+    if(recipe) {
+      text=(item.existing_recipe?'Этот рецепт уже есть':'Сохранено')+': <b>'+escapeHtml(recipe.title)+'</b>.\n'+label;
+      if(item.onboarding && !item.existing_recipe)text+='\n'+collectionSaved;
+      const gated=awaitingFirstRecipe(item.user_id) && !isPublicCatalogRecipe(item.user_id,recipe.id);
+      const url=webAppUrl(gated?{view:'benefits'}:{recipe:recipe.id});
+      if(url && !item.group_mode)markup={inline_keyboard:[[{text:'Открыть рецепт',web_app:{url}}]]};
+      else if(item.group_mode)markup={inline_keyboard:[[{text:'Открыть рецепт',url:'https://t.me/'+(config.testContour?'recipeboi_test_bot':'Recipeboibot')+'?startapp=recipe_'+recipe.id}]]};
+    } else text='Плейлист разобран. Статусы отдельных роликов доступны в коллекции. '+label;
+  } else {
+    text=label+'\n'+importFailureCopy(item.error_code);
+    if(item.retryable && (!item.expires || item.expires>Date.now()) && !item.group_mode)markup={inline_keyboard:[[{text:'Повторить',callback_data:'import:'+item.id+':'+item.cycle}]]};
+  }
+  const extra=markup?{reply_markup:markup}:{};
+  const reply=item.mid && !item.mid.startsWith('event:') && (config.botPlatform==='max' || Number(item.mid)>0);
+  if(!reply) return send(item.chat,text,extra);
+  try { return await send(item.chat,text,{...extra,reply_parameters:{message_id:config.botPlatform==='max'?item.mid:Number(item.mid),allow_sending_without_reply:true}}); }
+  catch(error) {
+    if(!(config.botPlatform==='max' && [400,404].includes(error.status)) && !(error.telegramStatus===400 && /reply|message to be replied/i.test(error.message)))throw error;
+    return send(item.chat,text,extra);
+  }
+}
+function importFailureCopy(code) {
+  if(code==='IMPORT_SOURCE_GONE')return 'Исходный материал больше недоступен.';
+  if(['RECIPE_NOT_FOUND','RECIPE_EXTRACTION_INCOMPLETE','SOURCE_TOO_SHORT'].includes(code))return 'В исходном материале не удалось прочитать полный рецепт.';
+  if(['ECONNRESET','EAI_AGAIN','ETIMEDOUT','SOURCE_FETCH_TEMPORARY'].includes(code))return 'Не удалось открыть источник после повторных попыток.';
+  if(code==='INSTAGRAM_SHARE_UNAVAILABLE')return 'Публикация по короткой ссылке Instagram недоступна.';
+  return 'Не удалось сохранить рецепт. Статус задания доступен в коллекции.';
+}
+async function handleImportRetry(callback) {
+  const match=/^import:([a-f0-9-]{36}):(\d+)$/.exec(callback.data || '');
+  if(!match)return false;
+  const chat=callback.message?.chat;
+  if(chat?.type!=='private'||String(chat.id)!==String(callback.from?.id))return true;
+  const user=resolvePrivateTelegramUser(callback.from);
+  identifyProductUser(user.id);identifyProductStep('import');deferImportMetrics();
+  const accepted=changeImport(user.id,match[1],'retry',Number(match[2]));
+  await telegram('answerCallbackQuery',{callback_query_id:callback.id,text:accepted?'Повторная попытка в очереди.':'Актуальный статус доступен в коллекции.'});
+  return true;
 }
 
 async function saveContent(message, user, content, options = {}) {
@@ -1056,45 +1137,22 @@ async function saveContent(message, user, content, options = {}) {
     await sendPhotoDraft(chatId, draft);
     return false;
   }
-  if (playlist) {
-    await send(chatId, 'Получено. Обрабатываю до 30 роликов из плейлиста. Результат отправлю сюда; чат можно закрыть.');
-    void (async () => {
-      try {
-        const outcome = await importYoutubePlaylist(user.id, playlist.url);
-        const failed = outcome.failed.length;
-        const lines = [
-          '<b>Плейлист обработан.</b>', '',
-          `Роликов: <b>${outcome.total}</b>. Сохранено: <b>${outcome.created}</b>. Уже было в коллекции: <b>${outcome.existing}</b>.`,
-          ...(outcome.processing ? [`Уже обрабатывалось: <b>${outcome.processing}</b>.`] : []),
-          ...(failed ? [`Не удалось распознать: <b>${failed}</b>.`] : []),
-          ...(outcome.truncated ? ['Обработаны первые 30 роликов из плейлиста.'] : []),
-          ...outcome.failed.slice(0, 5).map(item => `${escapeHtml(item.title)} — ${escapeHtml(importErrorMessage(item))}`)
-        ];
-        const url = !options.groupMode && webAppUrl({ view: 'collection' });
-        await deliverImportNotice('playlist', () => send(chatId, lines.join('\n'), url ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть коллекцию', web_app: { url } }]] } } : {}));
-      } catch (error) {
-        log('error', 'telegram_playlist_import_failed', { error, userId: user.id });
-        try { await send(chatId, escapeHtml(importErrorMessage(error))); }
-        catch (sendError) { log('error', 'telegram_playlist_error_message_failed', { error: sendError, userId: user.id }); }
-      }
-    })();
-    return true;
+  if(content.voice) {
+    enqueueImport(user.id,content,{chat:chatId,mid:message.message_id,event:message.message_id || message.importEvent});
+    deferImportMetrics();return true;
   }
-  const onClaim = () => send(chatId, 'Получено. Извлекаю рецепт. Статус уже сохранён, можно закрыть чат.').catch(() => {});
-  let outcome;
-  try {
-    if (content.url) outcome = await importUrl(user.id, content.url, onClaim);
-    else outcome = await importText(user.id, content.text, { onClaim, sourceType: content.sourceType || 'text', sourceName: content.sourceType === 'audio' ? 'Ваше голосовое' : `Сообщение в ${chatPlatformLabel}`, label: content.sourceType === 'audio' ? 'Ваше голосовое' : 'Текстовый рецепт', sourceKey: content.sourceKey, diagnosticsDisabled: Boolean(options.groupMode) });
-  } catch (error) {
-    productError(error.status || 500);
-    log('error', options.groupMode ? 'telegram_group_import_failed' : 'telegram_import_failed', { error, userId: user.id });
-    await send(chatId, escapeHtml(importErrorMessage(error, content.url ? 'url' : 'text')));
-    return false;
+  const links = content.url ? [...new Set((content.text?.match(/https?:\/\/[^\s<>]+/gi) || [content.url]).map(extractSharedUrl))] : [];
+  if (links.some(link=>youtubePlaylist(link)) && !canUsePlaylistImport(user.id)) {
+    await send(chatId,'Импорт плейлистов доступен с активной подпиской.'); return false;
   }
-  const sent = await finishImport(chatId, outcome, options);
-  if (sent && !options.groupMode && outcome.state === 'created' && !awaitingFirstRecipe(user.id)) {
-    await deliverImportNotice('offer', () => sendTestOffer(chatId, user.id), false);
+  if(!links.length && String(content.text || '').trim().length<10) {
+    productError(400);await send(chatId,escapeHtml(importErrorMessage({code:'SOURCE_TOO_SHORT'})));return false;
   }
+  const origin={chat:chatId,onboarding:!options.groupMode && getPendingIntent(user.id)?.collectionOnboarding,mid:message.message_id,event:message.message_id || message.importEvent,groupMode:options.groupMode};
+  for (const source of links.length ? links.map(url=>({kind:'url',url})) : [{kind:content.sourceType || 'text',text:content.text,sourceKey:content.sourceKey,groupMode:options.groupMode}]) {
+    enqueueImport(user.id,source,origin);
+  }
+  deferImportMetrics();
   return true;
 }
 
@@ -1118,7 +1176,7 @@ export async function handlePhotoDraftCallback(callback) {
   if (!user) { await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'Этот набор недоступен.' }); return true; }
   identifyProductUser(user.id); identifyProductStep('import');
   const draft = getPhotoDraft(user.id, chat.id, callback.from.id);
-  if (!draft || draft.id !== match[2]) { await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'Набор уже завершён, отменён или истёк. Пришлите фото заново.' }); return true; }
+  if (!draft || draft.id !== match[2]) { await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'Набор уже закрыт. Статус принятого рецепта доступен в коллекции.' }); return true; }
   if (draft.busy) { await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'Рецепт уже обрабатывается.' }); return true; }
   if (draft.revision !== Number(match[3])) {
     await telegram('answerCallbackQuery', { callback_query_id: callback.id, text: 'Набор изменился. Используйте новую кнопку ниже.' });
@@ -1136,34 +1194,28 @@ export async function handlePhotoDraftCallback(callback) {
     return true;
   }
   if (!canUsePaidImport(user.id)) { productError(402); await sendTestOffer(chat.id, user.id, true); return true; }
-  if (!claimPhotoDraft(draft)) return true;
-  setPhotoImportCount(draft.parts.length);
-  let outcome;
-  try {
-    await send(chat.id, `Собираю один рецепт из ${draft.parts.length} фото. Можно закрыть чат.`);
-    const photos = [];
-    let size = 0;
-    for (const part of draft.parts) {
-      const { buffer } = await downloadTelegramFile(part.fileId, Math.max(1, config.maxUploadBytes - size));
-      size += buffer.length;
-      photos.push({ buffer, mime: config.botPlatform === 'max' ? maxPhotoMime(buffer) : 'image/jpeg' });
+  const parts=[];
+  let size=0;
+  for (const part of draft.parts) {
+    if(config.botPlatform==='max' && (!part.mid || String(part.mid).startsWith('event:'))) {
+      // Old drafts and forwards without an addressable mid need a bounded copy.
+      try {
+        const {buffer}=await downloadTelegramFile(part.fileId,Math.max(1,config.maxUploadBytes-size));
+        size+=buffer.length;
+        parts.push({key:part.key,bytes:buffer.toString('base64'),caption:part.caption});
+      } catch { await send(chat.id,'Исходное фото больше недоступно в MAX.'); return true; }
+    } else {
+      parts.push({key:part.key,mid:part.mid,index:part.index,caption:part.caption,...(config.botPlatform==='max'?{}:{fileId:part.fileId})});
     }
-    outcome = await importText(user.id, [...new Set(draft.parts.map(p => p.caption).filter(Boolean))].join('\n'), {
-      sourceType: 'image', sourceName: `Фото из ${chatPlatformLabel}`, photos: recipePhotos({ photos }),
-      ...(draft.parts.length === 1 ? { sourceKey: `${config.botPlatform}-photo:${draft.parts[0].key}` } : {})
-    });
-  } catch (error) {
-    productError(error.status || 500);
-    await send(chat.id, `${escapeHtml(importErrorMessage(error, 'image'))}\n\nФото остались в наборе. Можно добавить недостающие части или повторить сборку.`);
-  } finally {
-    // A saved recipe completes the draft even when chat delivery is unavailable.
-    finishPhotoDraft(draft, Boolean(outcome?.recipe));
   }
-  if (outcome) await finishImport(chat.id, outcome, { userId: user.id, groupMode });
-  if (!outcome?.recipe) await sendPhotoDraft(chat.id, getPhotoDraft(user.id, chat.id, callback.from.id));
-  else if (!groupMode) {
+  const current=getPhotoDraft(user.id,chat.id,callback.from.id);
+  if(current?.id!==draft.id || current.revision!==draft.revision)return true;
+  enqueueImport(user.id,{kind:'image',parts,groupMode},{chat:chat.id,mid:draft.parts[0].mid,event:draft.id,groupMode});
+  deferImportMetrics();
+  finishPhotoDraft(draft,true);
+  if (!groupMode) {
     const pending = getPendingIntent(user.id);
-    if (pending?.kind === 'recipe-save') finishSaveIntent(user.id, pending);
+    if (pending?.kind === 'recipe-save') finishSaveIntent(user.id,pending);
   }
   return true;
 }
@@ -1278,6 +1330,7 @@ async function handleCatalogHandoff(message, user, payload) {
 }
 
 export async function handleMessage(message, updateId = null) {
+  message = { ...message, importEvent:updateId };
   if (!message.from || message.from.is_bot) return;
   if (['group', 'supergroup'].includes(message.chat?.type)) { await handleGroupMessage(message); return; }
   if (message.chat?.type !== 'private') return;
@@ -1481,6 +1534,15 @@ export async function handleMessage(message, updateId = null) {
   if (pending && !savingRecipe && !dialogue) clearPendingIntent(user.id);
 
   let content = { text, sourceType: 'text', sourceKey: undefined, url: extractSharedUrl(text) };
+  if(savingRecipe && (message.voice || message.audio)) {
+    const media=message.voice || message.audio;
+    const voice={duration:media.duration,mime_type:media.mime_type,mid:message.message_id};
+    if(config.botPlatform!=='max')voice.file_id=media.file_id;
+    else if(!voice.mid || String(voice.mid).startsWith('event:'))voice.bytes=(await downloadTelegramFile(media.file_id,config.maxUploadBytes)).buffer.toString('base64');
+    const sourceKey=config.botPlatform+'-voice:'+(media.file_unique_id || message.message_id || createHash('sha256').update(media.file_id).digest('hex'));
+    if(await saveContent(message,user,{kind:'audio',voice,sourceKey}) && pending?.kind==='recipe-save')finishSaveIntent(user.id,pending);
+    return;
+  }
   if (message.voice || message.audio) {
     if (!config.chatRecipeGenerationEnabled && !savingRecipe) { await sendChatGenerationDisabled(chatId, user.id); return; }
     try {
@@ -1670,13 +1732,13 @@ export async function handleChatUpdate(update) {
   return productOperation(step, async context => {
     const result = await handleChatWorkflow(update);
     assertMaxDeliveryAvailable();
-    if (context.userId) recordProduct(context.userId, 'step_submit', { step:context.step, flowId: context.id });
+    if (context.userId && !context.queuedImport) recordProduct(context.userId, 'step_submit', { step:context.step, flowId: context.id });
     return result;
   });
 }
 async function handleChatWorkflow(update) {
   if (update.callback_query) {
-    if (!await handleDishCallback(update.callback_query,dishTransport) && !await handlePhotoDraftCallback(update.callback_query) && !await handleTrialReminderCallback(update.callback_query) && !await handleTrialCallback(update.callback_query) && !await handleMainMenuCallback(update.callback_query) && !await handleTestResetCallback(update.callback_query) && !await handleDinnerIntakeCallback(update.callback_query) && !await handleRecipeDialogueCallback(update.callback_query)) await handleSuggestionCallback(update.callback_query);
+    if (!await handleImportRetry(update.callback_query) && !await handleDishCallback(update.callback_query,dishTransport) && !await handlePhotoDraftCallback(update.callback_query) && !await handleTrialReminderCallback(update.callback_query) && !await handleTrialCallback(update.callback_query) && !await handleMainMenuCallback(update.callback_query) && !await handleTestResetCallback(update.callback_query) && !await handleDinnerIntakeCallback(update.callback_query) && !await handleRecipeDialogueCallback(update.callback_query)) await handleSuggestionCallback(update.callback_query);
   } else if (update.message) await handleMessage(update.message, update.update_id);
 }
 

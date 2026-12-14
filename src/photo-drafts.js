@@ -37,7 +37,7 @@ export function addPhotoDraft(userId, message) {
       continue;
     }
     changed = true;
-    parts.push({ key, fileId: photo.file_id, order: message.platform === 'max' ? parts.length : Number(message.message_id) * 100 + index,
+    parts.push({ key, fileId: photo.file_id, mid:message.message_id, index, order: message.platform === 'max' ? parts.length : Number(message.message_id) * 100 + index,
       caption: String(message.caption || '').slice(0, 2000) });
   }
   if (parts.length > MAX_RECIPE_PHOTOS) throw Object.assign(new Error('В одном рецепте можно собрать до 10 фото. Удалите лишнее фото или завершите текущий рецепт.'), { status: 413 });

@@ -18,7 +18,10 @@
     return false;
   };
   const initialRoute = () => {
-    if (name !== 'max') return null;
+    if (name !== 'max') {
+      const match=/^recipe_([a-f0-9-]{36})$/.exec(sdk()?.initDataUnsafe?.start_param || '');
+      return match?{recipe:match[1]}:null;
+    }
     // Called only after /api/me validates SDK initData. All sources below provide
     // navigation hints, never identity, permissions, or arbitrary destination URLs.
     const app = sdk();

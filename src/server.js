@@ -1,3 +1,5 @@
+import { enqueueImport, changeImport } from './import-queue.js';
+import { productContext } from './product-context.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
@@ -404,6 +406,15 @@ async function api(request, response, url) {
     return json(response, 200, { status: selected.status, sessionId: selected.delivery.sessionId, recipe: selected.recipe, savedRecipe: selected.savedRecipe || null, telegramSent });
   }
   if (request.method === 'GET' && url.pathname === '/api/recipes') return json(response, 200, listRecipes(user.id));
+  const jobAction=/^\/api\/import-jobs\/([a-f0-9-]{36})\/(retry|remove)$/.exec(url.pathname);
+  if(request.method==='POST' && jobAction) {
+    const {revision}=await bodyJson(request,512);
+    if(!Number.isSafeInteger(revision) || revision<0)return json(response,400,{error:'Неверная версия задания.'});
+    const context=productContext.getStore();
+    const changed=changeImport(user.id,jobAction[1],jobAction[2],revision,context?.id);
+    if(context && changed && jobAction[2]==='retry')context.queuedImport=true;
+    return json(response,200,{changed});
+  }
   if (request.method === 'GET' && url.pathname === '/api/library') {
     const library = { recipes: listRecipes(user.id), jobs: listImportJobs(user.id) };
     const plain = Buffer.from(serializeJson(response, library));
@@ -537,11 +548,19 @@ async function api(request, response, url) {
   }
   if (request.method === 'POST' && url.pathname === '/api/import') {
     rateLimit(`ai:${user.id}`, 8, 60_000); const input = await bodyJson(request);
+    const accept=source=>{
+      requireRecipeEntry(user.id);
+      const context=productContext.getStore();
+      const job=enqueueImport(user.id,source,null,context?.id);
+      if(context && job.status!=='ready')context.queuedImport=true;
+      return json(response,job.recipe?200:202,{state:job.recipe?'existing':job.status,jobId:job.id,...(job.recipe?{recipe:job.recipe}:{})});
+    };
     let outcome;
     if (input.kind === 'url') {
       const value = String(input.value || '');
       const playlist = youtubePlaylist(value);
       if (playlist && !getSubscriptionAccess(user.id).active) return json(response, 402, { error: 'Импорт плейлистов доступен только с активной подпиской или премиум-доступом к боту', offerPath: '/?view=offer' });
+      if(input.background===true)return accept({kind:'url',url:value});
       if (playlist) {
         void importYoutubePlaylist(user.id, playlist.url).catch(error => log('error', 'api_playlist_import_failed', { error, userId: user.id }));
         return json(response, 202, { state: 'playlist', accepted: true, limit: 30 });
@@ -561,10 +580,12 @@ async function api(request, response, url) {
         return { buffer, mime };
       });
       response.importKind = 'image';
+      if(input.background===true)return accept({kind:'image',photos:photos.map(p=>({value:p.buffer.toString('base64'),mime:p.mime})),text:String(input.caption || ''),sourceName:'Фото из Mini App'});
       outcome = await importText(user.id, String(input.caption || ''), { sourceType: 'image', sourceName: 'Фото из Mini App', photos });
     }
     if (!outcome) {
       response.importKind = 'text';
+      if(input.background===true)return accept({kind:'text',text:String(input.value || ''),sourceName:'Текст из Mini App'});
       outcome = await importText(user.id, String(input.value || ''), { sourceType: 'text', sourceName: 'Текст из Mini App' });
     }
     return json(response, outcome.state === 'created' ? 201 : outcome.state === 'processing' ? 202 : 200, outcome);
