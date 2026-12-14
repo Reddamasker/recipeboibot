@@ -31,7 +31,9 @@ const cuisineOverrides = {
   'beef-pasta':['italian','european'], 'tuna-pasta-family':['italian','european'],
   'keftedes':['greek','european'], 'keema-potato':['indian','asian'],
   'beef-goulash-mash':['hungarian','european'], 'borscht-beef':['ukrainian'],
-  'potato-draniki':['belarusian','european']
+  'potato-draniki':['belarusian','european'], 'draniki-mince':['belarusian','european'],
+  'dag-kurze-curd':['everyday','caucasian'], 'pork-pilaf':['everyday'],
+  'braised-cabbage-tomato':['everyday'], 'zucchini-fritters':['everyday']
 };
 function catalogCategories(recipe) {
   const all = recipeCategories(recipe), override = cuisineOverrides[recipe.id.slice(5)];

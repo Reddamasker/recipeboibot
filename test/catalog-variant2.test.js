@@ -31,15 +31,15 @@ test('approved product choices filter real recipes; individual removal preserves
   assert.equal((b.get('#cuisine-tiles').innerHTML.match(/<img /g)||[]).length,6);
   b.click({visualFilter:'include',value:'картофель'});await settle();
   b.click({visualFilter:'include',value:'курица'});await settle();
-  assert.equal(b.get('#result-count').textContent,'Найдено: 3');
+  assert.equal(b.get('#result-count').textContent,'Найдено: 23');
   assert.equal(b.get('#results-title').textContent,'Подходящие рецепты');
   assert.equal(b.get('#selection-label').textContent,'Выбрано 2 продукта');
   b.click({visualFilter:'cuisine',value:'japanese'});await settle();
   assert.equal(b.get('#result-count').textContent,'Найдено: 0');
   assert.match(b.get('#cards').innerHTML,/data-remove="cuisine"/);
-  assert.match(b.get('#cards').innerHTML,/Убрать «Японская» — 3 рецепта/);
+  assert.match(b.get('#cards').innerHTML,/Убрать «Японская» — 23 рецепта/);
   b.click({remove:'cuisine'});await settle();
-  assert.equal(b.get('#result-count').textContent,'Найдено: 3');
+  assert.equal(b.get('#result-count').textContent,'Найдено: 23');
   b.click({remove:'include',product:'картофель'});await settle();
   assert.equal(new URLSearchParams(b.location.search).get('include'),'курица');
   b.reset();await settle();
@@ -59,7 +59,7 @@ test('fast successive choices immediately update controls and late responses can
   assert.equal(b.requests[1].signal.aborted,true);
   assert.equal(b.get('#selection-label').textContent,'Выбрано 2 продукта');
   b.requests[2].resolve();await settle();b.requests[1].resolve();await settle();
-  assert.equal(b.get('#result-count').textContent,'Найдено: 3');
+  assert.equal(b.get('#result-count').textContent,'Найдено: 23');
   assert.equal(b.get('#cards').attributes['aria-busy'],'false');
 });
 

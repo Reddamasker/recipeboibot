@@ -6,7 +6,8 @@ const search=params=>catalogSearch(new URLSearchParams(params));
 test('ingredient bases distinguish noodles and pasta without matching flour, sauces or pastry',()=>{
  const all=params=>Array.from({length:search(params).pages},(_,i)=>search({...params,page:String(i+1)}).recipes).flat();
  const noodles=all({include:'лапша'}),pasta=all({include:'макароны'});
- assert.equal(noodles.length,11);
+ assert.equal(noodles.length,12);
+ assert.ok(noodles.some(r=>r.id==='vkuso-106163'));
  assert.ok(noodles.some(r=>r.id==='jp-yaki-udon-chicken'));
  assert.ok(noodles.some(r=>r.id==='hu-cabbage-noodles'));
  assert.ok(pasta.some(r=>r.id==='pasta-tomato'));
@@ -25,7 +26,7 @@ test('browse offers specific cuisines and country counters match actual filtered
  assert.ok(!all.cuisineChoices.some(c=>['asian','eastern','european','caucasian'].includes(c.id)));
  for(const c of all.cuisineChoices){const result=search({cuisine:c.id});assert.equal(result.total,c.count,c.id);assert.ok(result.recipes.every(r=>r.cuisineId===c.id),c.id);}
  assert.equal(search({cuisine:'japanese'}).total,12);
- assert.equal(search({cuisine:'chinese'}).total,12);
+ assert.equal(search({cuisine:'chinese'}).total,13);
  assert.deepEqual(search({cuisine:'japanese',category:'soup'}).recipes.map(r=>r.id),['jp-miso-ramen']);
  assert.ok(!search({cuisine:'japanese'}).recipes.some(r=>r.id==='uz-samsa-beef'));
  assert.equal(catalogRecipe('ea-hummus').cuisineId,'lebanese');
@@ -41,7 +42,7 @@ test('noodle choices include proper noodles and exclude rice, pastry and zucchin
  assert.ok(!noodles.some(r=>['uz-samsa-beef','chicken-zucchini-ribbons','in-jeera-rice'].includes(r.id)));
  assert.ok(noodles.every(r=>!r.categories.includes('pasta')));
  const baking=search({cuisine:'uzbek',category:'baking'});
- assert.deepEqual(baking.recipes.map(r=>r.id),['uz-samsa-beef']);
+ assert.deepEqual(baking.recipes.map(r=>r.id),['uz-samsa-beef','vkuso-109207']);
 });
 test('rice product inclusion cannot treat rice vinegar in noodle sauces as rice',()=>{
  assert.equal(search({category:'noodles',include:'рис'}).total,0);

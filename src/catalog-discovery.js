@@ -10,7 +10,7 @@ export const discoveryGroups = [
   group('method','Как готовить',[['pan','На сковороде'],['oven','В духовке'],['pot','В кастрюле'],['multicooker','В мультиварке'],['grill','На мангале или гриле'],['steam','На пару'],['no_cook','Без готовки']]),
 ];
 const meat = /мяс|куриц|курин|индей|говя|свинин|свин[оы]|баранин|фарш|бекон|ветчин|колбас|сосиск|(?:^|\s)сал[оа](?:\s|$)|печен|печён|сердеч|утк|кролик|желатин/iu;
-const fish = /рыб|лосос|семг|сёмг|треск|минта|форел|тун[еёц]|сельд|анчоус|сардин|скумбр|кревет|кальмар|мидии|морепродукт|краб|икра|устрич/iu;
+const fish = /рыб|лосос|семг|сёмг|треск|минта|форел|тун[еёц]|сельд(?!ере)|анчоус|сардин|скумбр|кревет|кальмар|мидии|морепродукт|краб|икра|устрич/iu;
 const dairy = /молок|молоч|сливк|сливоч|сметан|сыр|творог|творож|кефир|йогурт|ряжен|простокваш|брынз|моцарел|пармезан|фета|маскарпоне|масло гхи/iu;
 const cache=new WeakMap();
 function classifications(r) {
@@ -18,7 +18,7 @@ function classifications(r) {
   const title=r.title.toLocaleLowerCase('ru'), tags=(r.tags||[]).join(' '), steps=r.steps.join(' '), names=r.ingredients.map(i=>i.name).join(' ');
   const salad=r.categories.includes('salad'), soup=r.categories.includes('soup');
   const breakfast=/омлет|яичниц|сырник|каша|олад|блин|завтрак/iu.test(title+' '+tags);
-  const dessert=/десерт|торт|пирожн|печень|кекс|сладк|шарлот|запеканка.*творо|творожная запеканка/iu.test(title+' '+tags);
+  const dessert=/десерт|торт(?!иль)|пирожн|печень[еяю]|кекс|сладк|шарлот|запеканка.*творо|творожная запеканка/iu.test(title+' '+tags)&&!/с капуст|закусочн/iu.test(title);
   const baking=r.categories.includes('baking')||/выпечк|пирог|булоч|лепеш|лепёш/iu.test(title+' '+tags);
   const side=/гарнир/iu.test(tags)||/^(рис|гречка|картофельное пюре|булгур|овощи)/iu.test(title)&&!meat.test(names)&&!fish.test(names);
   const snack=/закуск|хумус|паштет|бутерброд|брускет|намазк/iu.test(title+' '+tags);

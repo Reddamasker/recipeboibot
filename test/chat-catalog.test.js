@@ -51,7 +51,10 @@ async function chatFixture() {
     assert.match(b.text,/оливье/i);assert.ok(!p.recipe&&!p.q);
   }
   await msg('/start');
-  assert.equal(route(buttons(await msg('Оливье'))[0]).dish,'ru-olivier');
+  assert.deepEqual(buttons(await msg('Оливье')).map(b=>route(b).dish),
+    ['ru-olivier','ru-olivier-chicken','ru-olivier-beef']);
+  assert.equal(route(buttons(await msg('Рыба запеченная'))[0]).dish,'fish-potato');
+  assert.equal(route(buttons(await msg('Курзе с творогом'))[0]).dish,'dag-kurze-curd');
   assert.equal(buttons(await msg('Суп')).length,3);
   for(const t of ['И','Привет','Спасибо большое','?'])assert.match((await msg(t)).text,/Чтобы найти/);
   const noMatches=buttons(await msg('Как приготовить суп из лунного сыра?')),absent=noMatches[0],ref=route(absent).chatRef;

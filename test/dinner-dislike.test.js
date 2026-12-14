@@ -14,7 +14,8 @@ const { db, upsertTelegramUser, allowUser } = await import('../src/db.js');
 const { startTrial } = await import('../src/subscriptions.js');
 const { startDinner, recommendDinner, replaceDinner, dinnerContext, decideDinner, updateDinnerProfile, prefetchDinner } = await import('../src/dinner-service.js');
 const { getFoodProfile, getDinnerRecommendation, getDinnerRejectionReason, openDinnerSession, insertDinnerOption } = await import('../src/dinner-store.js');
-const { SEED_RECIPES, rankCandidates } = await import('../src/dinner.js');
+const { rankCandidates } = await import('../src/dinner.js');
+const { publicCatalogRecipes } = await import('../src/public-catalog.js');
 const { productReport } = await import('../src/product-analytics.js');
 const { createServer } = await import('../src/server.js');
 const { makeTelegramInitData } = await import('../src/security.js');
@@ -75,7 +76,7 @@ test('exhausted reserve, foreign cards, expired access and stale cards leave the
   await assert.rejects(() => replaceDinner(inactive.id, target.id, 'not_today'), { status: 404 });
   await assert.rejects(() => replaceDinner(user.id, target.id, 'too_long'), { status: 400 });
   // A session with exactly three valid options cannot manufacture a replacement.
-  for (const recipe of SEED_RECIPES) insertDinnerOption(user.id, session.sessionId, { id: randomUUID(), recipe, role: 'familiar', method: 'deterministic' }, recipe.title);
+  for (const recipe of publicCatalogRecipes()) insertDinnerOption(user.id, session.sessionId, { id: randomUUID(), recipe, role: 'familiar', method: 'deterministic' }, recipe.title);
   db.prepare("UPDATE dinner_options SET state='discarded' WHERE session_id=? AND state='ready'").run(session.sessionId);
   db.prepare('UPDATE dinner_sessions SET buffer_retry_at=? WHERE id=?').run(Date.now() + 60000, session.sessionId);
   await assert.rejects(() => replaceDinner(user.id, target.id, 'not_today'), { status: 422 });

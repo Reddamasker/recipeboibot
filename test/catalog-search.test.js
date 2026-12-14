@@ -14,7 +14,9 @@ test('every complete house title ranks its own card first and query metadata sta
   for (const r of SEED_RECIPES) assert.equal(first(r.title), r.id.slice(5), r.title);
   const id = 'ru-olivier';
   const {ingredients, steps, nutrition, ...summary} = catalogRecipe(id);
-  assert.deepEqual(search('оливе').recipes, [{ ...summary, ingredientCount: ingredients.length }]);
+  const olivier = search('оливе').recipes;
+  assert.deepEqual(olivier.map(r => r.id), [id, 'ru-olivier-chicken', 'ru-olivier-beef']);
+  assert.deepEqual(olivier[0], { ...summary, ingredientCount: ingredients.length });
   assert.equal(first('  САЛАТ   «Оливье»! '), id);
   assert.equal(first('оливье классический'), id);
   for (const q of ['Шуба', 'салат шуба', 'сельдь под шубой', 'СЕЛЕДКА ПОД ШУБОЙ']) {

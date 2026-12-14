@@ -191,8 +191,10 @@ export const SEED_RECIPES = Object.freeze([
   ,seed('potato-draniki', 'Картофельные драники', [15,20], 4, ['без мяса','домашняя еда','семейное','быстро'], ['картофель'], 'Румяные картофельные оладьи с мягкой серединой — простой ужин из привычных продуктов.',
     [['картофель',900,'г'],['лук',1,'шт.'],['яйца',1,'шт.'],['пшеничная мука',2,'ст. л.'],['растительное масло',3,'ст. л.']],
     ['Очистите картофель и лук. Натрите их на мелкой тёрке и слегка отожмите лишнюю жидкость.', 'Добавьте яйцо, муку и соль. Перемешайте непосредственно перед жаркой.', 'Разогрейте часть масла в широкой сковороде. Выкладывайте массу ложкой и разравнивайте в лепёшки толщиной около 7 мм.', 'Жарьте драники партиями по 3–4 минуты с каждой стороны до золотистой корочки, добавляя масло по необходимости.', 'Переложите готовые драники на бумажное полотенце и подавайте горячими.'])
-  ,...expandedCatalog.map(({ id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery }) =>
-    seed(id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery))
+  ,...expandedCatalog.map(({ id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery, sourceName, sourceUrl }) => {
+    const recipe = seed(id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery);
+    return sourceUrl ? { ...recipe, sourceName, sourceUrl } : recipe;
+  })
   // Media references are available only when the matching authored asset exists.
   ,...cuisineCatalog.map(({ id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery, cuisines, sourceUrl }) =>
     ({ ...seed(id, title, timing, servings, tags, mainIngredients, description, ingredients, steps, discovery,

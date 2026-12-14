@@ -7,10 +7,10 @@ const all=p=>Array.from({length:search(p).pages},(_,i)=>search({...p,page:String
 test('draft and applied counts agree and the proposed change really restores exactly that many cards',()=>{
  const forecast=p=>catalogPreview(new URLSearchParams(p));
  const cuisine={cuisines:'belarusian'},pan={...cuisine,method:'pan'},batch={...pan,occasion:'batch'};
- assert.deepEqual([cuisine,pan,batch].map(p=>forecast(p).total),[8,2,0]);
- assert.deepEqual(forecast(batch).suggestion,{group:'occasion',id:'batch',label:'На несколько дней',total:2});
+ assert.deepEqual([cuisine,pan,batch].map(p=>forecast(p).total),[19,7,0]);
+ assert.deepEqual(forecast(batch).suggestion,{group:'occasion',id:'batch',label:'На несколько дней',total:7});
  const peas={q:'оливе',include:'горох'};
- assert.deepEqual(forecast(peas),{total:1});
+ assert.deepEqual(forecast(peas),{total:3});
  assert.equal(forecast({...peas,include:'гречка,горох'}).suggestion.id,'гречка');
  for(const p of [{},pan,batch,peas,{...peas,method:'pan'},{...peas,include:'гречка,горох'},{...peas,cuisine:'japanese'},{...peas,time:'10'},
     {...peas,method:'oven,pan'},{...peas,saved:'ru-vinegret'},{...peas,exclude:'горох'},{q:'оливье',diet:'vegetarian'},

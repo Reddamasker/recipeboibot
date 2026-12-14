@@ -109,11 +109,12 @@ test('paid subscriber continues after trial and never receives expiry CTA',async
  const messages=[];await runNotificationCycle({sendReminder:d=>sendDigestBatch(d,adapter(messages),at),sendChoice:assert.fail},at);
  assert.equal(messages.length,3);assert.ok(messages.every(m=>!/Пробный период заканчивается/.test(m.caption)));
 });
-test('composition and method ratings use common ranker; exclusions and changed dislikes are never relaxed',()=>{
+test('composition and method ratings use common ranker; exclusions and changed dislikes are never relaxed',async()=>{
+ const {publicCatalogRecipes}=await import('../src/public-catalog.js');
  const u=member();const chosen=SEED_RECIPES.find(r=>/Рубленые куриные котлеты/i.test(r.title));assert.ok(chosen);
  const other=SEED_RECIPES.find(r=>/Борщ с говядиной/i.test(r.title));assert.ok(other);
  saveFoodProfile(u.id,{...getFoodProfile(u.id),dishRatings:{[chosen.id]:1,[other.id]:-1},excludedIngredients:['картофель']});
- const result=digestRecipes(u.id,start),ranked=rankCandidates(SEED_RECIPES.filter(r=>r.thumbnailUrl),{profile:getFoodProfile(u.id),now:start.getTime()});
+ const result=digestRecipes(u.id,start),ranked=rankCandidates(publicCatalogRecipes().filter(r=>r.thumbnailUrl),{profile:getFoodProfile(u.id),now:start.getTime()});
  assert.ok(result.length);assert.ok(result.every(r=>ranked.some(c=>c.recipe.id===r.id)&&r.id!==other.id));
  assert.ok(result.some(r=>r.id===chosen.id));
 });

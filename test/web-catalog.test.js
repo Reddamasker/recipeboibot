@@ -35,8 +35,8 @@ test('public catalog paginates every house recipe once without returning full in
   for(let page=1;page<=search({}).pages;page++) for(const r of search({page}).recipes) {
     ids.push(r.id); assert.ok(!r.steps && !r.ingredients); assert.ok(catalogRecipe(r.id).steps.length);
   }
-  assert.equal(ids.length,345); assert.equal(new Set(ids).size,345);
-  assert.equal(search({page:-1}).page,1); assert.equal(search({page:999}).page,15);
+  assert.equal(ids.length,792); assert.equal(new Set(ids).size,792);
+  assert.equal(search({page:-1}).page,1); assert.equal(search({page:999}).page,33);
 });
 test('cuisine, category and time compose and unknown values never silently widen results',()=>{
   const result=search({cuisine:'italian',category:'pasta',time:'30'});
@@ -78,7 +78,7 @@ test.after(async()=>{
   fs.rmSync(directory,{recursive:true,force:true});
 });
 test('anonymous browser gets catalog and full house recipe; private API still requires authentication',async()=>{
-  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,345);
+  const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,792);
   const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);assert.ok((await recipe.json()).steps.length);
   assert.equal((await fetch(base+'/api/catalog/private-recipe')).status,404);
   assert.equal((await fetch(base+'/api/recipes')).status,401);
@@ -97,10 +97,10 @@ test('filter preview is read-only, uncached and returns counts and a verified si
   const url=base+'/api/catalog/preview?cuisines=belarusian&method=pan&occasion=batch';
   const response=await fetch(url);
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.deepEqual(await response.json(),{total:0,suggestion:{group:'occasion',id:'batch',label:'На несколько дней',total:2}});
+  assert.deepEqual(await response.json(),{total:0,suggestion:{group:'occasion',id:'batch',label:'На несколько дней',total:7}});
   assert.equal((await fetch(url,{method:'POST'})).status,405);
   const plain=await fetch(base+'/api/catalog/preview?'+new URLSearchParams({q:'оливе',include:'горох'}));
-  assert.deepEqual(await plain.json(),{total:1});
+  assert.deepEqual(await plain.json(),{total:3});
 });
 test('daily catalog API is uncached, read-only and resolves to an existing public recipe',async()=>{
   const response = await fetch(base+'/api/catalog/daily');

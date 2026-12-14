@@ -39,6 +39,16 @@ export function normalizeNutrition(value, recipe = {}) {
 // local estimate for existing recipes, not a claim about a particular brand.
 // Unsupported foods/units trigger model estimation rather than zero-filling.
 const foods = [
+  [/^творог 9%/u, [159, 16.7, 9, 2], 200, 20],
+  [/^сыр маскарпоне/u, [412, 4.8, 42, 3.5], 30, 15],
+  [/^плавленый сыр/u, [280, 15, 23, 3], 90, 15],
+  [/^свежие дрожжи/u, [105, 8.4, 1.9, 18], 10, 10],
+  [/^сухие дрожжи/u, [325, 40, 7.6, 41], 7, 9],
+  [/^манная крупа/u, [333, 10.3, 1, 70.6], 80, 15],
+  [/^листы лазаньи/u, [350, 12, 1.5, 72], 20, 10],
+  [/^мускатный орех/u, [525, 5.8, 36, 49], 5, 7],
+  [/^шафран/u, [310, 11, 6, 65], .1, 2],
+  [/^огуречный рассол/u, [12, .3, 0, 2.4], 200, 15],
   [/мисо-паста/u, [198, 12.8, 6, 25.4], 15, 15],
   // Additional pantry foods used by the regional catalog, per 100 g. Specific
   // dairy, cooked meat and vegetable entries precede broad legacy patterns.
