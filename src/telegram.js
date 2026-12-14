@@ -1409,7 +1409,7 @@ export async function handleMessage(message, updateId = null) {
   const startDeliveryId = updateId ?? (message.message_id == null ? null : `${chatId}:${message.message_id}`);
   try { recordBotStart(user, text, new Date(), startDeliveryId); }
   catch { log('warn', 'tagged_bot_start_failed'); }
-  if (/^\/start(?:@[A-Za-z0-9_]+)?\s+dinner$/i.test(text) && hasCatalogFirstRecipe(user.id)) {
+  if (config.legacyRecipeFlowsEnabled && /^\/start(?:@[A-Za-z0-9_]+)?\s+dinner$/i.test(text) && hasCatalogFirstRecipe(user.id)) {
     if (!user.is_allowed) allowUser(user.id);
     const previous=getPendingIntent(user.id);
     if(previous?.kind==='recipe-save' && previous.explicitSave){

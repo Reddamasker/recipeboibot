@@ -66,7 +66,7 @@ test('a catalog start saves the exact recipe without retired onboarding and keep
     assert.equal(db.prepare('SELECT campaign FROM acquisition_starts WHERE user_id=?').get(account.user.id).campaign, 'catalog-chat-test');
     assert.equal(db.prepare('SELECT COUNT(*) n FROM catalog_journey_outcomes WHERE flow_id=?').get(route.flowId).n, 2);
     await sendStart(account, route.payload);
-    for (const text of ['/start', '/start', '/start@Recipeboibot']) {
+    for (const text of ['/start', '/start', '/start@Recipeboibot', '/start dinner']) {
       const before = calls.length;
       await handleChatUpdate({ message: { from: account.from, chat: account.chat, text } });
       assert.equal(calls.length, before + 1);
@@ -74,7 +74,7 @@ test('a catalog start saves the exact recipe without retired onboarding and keep
       assert.equal(calls.at(-1).text, collectionWelcome);
       assert.deepEqual(calls.at(-1).reply_markup.inline_keyboard.map(row => row.map(b => b.text)), welcomeGoals.map(g => [g.text]));
     }
-    assert.equal(db.prepare("SELECT COUNT(*) n FROM product_events WHERE user_id=? AND event='chat_prompt_delivered' AND step='home'").get(account.user.id).n, 3);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM product_events WHERE user_id=? AND event='chat_prompt_delivered' AND step='home'").get(account.user.id).n, 4);
     assert.equal(listRecipes(account.user.id).length, 1);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM catalog_journey_outcomes WHERE flow_id=?').get(route.flowId).n, 2);
     assert.equal(getPendingIntent(account.user.id).collectionOnboarding, true);
