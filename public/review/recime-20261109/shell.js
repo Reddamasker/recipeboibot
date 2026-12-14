@@ -604,6 +604,7 @@
     el.querySelector('[data-close]').onclick=closeOverlay;
     RecipeAnalytics?.observe(el.querySelector('.detail-heading'),'screen_view','recipe',{flowId:ui.chatFlow||g.ref});
     RecipeAnalytics?.observe(el.querySelector('h1'),'request_visible','request',{flowId:g.ref,presentation:'full',durationMs:Math.max(0,Date.now()-(g.clickedAt||Date.now()))});
+    if(ui.welcome?.entry==='find') welcomeEvent(ui.welcome,'result',el.querySelector('.detail-stats'));
     el.querySelector('[data-save-generated]').onclick=async event=>{
       const button=event.currentTarget, status=el.querySelector('.detail-actions [role=status]');
       button.disabled=true;
@@ -728,7 +729,7 @@
       if(rev!==ui.detailRevision||ui.section!=='discover')return;
       const recipe={...raw,thumbnailUrl:raw.image,totalMinutes:raw.minutes,warnings:raw.warnings||[],tags:raw.tags||[]};
       closeOverlay();const card=showReferenceCard(recipe,{catalogId:id});
-      if(ui.welcome?.entry==='find' && ui.catalogQuery || ui.welcome?.entry==='products' && ui.discoverySelected.include?.length) {
+      if((ui.welcome?.entry==='find' && ui.catalogQuery) || (ui.welcome?.entry==='products' && ui.discoverySelected.include?.length)) {
         welcomeEvent(ui.welcome,'result',card.querySelector('.rc-heading'));
       }
     }catch(error){
@@ -880,6 +881,12 @@
     const goal=window.__recipePlatform?.welcomeGoals?.find(g=>g.view===params.get('view') && g.entry===params.get('entry'));
     if(!goal || params.has('recipe') || params.has('chatRef')){ui.welcome=null;return null;}
     if(ui.welcome?.entry!==goal.entry){
+      if(goal.view==='discover'){
+        ui.catalogRevision++;
+        ui.pendingCatalog=null;ui.catalogBusy=false;ui.catalog=null;ui.catalogError='';
+        ui.chatFlow=null;ui.chatRetry=null;ui.catalogFilter=null;ui.catalogBrowse=false;
+        ui.catalogQuery='';ui.discoverySelected={};ui.catalogPage=1;
+      }
       ui.welcome={...goal,id:crypto.randomUUID(),started:Date.now(),pendingProducts:goal.entry==='products'};
       welcomeEvent(ui.welcome,origin);
     }
