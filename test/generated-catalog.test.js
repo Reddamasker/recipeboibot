@@ -124,15 +124,30 @@ test('editorial attribution survives an existing photo and a separately saved ca
 });
 
 test('community illustrations resolve in the catalog and saved copies with their generation flag', () => {
-  const id = 'community-03392023c1b1ee778003b3c6';
-  const thumbnailUrl = `/assets/dinner/${id}-generated.jpg`;
-  const card = publicRecipe(dish(), id);
-  assert.equal(card.thumbnailUrl, thumbnailUrl);
-  assert.equal(card.imageGenerated, true);
-  const copy = {sourceKey: 'dinner-choice:seed:' + id};
-  assert.deepEqual(withSeedImage(copy), {...copy, thumbnailUrl, imageGenerated: true});
-  assert.equal(withSeedImage({...copy, thumbnailUrl}).imageGenerated, true);
-  assert.equal(withSeedImage({...copy, thumbnailUrl: '/custom.jpg'}).thumbnailUrl, '/custom.jpg');
+  for (const id of [
+    'community-03392023c1b1ee778003b3c6',
+    'community-608565b250b063c3d3fee9b2',
+    'community-8f2386279eb57b5108ceceff',
+    'community-9c0e45cb75414415a9274b74',
+    'community-f36410618fab78838151b4fd'
+  ]) {
+    const thumbnailUrl = `/assets/dinner/${id}-generated.jpg`;
+    const card = publicRecipe(dish(), id);
+    assert.equal(card.thumbnailUrl, thumbnailUrl);
+    assert.equal(card.imageGenerated, true);
+    const jpeg = fs.readFileSync(new URL('../public' + thumbnailUrl, import.meta.url));
+    assert.equal(jpeg.readUInt16BE(0), 0xffd8, id);
+    assert.equal(jpeg.readUInt16BE(jpeg.length - 2), 0xffd9, id);
+    for (const sourceKey of [
+      'dinner-choice:seed:' + id,
+      'dinner-choice:public-catalog:' + id + ':00000000-0000-4000-a000-000000000001'
+    ]) {
+      const copy = {sourceKey};
+      assert.deepEqual(withSeedImage(copy), {...copy, thumbnailUrl, imageGenerated: true});
+      assert.equal(withSeedImage({...copy, thumbnailUrl}).imageGenerated, true);
+      assert.equal(withSeedImage({...copy, thumbnailUrl: '/custom.jpg'}).thumbnailUrl, '/custom.jpg');
+    }
+  }
 });
 
 test('verified video attribution survives forwarding, editorial review and replication without owner data', async () => {
