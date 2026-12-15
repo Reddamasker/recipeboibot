@@ -27,4 +27,4 @@ Chrome на ширине 390 и 1120 px открыл окно из всех се
 
 ## Отдельный лендинг о коллекции от 15 декабря 2026 года
 
-Оба HTTPS-входа дополнительно подключают `/var/www/dishfinder-landing/my-recipes-20261215-cards/my-recipes.conf` для [страницы о коллекции](https://dishfinder.ru/my-recipes/). Сохранены версия главной `20261209-site-headline`, её рекламные URL и входы Mini App. При выпуске главной не удалять независимое подключение или каталог с используемым им `headers.conf`. [Повторная публикация, проверка и откат](LANDING_MY_RECIPES_20261215.md).
+Оба HTTPS-входа дополнительно подключают `/var/www/dishfinder-landing/my-recipes-20261215-catalog/my-recipes.conf` для [страницы о коллекции](https://dishfinder.ru/my-recipes/). Сохранены версия главной `20261209-site-headline`, её рекламные URL и входы Mini App. При выпуске главной не удалять независимое подключение или каталог с используемым им `headers.conf`. [Повторная публикация, проверка и откат](LANDING_MY_RECIPES_20261215.md).
