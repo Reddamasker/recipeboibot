@@ -12,7 +12,7 @@ function harness(transport){
   let now=1000,handler=async()=>catalogDaily(new Date('2026-11-09T20:59:59Z'));
   const content={innerHTML:''},events=[],requests=[],timers=new Map(),listeners={};let timerId=0;
   const ui={section:'discover',catalog:null,catalogQuery:'',catalogFilter:null,catalogBusy:false,catalogError:'',catalogRevision:0,discoverySelected:{},discoveryGroups:[],catalogPage:1};
-  const context={ui,Date:class extends Date{static now(){return now;}},URLSearchParams,AbortSignal,
+  const context={ui,state:{me:{platform:'telegram',testContour:false}},Date:class extends Date{static now(){return now;}},URLSearchParams,AbortSignal,
     hasDiscovery:()=>Object.values(ui.discoverySelected).some(v=>v.length),RecipeDiscovery:{render:()=>''},
     document:{hidden:false,querySelector:()=>ui.section==='discover'?content:null,addEventListener:(name,fn)=>listeners[name]=fn},
     window:{addEventListener:(name,fn)=>listeners[name]=fn},
@@ -121,5 +121,24 @@ test('one catalog request records just one classified error and retry preserves 
     assert.equal(errors[0][2].flowId,'request-flow');
     assert.equal(h.events.filter(e=>e==='request_visible').length,1);
     assert.equal(calls,2);
+  }
+});
+
+test('only test Telegram tracks a lookup, a retry gets its own flow and filtered search clears it',async()=>{
+  for(const [platform,testContour,expected] of [['telegram',true,1],['telegram',false,0],['max',true,0]]){
+    const h=harness();h.state.me={platform,testContour};
+    h.ui.catalogQuery='хачапури';let flow=0;
+    h.crypto.randomUUID=()=>String(++flow);
+    h.respond(async()=>{throw Error('Нет сети');});
+    await h.loadCatalog(true);
+    assert.deepEqual(h.events.filter(e=>e[0]==='pick_action').map(e=>[e[2].phase,e[2].flowId]),
+      expected?[['start','1'],['error','1']]:[]);
+    h.respond(async()=>({recipes:[{id:'one',title:'Хачапури',minutes:20}],total:1,page:1,pages:1}));
+    await h.loadCatalog(true);
+    assert.equal(h.ui.pickFlow?.id,expected?'2':undefined);
+    h.ui.discoverySelected={include:['сыр']};
+    await h.loadCatalog(true);
+    assert.equal(h.ui.pickFlow,null);
+    assert.equal(h.events.filter(e=>e[0]==='pick_action'&&e[2].phase==='start').length,2*expected);
   }
 });
