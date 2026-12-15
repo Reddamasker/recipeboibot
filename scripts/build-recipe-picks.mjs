@@ -72,10 +72,17 @@ export function explain([first,second]){
     k==='reach'?'У ролика '+ru(first.views)+' просмотров на '+first.platform+'.':'В инструкции указаны количества продуктов и последовательность действий.';
   const label={reaction:'отклик аудитории',reach:'просмотры',quality:'подробность инструкции'}[k];
   if(first.score===second.score)return 'Первые два рецепта набрали одинаковый балл. '+why;
+  if(k==='quality'){
+    const measured=r=>r.items.filter(([,n])=>n>0).length;
+    return 'По подробности инструкции этот рецепт получил '+ru(first.parts.quality)+' из 100, второй — '+ru(second.parts.quality)+'. Количество указано для '+measured(first)+' из '+first.items.length+' ингредиентов.';
+  }
+  if(k==='reaction'&&first.parts[k]<=second.parts[k]&&first.votes&&first.parts.reach==null&&first.parts.quality===100){
+    return why+' Указаны количества всех '+first.items.length+' ингредиентов и время приготовления. Просмотры недоступны, поэтому оценки и подробность рецепта получили больший вес.';
+  }
   if(first.parts[k]>second.parts[k]&&second.parts[k]!=null)
-    return why+' За '+label+' он набрал '+ru(first.parts[k])+' из 100, а второй рецепт — '+ru(second.parts[k])+'.';
-  if(second.contribution[k]!=null)return why+' С учётом доступных данных вклад в рейтинг за '+label+' — '+ru(first.contribution[k])+', у второго рецепта — '+ru(second.contribution[k])+'.';
-  return why+' Преимущество дал показатель «'+label+'». Для второго рецепта он недоступен.';
+    return why+' За '+label+' этот рецепт набрал '+ru(first.parts[k])+' из 100, а второй — '+ru(second.parts[k])+'.';
+  if(second.contribution[k]!=null)return why+' С учётом доступных данных за '+label+' начислено '+ru(first.contribution[k])+' балла, второму рецепту — '+ru(second.contribution[k])+'.';
+  return why+' За '+label+' рецепт получил '+ru(first.contribution[k])+' из '+ru(100*weights[k]/Object.keys(first.contribution).reduce((sum,name)=>sum+weights[name],0))+' возможных баллов. У второго рецепта этих данных нет, его рейтинг рассчитан по другим показателям.';
 }
 export function compile({recipes,groups},raw){
   const unique=new Map();
