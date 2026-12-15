@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f0f7">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="yandex-metrika-counter" content="{{counter}}">
+  <title>Твои рецепты — от идеи на ужин до списка покупок</title>
+  <meta name="description" content="Найди блюдо среди тысячи рецептов, добавь свои из видео, фото и сообщений. Собери личную коллекцию, меню на неделю и список покупок в Telegram или MAX.">
+  <meta property="og:title" content="Твои рецепты — все любимые блюда в одном месте">
+  <meta property="og:description" content="Бот в Telegram и MAX поможет решить, что приготовить, сохранит твои рецепты и соберёт список покупок.">
+  <meta property="og:image" content="https://dishfinder.ru/assets/dinner/pasta-tomato.jpg">
+  <link rel="icon" type="image/webp" href="/assets/recipe-bot-avatar-v3.webp">
+  <link rel="preload" href="/my-recipes/display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/landing-20261109/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/my-recipes/page.css">
+  <script defer src="/my-recipes/page.js"></script>
+  <script defer src="/my-recipes/metrics.js"></script>
+</head>
+<body id="landing">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20v-1a6.5 5.1 0 0 1 13 0v1M16 5a3.3 3.3 0 0 1 0 6.4m2 3a5 5 0 0 1 3.5 4.7v.9"/></symbol>
+    <symbol id="heart" viewBox="0 0 64 58"><path d="M30 54C19 42 2 28 3 15 4 2 21-2 30 20 41-4 63 0 60 17 58 31 37 48 30 54Z"/></symbol>
+    <symbol id="rays" viewBox="0 0 55 54"><path d="M5 26 10 3M19 34 39 13M27 48 52 41"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/></symbol>
+  </svg>
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="wrap top" id="top">
+    <a class="brand" href="#top"><img width="46" height="46" src="/assets/recipe-bot-avatar-v3.webp" alt="">Твои рецепты</a>
+    <nav aria-label="На странице">
+      <a href="#recipes">Рецепты</a>
+      <a href="#collection">Коллекция</a>
+      <a href="#menu">Меню на неделю</a>
+      <a href="#questions">Вопросы</a>
+    </nav>
+    <a class="btn small" href="#start" data-messenger-picker>Открыть бота <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </header>
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="headline">
+      <div class="intro">
+        <p class="hand cheers">Поздравляем!<svg class="icon" aria-hidden="true"><use href="#rays"/></svg></p>
+        <h1 id="headline">Это твой <em>последний<svg aria-hidden="true" viewBox="0 0 320 20" preserveAspectRatio="none"><path d="M4 13Q153 -2 315 10Q170 6 46 18"/></svg></em> поиск рецепта в&nbsp;интернете</h1>
+        <p class="lead">Бот «Твои рецепты» поможет выбрать блюдо, сохранит любимые рецепты и&nbsp;соберёт список покупок на&nbsp;неделю.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#start" data-messenger-picker>Попробовать бесплатно <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+          <span>В Telegram или MAX · 7 дней без карты</span>
+        </div>
+      </div>
+      <div class="art" aria-label="Пример личной коллекции">
+        <div class="print salad" aria-hidden="true"><img src="/assets/dinner/egg-salad.jpg" alt="" width="1254" height="1254"></div>
+        <div class="print buns" aria-hidden="true"><img src="/assets/dinner/cinnamon-rolls.jpg" alt="" width="403" height="403"></div>
+        <a class="print pasta" href="#start" data-recipe="pasta-tomato" aria-label="Получить рецепт пасты с томатами и сыром в боте">
+          <img src="/assets/dinner/pasta-tomato.jpg" fetchpriority="high" alt="Паста с томатами и тёртым сыром" width="1254" height="1254">
+          <span class="tape" aria-hidden="true"></span>
+          <span class="recipe-title">Паста с томатами и сыром</span>
+          <span class="meta"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>25 минут <svg class="icon" aria-hidden="true"><use href="#people"/></svg>2 порции</span>
+          <svg class="icon saved" aria-hidden="true"><use href="#bookmark"/></svg>
+        </a>
+        <svg class="icon heart" aria-hidden="true"><use href="#heart"/></svg>
+        <div class="hand scribble" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 119 66"><path d="M3 49C24 56 65 66 66 47 67 31 43 29 44 43 46 65 111 42 113 5M98 17 114 4 116 25"/></svg>
+          <span>Теперь под рукой!</span>
+        </div>
+      </div>
+    </section>
+    <section class="catalog" id="recipes" aria-labelledby="recipes-title">
+      <div class="wrap">
+        <div class="section-top">
+          <div>
+            <h2 id="recipes-title">Больше <em>1 000</em> рецептов</h2>
+            <p>Ищи по названию блюда или выбери продукты, которые есть дома. Мы регулярно пополняем каталог сезонными рецептами и&nbsp;идеями к&nbsp;праздникам.</p>
+          </div>
+          <a class="text-link" href="/recipes">Весь каталог <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="examples">{{recipes}}</div>
+      </div>
+    </section>
+    <section class="wrap collection" id="collection" aria-labelledby="collection-title">
+      <div class="story">
+        <p class="hand objection">«Но рецепты есть везде…»</p>
+        <h2 id="collection-title">А здесь они становятся <em>твоими</em></h2>
+        <ol>
+          <li>
+            <h3>Оставляй то, что нравится</h3>
+            <p>Понравились сырники из каталога? Нажми в&nbsp;боте «Сохранить». В&nbsp;следующий раз рецепт уже будет в&nbsp;твоей коллекции.</p>
+          </li>
+          <li>
+            <h3>Добавляй свои находки</h3>
+            <p>Пришли боту ссылку на видео, фото из&nbsp;тетради, текст или голосовое от&nbsp;мамы. Бот соберёт ингредиенты и&nbsp;шаги в&nbsp;карточку. Проверь её и&nbsp;сохрани рядом с&nbsp;остальными.</p>
+          </li>
+        </ol>
+        <a href="#start" class="text-link" data-messenger-picker>Собрать свою коллекцию <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <div class="library-visual">
+        <img src="/my-recipes/collection.webp" alt="Личная коллекция в боте с сеткой сохранённых рецептов и подборками" width="1080" height="1920" loading="lazy" decoding="async">
+        <svg class="icon" aria-hidden="true"><use href="#rays"/></svg>
+      </div>
+    </section>
+    <section id="menu" class="week" aria-labelledby="menu-title">
+      <div class="wrap">
+        <div class="plan-visual">
+          <img loading="lazy" decoding="async" src="/my-recipes/menu.webp" alt="Меню с ужинами по дням недели" width="1080" height="1920">
+          <img loading="lazy" decoding="async" src="/my-recipes/list.webp" alt="Список покупок с количеством каждого продукта и отметками купленного" width="1080" height="1920">
+          <svg class="icon" viewBox="0 0 123 61" aria-hidden="true"><path d="M5 13C33 50 99 4 81 4 61 4 67 47 117 51M100 37 118 51 98 57"/></svg>
+        </div>
+        <div class="story">
+          <h2 id="menu-title">Из любимых блюд&nbsp;— <em>меню на&nbsp;неделю</em></h2>
+          <p>В понедельник — говядина с перцем, во вторник — домашняя пицца. Расставь блюда по дням или доверь план боту. Если планы поменяются, замени любой ужин.</p>
+          <h3>Список покупок в два клика</h3>
+          <p>Выбери блюда из меню. Бот соберёт продукты, укажет количество и&nbsp;разложит всё по&nbsp;категориям. В&nbsp;магазине останется отмечать купленное.</p>
+          <a href="#start" class="text-link" data-messenger-picker>Спланировать неделю <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap faq" id="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title">Остались вопросы?</h2>
+      <div>
+        <details><summary>Где работает бот?</summary><p>В Telegram и MAX. Открой бота в удобном мессенджере и нажми «Начать». Устанавливать отдельное приложение не нужно.</p></details>
+        <details><summary>Сколько это стоит?</summary><p>Поиск по каталогу бесплатный. В приложении можно включить пробный период на 7 дней без карты. За это время можно попробовать импорт рецептов, генерацию с помощью ИИ и список покупок.</p><p>Подписка стоит 159 ₽ за месяц, 319 ₽ за три месяца или 599 ₽ за год. В неё входит автоматическое составление меню на неделю. <a href="/offer.html">Условия оплаты</a></p></details>
+        <details><summary>Что если рецепта нет в каталоге?</summary><p>Проверь название или попробуй поиск по продуктам. Если поиск по названию ничего не нашёл, бот предложит составить рецепт с помощью ИИ. Ты решаешь, создавать его или нет.</p></details>
+        <details><summary>Из любого видео получится рецепт?</summary><p>Боту нужен доступ к ролику и достаточно информации о приготовлении. Если ссылка не открывается или в ролике не хватает деталей, пришли описание или скриншоты рецепта. Готовую карточку можно отредактировать.</p></details>
+        <details><summary>Кто видит мою коллекцию?</summary><p>Коллекция доступна в твоём аккаунте. Если поделишься ссылкой на отдельный рецепт, по ней откроется только эта карточка. Для распознавания материалы передаются в Yandex Cloud. <a href="/privacy.html">Подробнее об обработке данных</a></p></details>
+      </div>
+    </section>
+    <section class="finish wrap" id="start" aria-labelledby="start-title">
+      <h2 id="start-title">С какого рецепта начнём?</h2>
+      <p>Открой бота и напиши, что хочется приготовить.</p>
+      {{platforms}}
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img width="38" height="38" src="/assets/recipe-bot-avatar-v3.webp" alt="">Твои рецепты</a>
+    <div><a href="/offer.html">Публичная оферта</a><a href="/privacy.html">Ваши данные</a><a href="https://t.me/Recipeboibot?start=feedback">Обратная связь</a></div>
+    <p>ИП Спасский Никита Алексеевич · ИНН 500912857935 · ОГРНИП 319502700028548</p>
+  </footer>
+  <dialog id="lp-messenger-picker" aria-labelledby="picker-title">
+    <div class="picker">
+      <form method="dialog"><button aria-label="Закрыть" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      <div class="general-choice">
+      <img class="avatar" width="64" height="64" src="/assets/recipe-bot-avatar-v3.webp" alt="">
+      <h2 id="picker-title">Где открыть бота?</h2>
+      <p>Выбери удобный мессенджер</p>
+      {{platforms}}
+      </div>
+      <div class="recipe-choice" hidden>
+        <img class="chosen-photo" width="460" height="210" alt="">
+        <div class="chosen-copy">
+          <h2 id="chosen-title">Забери рецепт в&nbsp;свою коллекцию</h2>
+          <p id="chosen-name"></p>
+          <div class="receive">
+            <button type="button" data-landing-platform="telegram"><img width="24" height="24" src="/brand/telegram.svg" alt="">Получить в Telegram</button>
+            <button type="button" data-landing-platform="max"><img width="24" height="24" src="/brand/max-white.svg" alt="">Получить в MAX</button>
+          </div>
+          <p class="handoff-status" role="status" aria-live="polite"></p>
+          <a class="continue" hidden rel="noopener"></a>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
