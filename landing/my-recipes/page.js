@@ -3,6 +3,7 @@
   if (!picker?.showModal) return; // Without JS or dialog support, #start has both bot links.
   const panel = picker.querySelector('.picker');
   const general = picker.querySelector('.general-choice');
+  const catalog = picker.querySelector('.catalog-choice');
   const choice = picker.querySelector('.recipe-choice');
   const status = choice.querySelector('.handoff-status');
   const fallback = choice.querySelector('.continue');
@@ -35,10 +36,12 @@
   function openPicker(link) {
     cancelRequest();
     recipeId = link.dataset.recipe || null;
-    general.hidden = Boolean(recipeId);
+    const showCatalog = link.dataset.messengerPicker === 'catalog';
+    general.hidden = Boolean(recipeId) || showCatalog;
+    catalog.hidden = !showCatalog;
     choice.hidden = !recipeId;
     panel.classList.toggle('is-recipe', Boolean(recipeId));
-    picker.setAttribute('aria-labelledby', recipeId ? 'chosen-title chosen-name' : 'picker-title');
+    picker.setAttribute('aria-labelledby', recipeId ? 'chosen-title chosen-name' : showCatalog ? 'catalog-title' : 'picker-title');
     if (recipeId) {
       choice.querySelector('.chosen-photo').src = link.querySelector('img').src;
       choice.querySelector('#chosen-name').textContent = link.querySelector('.recipe-title, h3').textContent;

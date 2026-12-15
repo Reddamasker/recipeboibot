@@ -6,6 +6,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'landing-direct-'));
+process.env.APP_URL='https://recipes.example.test';
+delete process.env.TELEGRAM_MINI_APP_ORIGIN;
 Object.assign(process.env,{DATABASE_PATH:path.join(dir,'test.sqlite'),TELEGRAM_BOT_TOKEN:'fixture',TELEGRAM_POLLING:'false',TEST_CONTOUR:'false',BOT_PLATFORM:'telegram',OPENAI_API_KEY:'disabled'});
 const {db,upsertTelegramUser}=await import('../src/db.js');
 const {createCampaign,recordBotStart,funnelReport}=await import('../src/funnel.js');
@@ -101,4 +103,36 @@ test('blocked storage keeps direct navigation and in-memory delivery; pending ev
   const restored=await client({stored:first.storage.get('recipe-landing-clicks-v1')});
   assert.equal(restored.calls.filter(c=>c.url.endsWith('/click')).length,1);
   assert.equal(JSON.parse(restored.storage.get('recipe-landing-clicks-v1')).queue.length,0);
+});
+
+test('Telegram catalog link opens the browse button, retains the landing token and leaves ordinary starts alone',async()=>{
+  const {handleChatUpdate}=await import('../src/telegram.js');
+  const v=visit(),payload=new URL(v.links.telegram).searchParams.get('start');
+  const original=globalThis.fetch,messages=[];
+  globalThis.fetch=async (url,options)=>{
+    assert.ok(String(url).endsWith('/sendMessage'));
+    messages.push(JSON.parse(options.body));
+    return Response.json({ok:true,result:{message_id:messages.length}});
+  };
+  const start=async (text,id)=>{
+    const from={id:882000100,first_name:'Catalog QA'};
+    await handleChatUpdate({update_id:id,message:{message_id:id,chat:{type:'private',id:from.id},from,text}});
+    return messages.at(-1).reply_markup.inline_keyboard.flat();
+  };
+  try{
+    for (const [i,text] of ['/start catalog_'+payload,'/start catalog'].entries()){
+      const buttons=await start(text,67001+i);
+      assert.equal(buttons.length,1);
+      assert.equal(buttons[0].text,'Открыть каталог');
+      assert.equal(buttons[0].web_app.url,'https://recipes.example.test/app?view=discover&entry=catalog');
+    }
+    const user=db.prepare("SELECT * FROM users WHERE telegram_id='882000100'").get();
+    assert.equal(user.is_allowed,1);
+    const source=db.prepare('SELECT * FROM acquisition_starts WHERE user_id=?').get(user.id);
+    assert.equal(source.campaign,slug);
+    assert.equal(source.click_token,payload.slice(3));
+    assert.equal(db.prepare('SELECT 1 FROM recipes WHERE user_id=?').get(user.id),undefined);
+    assert.equal((await start('/start',67003)).length,3);
+    assert.equal((await start('/start catalog_lp_invalid',67004)).length,3);
+  }finally{globalThis.fetch=original;}
 });

@@ -53,6 +53,19 @@ export function buildMyRecipes(counter) {
     if (!tracker.includes(reference)) throw Error('Review tracker import for ' + service);
     tracker = tracker.replaceAll(reference, '/my-recipes/' + file);
   }
+  // Use the same per-visit reservations for the catalog. Only MAX can launch its
+  // Mini App directly. Keep each fallback intact until a valid link is ready.
+  tracker = replaceOnce(tracker, 'if(platform){link.href=data.links[platform];', `if(link.hasAttribute('data-catalog-link')){
+          platform=link.dataset.landingPlatform;
+          const payload=new URL(data.links[platform]).searchParams.get('start');
+          const telegram=platform==='telegram';
+          if(!(telegram?/^lp_[A-Za-z0-9_-]{24}$/:/^lc_[a-z0-9][a-z0-9_-]{0,35}_[A-Za-z0-9_-]{24}$/).test(payload))continue;
+          url.searchParams.set(telegram?'start':'startapp','catalog_'+payload);
+        }
+        if(platform){link.href=link.hasAttribute('data-catalog-link')?url.href:data.links[platform];`);
+  tracker = replaceOnce(tracker, 'tracked.set(link,platform)', 'tracked.set(link,{platform,href:link.href})');
+  tracker = replaceOnce(tracker, 'platform=tracked.get(link)', '{platform,href}=tracked.get(link)||{}');
+  tracker = replaceOnce(tracker, 'link.href!==data.links[platform]', 'link.href!==href');
   // Match a card transfer to the landing visit without claiming a click on a generic bot link.
   tracker = replaceOnce(tracker, 'window.recipeHeroExperiment?.observe(visitId);', 'window.recipeLandingVisitId = visitId;');
   const publicEvents = replaceOnce(read('public/analytics.js'),

@@ -34,6 +34,9 @@
       launchParameter(launchLocation.search), launchParameter(launchLocation.hash)];
     for (const payload of payloads) {
       if (typeof payload !== 'string' || payload.length > 512 || !/^[A-Za-z0-9_-]+$/.test(payload)) continue;
+      if (/^catalog(?:_lc_[a-z0-9][a-z0-9_-]{0,35}_[A-Za-z0-9_-]{24})?$/.test(payload)) {
+        return {view:'discover', entry:'catalog'};
+      }
       try {
         const bytes = Uint8Array.from(atob(payload.replace(/-/g, '+').replace(/_/g, '/')), character => character.charCodeAt(0));
         const input = JSON.parse(new TextDecoder().decode(bytes));

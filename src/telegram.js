@@ -1405,10 +1405,20 @@ export async function handleMessage(message, updateId = null) {
   else if (analyticsCommand === '/preferences') identifyProductStep('intake');
   const catalogPayload = text.match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(ch_[\s\S]*)$/i)?.[1].trim();
   if (catalogPayload) { identifyProductStep('catalog'); await handleCatalogHandoff(message, user, catalogPayload); return; }
+  const browse = config.botPlatform === 'telegram' && text.match(/^\/start(?:@[A-Za-z0-9_]+)?\s+catalog(?:_(lp_[A-Za-z0-9_-]{24}))?$/);
   const maxLandingEntry = config.botPlatform === 'max' && parseMaxLandingPayload(text);
   const startDeliveryId = updateId ?? (message.message_id == null ? null : `${chatId}:${message.message_id}`);
-  try { recordBotStart(user, text, new Date(), startDeliveryId); }
+  try { recordBotStart(user, browse?.[1] ? '/start ' + browse[1] : text, new Date(), startDeliveryId); }
   catch { log('warn', 'tagged_bot_start_failed'); }
+  if (browse) {
+    if (!user.is_allowed) allowUser(user.id);
+    const url = webAppUrl({ view: 'discover', entry: 'catalog' });
+    await send(chatId, 'Выбери рецепт из каталога или найди блюдо по названию и продуктам.', {
+      reply_markup: { inline_keyboard: [[{ text: 'Открыть каталог', web_app: { url } }]] }
+    });
+    recordProduct(user.id, 'chat_prompt_delivered', { step: 'home' });
+    return;
+  }
   if (config.legacyRecipeFlowsEnabled && /^\/start(?:@[A-Za-z0-9_]+)?\s+dinner$/i.test(text) && hasCatalogFirstRecipe(user.id)) {
     if (!user.is_allowed) allowUser(user.id);
     const previous=getPendingIntent(user.id);

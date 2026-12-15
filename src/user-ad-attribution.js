@@ -55,7 +55,8 @@ export function bindAppAdvertising(user, signedStartParam, at = new Date()) {
     if (startFor(user.id)) return null;
     let entry;
     if (config.botPlatform === 'max') {
-      entry = parseMaxLandingPayload(`/start ${signedStartParam}`);
+      const payload = signedStartParam.replace(/^catalog_(?=lc_)/, '');
+      entry = parseMaxLandingPayload(`/start ${payload}`);
       const click = entry && exists('acquisition_clicks') && db.prepare('SELECT campaign FROM acquisition_clicks WHERE token=?').get(entry.token);
       if (click && click.campaign !== entry.campaign) return null;
     }

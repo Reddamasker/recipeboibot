@@ -15,7 +15,11 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.match(html, /name="yandex-metrika-counter" content="114158743"/);
   assert.equal((html.match(/<h1\b/g) || []).length, 1);
-  assert.equal((html.match(/data-messenger-picker/g) || []).length, 4);
+  assert.equal((html.match(/data-messenger-picker/g) || []).length, 5);
+  assert.match(html, /data-messenger-picker="catalog">Открыть все 1&nbsp;000\+ рецептов/);
+  assert.doesNotMatch(html, /href="\/recipes"/);
+  assert.ok(html.includes('data-catalog-link href="https://t.me/Recipeboibot?start=catalog"'));
+  assert.ok(html.includes('data-catalog-link href="https://max.ru/id500912857935_bot?startapp=catalog"'));
   for (const plan of SUBSCRIPTION_PLANS) assert.ok(html.includes(plan.priceRub + ' ₽'));
   for (const [,id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes('id="' + id + '"'), id);
   const items = JSON.parse(readFileSync('src/dinner-catalog.json','utf8'))

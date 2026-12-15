@@ -326,6 +326,9 @@ function renderProductAnalytics(data) {
       const r=paths[key];return [label,r.new_chat,r.new_shown,r.new_result];
     }):[],paths?'Аккаунты, созданные после начала сбора. Один человек может выбрать несколько целей.':'Данные пока недоступны.',true);
     const goals=a.welcomeGoals;
+    table('Каталог с лендинга «Твои рецепты»',['Действие','Аккаунтов'],
+      goals?.catalogSince ? [['Увидели рецепты из полного каталога',number(goals.goal_catalog)]] : [],
+      goals?.catalogSince ? 'С '+new Date(goals.catalogSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый аккаунт учитывается один раз, когда первая карточка появилась на экране. В MAX каталог открывается без запуска чата.' : 'Данные об открытии каталога пока недоступны.');
     const goalRows=[['Рецепт на сегодня','goal_today'],['Конкретное блюдо','goal_dish'],['Рацион на неделю','goal_week']];
     table('Прежние кнопки приветствия',['Цель','Открыли, аккаунтов'],goalRows.map(([label,step])=>[label,goals?number(goals[step]):'Нет данных']),
       goals?'С '+new Date(goals.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый аккаунт учитывается один раз по каждой цели после появления рецепта дня, поля поиска или недельного меню на экране.':'Данные о выборе цели пока недоступны.');

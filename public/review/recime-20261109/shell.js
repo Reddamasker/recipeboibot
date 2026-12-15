@@ -661,6 +661,9 @@
     const nameSearch=ui.catalogQuery && !ui.catalogFilter && !Object.values(ui.discoverySelected).some(v=>v.length);
     const url=daily?'/api/catalog/daily':(nameSearch?'/api/catalog-name-search?':'/api/catalog?')+params;
     if(ui.pendingCatalog===url)return;
+    const landingCatalog=ui.catalogEntry==='pending' && !daily && !ui.catalogQuery && !ui.catalogFilter &&
+      !Object.values(ui.discoverySelected).some(values=>values.length) && ui.catalogPage===1;
+    if(ui.catalogEntry==='pending'&&!landingCatalog)ui.catalogEntry='done';
     if(observed){
       ui.chatRetry=null;ui.detailRevision++;
       const content=document.querySelector('#r-catalog-content');
@@ -695,6 +698,11 @@
           if(flow){
             revealResults(rev);
             const visible=el.querySelector?.('[data-review="catalog-recipe"]')||el.firstElementChild||el;
+            if(landingCatalog && ui.catalog.recipes.length){
+              ui.catalogEntry='done';
+              // requestVisible below owns the card. The observer keeps one event per element.
+              window.RecipeAnalytics?.observe(visible.querySelector('.r-recipe-cover'),'screen_view','goal_catalog');
+            }
             if(ui.catalog.recipes.length)RecipeAnalytics?.requestVisible(visible,flow,false,'selection');
             else{
               RecipeAnalytics?.observe(visible,'screen_view','other',{flowId:flow,results:0});
@@ -967,6 +975,12 @@
       return;
     }
     const entry=params.get('entry');
+    if(view==='discover' && entry==='catalog' && !params.has('recipe') && !ui.catalogEntry){
+      ui.catalogEntry='pending';
+      ui.chatFlow=null;ui.catalogFilter=null;
+      applyDiscovery({},'',null,false);
+      return;
+    }
     if(view==='discover' && !params.has('recipe') && ['today','dish'].includes(entry)){
       discover();
       const form=root.querySelector('#r-catalog-form');

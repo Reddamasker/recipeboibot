@@ -29,6 +29,19 @@ function headers(id, payload, valid = true) {
 test.before(async () => { server = createServer(); await new Promise(r => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}`; });
 test.after(async () => { await new Promise(r => server.close(r)); db.close(); fs.rmSync(directory, { recursive: true, force: true }); });
 
+test('MAX catalog entry binds a signed registered source without a fabricated chat start', async () => {
+  const id=98031, marker=token(), payload='catalog_lc_'+campaign+'_'+marker;
+  assert.equal((await fetch(base+'/api/me',{headers:headers(id,payload)})).status,200);
+  const user=account(id), attribution=attributionForUser(user.id);
+  assert.equal(attribution.campaign,campaign);
+  assert.equal(attribution.click_token,marker);
+  assert.equal(attribution.entry_kind,'app_entry');
+  assert.equal(user.is_allowed,0);
+  assert.equal(db.prepare('SELECT 1 FROM acquisition_starts WHERE user_id=?').get(user.id),undefined);
+  await fetch(base+'/api/me?WebAppStartParam='+payload,{headers:headers(id+1,'catalog_lc_unregistered_'+marker)});
+  assert.equal(attributionForUser(account(id+1).id),null);
+});
+
 test('signed MAX app-only entry binds source without creating chat starts; repeats and new source do not replace it', async () => {
   const firstToken = token(), payload = `lc_${campaign}_${firstToken}`;
   assert.equal((await fetch(base + '/api/me', { headers: headers(98001, payload) })).status, 200);

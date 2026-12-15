@@ -16,7 +16,7 @@ export const clientEvents = ['screen_view', 'step_submit', 'plan_selected', 'che
 const benefitsEvents = ['benefits_view', 'benefits_close', 'benefits_cta'];
 export const publicEvents = ['catalog_list', 'catalog_search', 'catalog_empty', 'catalog_filter', 'catalog_open', 'catalog_favorite_add', 'catalog_favorite_remove', 'catalog_share', 'catalog_print', ...benefitsEvents, ...catalogJourneyPublicEvents, ...catalogDetailPublicEvents, 'client_error', 'telemetry_health'];
 import { validWelcomeEvent, welcomePathReport, validWelcomePaths } from './welcome-path-analytics.js';
-const goalSteps = ['goal_today', 'goal_dish', 'goal_week'];
+const goalSteps = ['goal_today', 'goal_dish', 'goal_week', 'goal_catalog'];
 const welcomeSteps = ['welcome_collection', 'welcome_discover', 'import_sources'];
 export const steps = ['boot', 'home', 'request', 'onboarding', 'household', 'time', 'exclusions', 'taste', 'intake', 'confirmation', 'notifications', 'collection', 'benefits', 'trial', 'offer', 'checkout', 'payment_result', 'recipe', 'import', 'catalog', 'other'];
 const idPattern = /^[a-zA-Z0-9_-]{16,80}$/;
@@ -40,6 +40,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_fil
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_generation_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('chat_catalog_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_goals_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_entry_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_paths_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('video_nutrition_since',?)").run(new Date().toISOString());
 export const productTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='tracking_since'").get().value;
@@ -172,8 +173,12 @@ export function validProductReport(value, { legacy = false } = {}) {
   }
   if (!Array.isArray(value.steps) || value.steps.length !== steps.length-1 || value.steps.some(r => !steps.includes(r.step) || !['viewed','submitted','operations','errors','errorUsers','p50','p95'].every(k => numeric(r[k])) || r.errors>r.operations)) return false;
   if (value.welcomePaths != null && !validWelcomePaths(value.welcomePaths)) return false;
-  if (value.welcomeGoals != null && (!Number.isFinite(Date.parse(value.welcomeGoals.trackingSince))
-    || !goalSteps.every(step => Number.isSafeInteger(value.welcomeGoals[step]) && value.welcomeGoals[step] >= 0))) return false;
+  if (value.welcomeGoals != null) {
+    const goals=value.welcomeGoals;
+    const hasCatalog=Object.hasOwn(goals,'goal_catalog') || Object.hasOwn(goals,'catalogSince');
+    if (!Number.isFinite(Date.parse(goals.trackingSince)) || (hasCatalog && !Number.isFinite(Date.parse(goals.catalogSince)))
+      || !goalSteps.every(step => (step==='goal_catalog' && !hasCatalog) || (Number.isSafeInteger(goals[step]) && goals[step] >= 0))) return false;
+  }
   if (value.welcomeSteps != null && (!Array.isArray(value.welcomeSteps) || value.welcomeSteps.length !== welcomeSteps.length || !welcomeSteps.every(step=>value.welcomeSteps.some(r=>r?.step===step && ['viewed','submitted','inactive','operations','prompts','errors'].every(k=>Number.isSafeInteger(r[k]) && r[k]>=0))))) return false;
   if (value.forwardGuide != null && (!Number.isFinite(Date.parse(value.forwardGuide.trackingSince)) || !['opened','visible','errors'].every(key=>Number.isSafeInteger(value.forwardGuide[key]) && value.forwardGuide[key]>=0) || !numeric(value.forwardGuide.p95))) return false;
   if (value.latency != null && !validLatencyReport(value.latency)) return false;
@@ -220,7 +225,7 @@ export function validProductReport(value, { legacy = false } = {}) {
   const safe = (v,k='') => {
     if (v===null) return true;
     if (typeof v==='number') return numeric(v);
-    if (typeof v==='string') return ['platform','trackingSince','smartPlanSince','lastEvent','date','step','event','versions','code','version'].includes(k) && v.length<80;
+    if (typeof v==='string') return ['platform','trackingSince','smartPlanSince','catalogSince','lastEvent','date','step','event','versions','code','version'].includes(k) && v.length<80;
     if (Array.isArray(v)) return v.length<=100 && v.every(x=>safe(x,k));
     if (v&&typeof v==='object') return Object.entries(v).every(([key,x])=> !/user_id|subject|detail_json|flow_id|token|secret/.test(key)&&safe(x,key));
     return false;
@@ -474,9 +479,11 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     ORDER BY j.created_at`).all(pathSince);
   const welcomePaths = welcomePathReport(eventsByStep.get('other') || [],pathImports,users,pathSince,at,detail);
   const goalSince = db.prepare("SELECT value FROM product_analytics_metadata WHERE key='welcome_goals_since'").get().value;
-  const welcomeGoals = { trackingSince: goalSince };
+  const catalogSince = db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_entry_since'").get().value;
+  const welcomeGoals = { trackingSince: goalSince, catalogSince };
   for (const step of goalSteps) {
-    const rows = (eventsByStep.get(step) || []).filter(r => r.created_at >= goalSince && r.created_at <= at);
+    const since = step === 'goal_catalog' ? catalogSince : goalSince;
+    const rows = (eventsByStep.get(step) || []).filter(r => r.created_at >= since && r.created_at <= at);
     welcomeGoals[step] = countUsers(rows, 'screen_view');
   }
   const guideEvents=eventsByStep.get('forward_guide') || [];
