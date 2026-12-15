@@ -21,8 +21,8 @@ const examples = dishes.map(([id, title, time]) => `
             <span class="get-recipe">Получить рецепт <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></span>
           </a>`).join('');
 const platforms = `<div class="platforms">
-        <a data-landing-platform="telegram" href="https://t.me/Recipeboibot?start=collection"><img width="24" height="24" src="/brand/telegram.svg" alt="">В Telegram</a>
         <a data-landing-platform="max" href="https://max.ru/id500912857935_bot?start=collection"><img width="24" height="24" src="/brand/max-white.svg" alt="">В MAX</a>
+        <a data-landing-platform="telegram" href="https://t.me/Recipeboibot?start=collection"><img width="24" height="24" src="/brand/telegram.svg" alt="">В Telegram</a>
       </div>`;
 
 // Fail closed when the shared landing's measurement contract changes. Keep this

@@ -7,9 +7,9 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="yandex-metrika-counter" content="{{counter}}">
   <title>Твои рецепты — от идеи на ужин до списка покупок</title>
-  <meta name="description" content="Найди блюдо среди тысячи рецептов, добавь свои из видео, фото и сообщений. Собери личную коллекцию, меню на неделю и список покупок в Telegram или MAX.">
+  <meta name="description" content="Найди блюдо среди тысячи рецептов, добавь свои из видео, фото и сообщений. Собери личную коллекцию, меню на неделю и список покупок в MAX или Telegram.">
   <meta property="og:title" content="Твои рецепты — все любимые блюда в одном месте">
-  <meta property="og:description" content="Бот в Telegram и MAX поможет решить, что приготовить, сохранит твои рецепты и соберёт список покупок.">
+  <meta property="og:description" content="Бот в MAX и Telegram поможет решить, что приготовить, сохранит твои рецепты и соберёт список покупок.">
   <meta property="og:image" content="https://dishfinder.ru/assets/dinner/pasta-tomato.jpg">
   <link rel="icon" type="image/webp" href="/assets/recipe-bot-avatar-v3.webp">
   <link rel="preload" href="/my-recipes/display.woff2" as="font" type="font/woff2" crossorigin>
@@ -46,7 +46,7 @@
         <p class="lead">Бот «Твои рецепты» поможет выбрать блюдо, сохранит любимые рецепты и&nbsp;соберёт список покупок на&nbsp;неделю.</p>
         <div class="hero-actions">
           <a class="btn primary" href="#start" data-messenger-picker>Попробовать бесплатно <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
-          <span>В Telegram или MAX · 7 дней без карты</span>
+          <span>В MAX или Telegram · 7 дней без карты</span>
         </div>
       </div>
       <div class="art" aria-label="Пример личной коллекции">
@@ -118,7 +118,7 @@
     <section class="wrap faq" id="questions" aria-labelledby="questions-title">
       <h2 id="questions-title">Остались вопросы?</h2>
       <div>
-        <details><summary>Где работает бот?</summary><p>В Telegram и MAX. Открой бота в удобном мессенджере и нажми «Начать». Устанавливать отдельное приложение не нужно.</p></details>
+        <details><summary>Где работает бот?</summary><p>В MAX и Telegram. Открой бота в удобном мессенджере и нажми «Начать». Устанавливать отдельное приложение не нужно.</p></details>
         <details><summary>Сколько это стоит?</summary><p>Поиск по каталогу бесплатный. В приложении можно включить пробный период на 7 дней без карты. За это время можно попробовать импорт рецептов, генерацию с помощью ИИ и список покупок.</p><p>Подписка стоит 159 ₽ за месяц, 319 ₽ за три месяца или 599 ₽ за год. В неё входит автоматическое составление меню на неделю. <a href="/offer.html">Условия оплаты</a></p></details>
         <details><summary>Что если рецепта нет в каталоге?</summary><p>Проверь название или попробуй поиск по продуктам. Если поиск по названию ничего не нашёл, бот предложит составить рецепт с помощью ИИ. Ты решаешь, создавать его или нет.</p></details>
         <details><summary>Из любого видео получится рецепт?</summary><p>Боту нужен доступ к ролику и достаточно информации о приготовлении. Если ссылка не открывается или в ролике не хватает деталей, пришли описание или скриншоты рецепта. Готовую карточку можно отредактировать.</p></details>
@@ -148,10 +148,10 @@
       <div class="catalog-choice" hidden>
         <img class="avatar" width="64" height="64" src="/assets/recipe-bot-avatar-v3.webp" alt="">
         <h2 id="catalog-title">Где открыть каталог?</h2>
-        <p>В Telegram нажми «Начать», затем «Открыть каталог». В MAX рецепты откроются сразу.</p>
+        <p>В MAX рецепты откроются сразу. В Telegram нажми «Начать», затем «Открыть каталог».</p>
         <div class="platforms">
-          <a data-landing-platform="telegram" data-catalog-link href="https://t.me/Recipeboibot?start=catalog"><img width="24" height="24" src="/brand/telegram.svg" alt="">В Telegram</a>
           <a data-landing-platform="max" data-catalog-link href="https://max.ru/id500912857935_bot?startapp=catalog"><img width="24" height="24" src="/brand/max-white.svg" alt="">В MAX</a>
+          <a data-landing-platform="telegram" data-catalog-link href="https://t.me/Recipeboibot?start=catalog"><img width="24" height="24" src="/brand/telegram.svg" alt="">В Telegram</a>
         </div>
       </div>
       <div class="recipe-choice" hidden>
@@ -160,8 +160,8 @@
           <h2 id="chosen-title">Забери рецепт в&nbsp;свою коллекцию</h2>
           <p id="chosen-name"></p>
           <div class="receive">
-            <button type="button" data-landing-platform="telegram"><img width="24" height="24" src="/brand/telegram.svg" alt="">Получить в Telegram</button>
             <button type="button" data-landing-platform="max"><img width="24" height="24" src="/brand/max-white.svg" alt="">Получить в MAX</button>
+            <button type="button" data-landing-platform="telegram"><img width="24" height="24" src="/brand/telegram.svg" alt="">Получить в Telegram</button>
           </div>
           <p class="handoff-status" role="status" aria-live="polite"></p>
           <a class="continue" hidden rel="noopener"></a>

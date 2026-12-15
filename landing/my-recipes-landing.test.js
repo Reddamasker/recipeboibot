@@ -38,6 +38,15 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
   assert.ok(!readFileSync('public/index.html','utf8').includes('/my-recipes/'));
 });
 
+test('MAX precedes Telegram in every picker and in the final links', () => {
+  const groups = [...html.matchAll(/<div class="(?:platforms|receive)">([\s\S]*?)<\/div>/g)];
+  assert.equal(groups.length, 4);
+  for (const [,group] of groups) {
+    assert.deepEqual([...group.matchAll(/data-landing-platform="(\w+)"/g)].map(m => m[1]), ['max','telegram']);
+  }
+  assert.ok(html.includes('В MAX рецепты откроются сразу. В Telegram'));
+});
+
 test('both messenger links work before analytics loads and keep the original tracking contract', () => {
   for (const [platform,url] of Object.entries({ telegram:'https://t.me/Recipeboibot', max:'https://max.ru/id500912857935_bot' })) {
     assert.equal(html.split('data-landing-platform="' + platform + '" href="' + url + '?start=collection"').length, 3);
