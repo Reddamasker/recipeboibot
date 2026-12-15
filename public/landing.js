@@ -12,18 +12,6 @@
       if (event.target === picker) picker.close();
     });
   }
-  const menu = el('lp-menu-toggle');
-  const navigation = el('lp-navigation');
-  if (menu && navigation) {
-    const closeMenu = () => { menu.setAttribute('aria-expanded', 'false'); navigation.classList.remove('is-open'); };
-    menu.addEventListener('click', () => {
-      const open = menu.getAttribute('aria-expanded') !== 'true';
-      menu.setAttribute('aria-expanded', String(open));
-      navigation.classList.toggle('is-open', open);
-    });
-    navigation.addEventListener('click', (event) => { if (event.target.closest('a')) closeMenu(); });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') { closeMenu(); menu.focus(); } });
-  }
   const showcase = root.querySelector('.lp-showcase');
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   const replay = el('lp-flow-replay');

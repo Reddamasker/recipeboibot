@@ -39,7 +39,8 @@ export function start(visitId) {
     const summary=node.closest('summary');if(summary&&section==='faq'){const i=[...root.querySelectorAll('#questions summary')].indexOf(summary);return i>=0&&i<6?'faq_'+i:'area';}
     const a=node.closest('a');
     if(a){const p=a.dataset.landingPlatform,url=new URL(a.href,location.origin);if(p==='max'||url.pathname==='/open/recipe-bot/max')return'max';if(url.searchParams.get('start')==='feedback')return'feedback';if(p==='telegram'||url.hostname==='t.me'||url.pathname.startsWith('/landing/go/'))return'telegram';if(url.pathname==='/recipes')return'catalog';if(['/offer.html','/privacy.html'].includes(url.pathname))return'legal';if(url.hash==='#pricing')return'pricing';return'navigation';}
-    if(node.closest('#lp-flow-replay'))return'replay';if(node.closest('#lp-menu-toggle'))return'menu';return'area';
+    if(node.closest('#lp-flow-replay'))return'replay';
+    return'area';
   }
   root.addEventListener('click',event=>{
     if(!visible()||!event.isTrusted||!(event.target instanceof Element)||event.target.closest('input,textarea,select,[contenteditable]'))return;

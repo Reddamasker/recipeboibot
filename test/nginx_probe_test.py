@@ -51,6 +51,18 @@ class NginxProbeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             self.check_config(lambda: ports.stage('server {\n    listen 80;\n}', Path(name)))
 
+    def test_landing_verifies_each_tls_port_on_its_selected_address(self):
+        for port in (443, 8443):
+            with patch.object(landing, 'local_https_addresses', return_value=['127.0.0.1', '192.0.2.1']), \
+                 patch.object(landing, 'read_origin', side_effect=[RuntimeError('TLS'), b'old', b'new']) as read:
+                host = landing.select_origin(b'old', port)
+                self.assertEqual(host, '192.0.2.1')
+                landing.verify_release(host, b'new', port)
+                read.assert_called_with(host, port)
+            with patch.object(landing, 'local_https_addresses', return_value=[]):
+                with self.assertRaises(RuntimeError):
+                    landing.select_origin(port=port)
+
     def test_landing(self):
         self.check_config(lambda: landing.verify_staging('', '}\n', b'document'))
 

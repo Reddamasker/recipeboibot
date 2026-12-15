@@ -3,9 +3,13 @@ import argparse
 import base64
 import hashlib
 import http.client
+import ipaddress
+import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -17,6 +21,80 @@ SITE = Path('/etc/nginx/sites-available/dishfinder.ru')
 BASE = Path('/var/www/dishfinder-landing')
 HOST = 'dishfinder.ru'
 PROBE = 'Dishfinder preview verification'
+HTTPS_PORT = 443
+
+
+def local_https_addresses(port):
+    # ss reports an address per bound socket. Wildcards may serve different
+    # virtual hosts on loopback and on the machine's interface addresses.
+    result = subprocess.run(['ss', '-H', '-ltn', f'sport = :{port}'],
+                            check=True, capture_output=True, text=True)
+    addresses = []
+    wildcard = set()
+    for row in result.stdout.splitlines():
+        host = row.split()[3].rsplit(':', 1)[0].strip('[]')
+        if host in ('*', '0.0.0.0', '::'):
+            if host != '::':
+                wildcard.add(4)
+            if host != '0.0.0.0':
+                wildcard.add(6)
+        else:
+            addresses.append(str(ipaddress.ip_address(host)))
+    if wildcard:
+        interfaces = subprocess.run(['ip', '-j', 'addr', 'show'], check=True, capture_output=True, text=True)
+        for interface in json.loads(interfaces.stdout):
+            for entry in interface.get('addr_info', []):
+                ip = ipaddress.ip_address(entry['local'])
+                if ip.version in wildcard and not ip.is_link_local:
+                    addresses.append(str(ip))
+    return list(dict.fromkeys(addresses))
+
+
+def read_origin(address, port):
+    connection = http.client.HTTPSConnection(HOST, port, timeout=8)
+    try:
+        with socket.create_connection((address, port), timeout=5) as tcp:
+            connection.sock = ssl.create_default_context().wrap_socket(tcp, server_hostname=HOST)
+            connection.request('GET', '/', headers={'Host': HOST, 'User-Agent': PROBE})
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError(f'HTTP {response.status}')
+            return response.read()
+    except (OSError, http.client.HTTPException) as error:
+        raise RuntimeError(str(error)) from error
+    finally:
+        connection.close()
+
+
+def select_origin(expected=None, port=HTTPS_PORT):
+    failures = []
+    for address in local_https_addresses(port):
+        try:
+            body = read_origin(address, port)
+        except RuntimeError as error:
+            failures.append(f'{address} ({error})')
+            continue
+        matches = body == expected if expected is not None else b'<div id="landing"' in body
+        if matches:
+            print(f'Verified {HOST}:{port} on {address}.', flush=True)
+            return address
+        failures.append(f'{address} (different landing document)')
+    details = '; '.join(failures) or f'no listening socket on port {port}'
+    raise RuntimeError(f'HTTPS origin for {HOST} unavailable: {details}')
+
+
+def verify_release(address, expected, port):
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            if read_origin(address, port) == expected:
+                return
+            detail = 'different landing document'
+        except RuntimeError as error:
+            detail = str(error)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'HTTPS verification on {address} failed: {detail}')
+        time.sleep(0.2)
 
 
 def request(port, path, method='GET'):
@@ -58,20 +136,6 @@ def atomic_site(data):
     os.replace(temp, SITE)
 
 
-def verify_public_documents(document):
-    for port in (443, 8443):
-        for _ in range(30):
-            result = subprocess.run([
-                'curl', '-fsS', '--max-time', '3', '--noproxy', '*',
-                '--resolve', f'{HOST}:{port}:127.0.0.1', '-A', PROBE, f'https://{HOST}:{port}/'
-            ], stdout=subprocess.PIPE)
-            if result.returncode == 0 and result.stdout == document:
-                break
-            time.sleep(0.2)
-        else:
-            raise RuntimeError(f'New HTTPS document did not become visible on port {port}')
-
-
 def verify_staging(measurement, tail, document):
     with tempfile.TemporaryDirectory(prefix='dishfinder-landing-probe-') as name:
         directory = Path(name)
@@ -104,7 +168,7 @@ def verify_staging(measurement, tail, document):
             proc.wait(timeout=10)
 
 
-def publish(args):
+def publish(args, origin=None):
     previous = SITE.read_bytes()
     config = previous.decode()
     block = '    location / {\n        proxy_pass http://127.0.0.1:3087;'
@@ -159,6 +223,8 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
     print('Isolated Nginx routing, campaign and Mini App checks passed.', flush=True)
     if not args.apply:
         return
+    # Check the same local TLS listeners before and after the switch.
+    origins = {443: origin or select_origin(), 8443: select_origin(port=8443)}
     if SITE.read_bytes() != previous:
         raise RuntimeError('Active site changed during staging')
     backup = release / 'previous-site.conf'
@@ -169,7 +235,8 @@ map "$request_method:$http_origin:$http_x_hero_exposure" $dishfinder_hero_valid 
         atomic_site(candidate.encode())
         subprocess.run(['nginx', '-t'], check=True)
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
-        verify_public_documents(document)
+        for port, address in origins.items():
+            verify_release(address, document, port)
         next_cron = cron.with_name('.dishfinder-hero-report-new')
         next_cron.write_text(f'*/5 * * * * root /usr/bin/flock -n /run/lock/dishfinder-hero-report.lock /usr/bin/python3 {reporter} --html {report} >/dev/null\n')
         next_cron.chmod(0o644)
