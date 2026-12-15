@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
+import { DatabaseSync } from 'node:sqlite';
 import { buildMyRecipes } from '../scripts/build-my-recipes.js';
 import { SUBSCRIPTION_PLANS } from '../src/plans.js';
 
@@ -19,7 +20,10 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
   for (const [,id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes('id="' + id + '"'), id);
   const items = JSON.parse(readFileSync('src/dinner-catalog.json','utf8'))
     .concat(JSON.parse(readFileSync('src/cuisine-catalog.json','utf8')));
-  for (const [,id] of html.matchAll(/href="\/recipes\/([a-z0-9-]+)"/g)) {
+  assert.doesNotMatch(html, /href="\/recipes\//);
+  const links = [...html.matchAll(/href="#start" data-recipe="([a-z0-9-]+)"/g)];
+  assert.deepEqual(links.map(match => match[1]), ['pasta-tomato','baked-syrniki','jp-salmon-teriyaki','ru-olivier','apple-charlotte-kefir']);
+  for (const [,id] of links) {
     assert.ok(html.includes('/assets/dinner/' + id + '.jpg'));
     if (id !== 'pasta-tomato') assert.ok(items.some(item => item.id === id), id);
   }
@@ -45,4 +49,107 @@ test('both messenger links work before analytics loads and keep the original tra
   }
   assert.match(files['landing-metrika.js'], /landing_picker_dismiss/);
   assert.match(files['landing-metrika.js'], /landing_picker_select/);
+});
+
+test('a card requests only the chosen dish and messenger, ignores stale replies and allows retry', async () => {
+  const element = (dataset = {}) => ({
+    dataset, classList: { toggle() {} }, setAttribute() {},
+    removeAttribute(key) { delete this[key]; },
+    addEventListener(name, fn) { this[name] = fn; },
+    querySelector(key) { return this[key] ||= element(); }
+  });
+  const cards = [...html.matchAll(/data-recipe="([^"]+)"/g)].map(([, recipe]) => element({recipe}));
+  const picker = element(), choice = picker.querySelector('.recipe-choice');
+  picker.showModal = () => { picker.open = true; };
+  const close = () => { picker.open = false; picker.close(); };
+  const buttons = ['telegram', 'max'].map(landingPlatform => element({landingPlatform}));
+  choice.querySelectorAll = () => buttons;
+  const document = {
+    visibilityState: 'visible', getElementById: () => picker, querySelectorAll: () => cards,
+    dispatchEvent() {}
+  };
+  const requests = [], opened = [], events = [];
+  const sessionId = 'a'.repeat(32), flowId = 'b'.repeat(32);
+  const window = { addEventListener() {}, recipeLandingVisitId: flowId,
+    RecipeAnalytics: {sessionId, event: name => events.push(name), flushBeforeNavigate() {}} };
+  const location = {search: '?campaign=ad1&utm_term=private', assign: url => opened.push(url)};
+  const fetch = (path, options) => new Promise(resolve => requests.push({
+    path, options, body: JSON.parse(options.body),
+    reply: url => resolve({ ok: true, json: async () => ({url, flowId}) })
+  }));
+  new Script(files['page.js']).runInNewContext({
+    document, window, location, fetch, performance, URLSearchParams, URL, Event, AbortController, setTimeout, clearTimeout
+  });
+  const tap = el => el.click({isTrusted: true, preventDefault() {}});
+  const token = '?start=ch_m_' + 't'.repeat(24);
+  for (const card of cards) for (const button of buttons) {
+    tap(card);
+    assert.equal(requests.length, opened.length);
+    const result = tap(button);
+    await tap(button);
+    assert.equal(requests.length, opened.length + 1);
+    const {path, options, body, reply} = requests.at(-1), platform = button.dataset.landingPlatform;
+    assert.equal(path, '/api/catalog-handoff');
+    assert.equal(options.headers['x-catalog-request'], '1');
+    assert.deepEqual(body, {flowId, sessionId, campaign: 'ad1', recipeId: card.dataset.recipe, platform, visible: true});
+    const url = (platform === 'max' ? 'https://max.ru/id500912857935_bot' : 'https://t.me/Recipeboibot') + token;
+    reply(url);
+    await result;
+    assert.equal(opened.at(-1), url);
+    assert.equal(choice.querySelector('.continue').href, url);
+    close();
+  }
+  tap(cards[0]);
+  const stale = tap(buttons[0]);
+  close();
+  assert.equal(requests.at(-1).options.signal.aborted, true);
+  tap(cards[1]);
+  requests.at(-1).reply('https://t.me/Recipeboibot' + token);
+  await stale;
+  const failed = tap(buttons[0]);
+  requests.at(-1).reply('https://example.org/Recipeboibot' + token);
+  await failed;
+  assert.equal(opened.length, 10);
+  assert.equal(events.at(-1), 'catalog_handoff_error');
+  assert.equal(choice.querySelector('.continue').hidden, true);
+  assert.equal(buttons[0].disabled, false);
+  const retry = tap(buttons[1]);
+  requests.at(-1).reply('https://max.ru/id500912857935_bot' + token);
+  await retry;
+  assert.equal(opened.length, 11);
+  assert.equal(events.at(-1), 'catalog_handoff_ready');
+});
+
+test('card report isolates attributed, external, mature visits and counts confirmed outcomes only once', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE landing_visits(id, campaign, opened_at);
+      CREATE TABLE catalog_journey_visits(flow_id, session_id, internal, local_origin);
+      CREATE TABLE product_events(flow_id, subject, step, event, duration_ms, detail_json, created_at);
+      CREATE TABLE catalog_journey_outcomes(flow_id, platform, event, duration_ms, created_at);
+      INSERT INTO landing_visits VALUES
+        ('external','ads','2025-01-01T00:00:00.000Z'),('owner','ads','2025-01-01T00:00:00.000Z'),
+        ('new','ads',strftime('%Y-%m-%dT%H:%M:%fZ','now')), ('other','social','2025-01-01T00:00:00.000Z');
+      INSERT INTO catalog_journey_visits SELECT id, 'session', id='owner', 1 FROM landing_visits;
+      INSERT INTO product_events SELECT id, 'v:session', 'catalog', 'catalog_save_intent', NULL, '{}',opened_at FROM landing_visits;
+      INSERT INTO product_events SELECT landing_visits.id,'v:session','catalog','catalog_platform_selected',NULL,
+        json_object('platform',value),opened_at FROM landing_visits, json_each('["telegram","telegram","max"]');
+      INSERT INTO catalog_journey_outcomes VALUES
+        ('external','max','catalog_bot_started',NULL,'2025-01-01T00:03:00.000Z'),
+        ('external','max','catalog_recipe_saved',NULL,'2025-01-01T00:04:00.000Z'),
+        ('external','telegram','catalog_recipe_saved',NULL,'2025-01-02T00:04:00.000Z');
+    `);
+    const report = db.prepare(readFileSync('scripts/my-recipes-cards.sql','utf8'));
+    const rows = Object.fromEntries(report.all({campaign:'ads'}).map(row => [row.platform,row]));
+    assert.equal(rows.all.card_opened, 1);
+    assert.equal(rows.all.selected, 1);
+    assert.equal(rows.all.mean_link_ms, null);
+    assert.equal(rows.telegram.selected, 1);
+    assert.equal(rows.telegram.saves_confirmed, 0);
+    assert.equal(rows.max.starts_confirmed, 1);
+    assert.equal(rows.max.saves_confirmed, 1);
+    assert.deepEqual(report.all({campaign:'absent'}), []);
+    assert.deepEqual(report.all({since:'2025-02-01T00:00:00.000Z'}), []);
+  } finally { db.close(); }
 });

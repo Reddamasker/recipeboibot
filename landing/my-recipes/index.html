@@ -52,7 +52,7 @@
       <div class="art" aria-label="Пример личной коллекции">
         <div class="print salad" aria-hidden="true"><img src="/assets/dinner/egg-salad.jpg" alt="" width="1254" height="1254"></div>
         <div class="print buns" aria-hidden="true"><img src="/assets/dinner/cinnamon-rolls.jpg" alt="" width="403" height="403"></div>
-        <a class="print pasta" href="/recipes/pasta-tomato" aria-label="Открыть рецепт пасты с томатами и сыром">
+        <a class="print pasta" href="#start" data-recipe="pasta-tomato" aria-label="Получить рецепт пасты с томатами и сыром в боте">
           <img src="/assets/dinner/pasta-tomato.jpg" fetchpriority="high" alt="Паста с томатами и тёртым сыром" width="1254" height="1254">
           <span class="tape" aria-hidden="true"></span>
           <span class="recipe-title">Паста с томатами и сыром</span>
@@ -139,10 +139,25 @@
   <dialog id="lp-messenger-picker" aria-labelledby="picker-title">
     <div class="picker">
       <form method="dialog"><button aria-label="Закрыть" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      <div class="general-choice">
       <img class="avatar" width="64" height="64" src="/assets/recipe-bot-avatar-v3.webp" alt="">
       <h2 id="picker-title">Где открыть бота?</h2>
       <p>Выбери удобный мессенджер</p>
       {{platforms}}
+      </div>
+      <div class="recipe-choice" hidden>
+        <img class="chosen-photo" width="460" height="210" alt="">
+        <div class="chosen-copy">
+          <h2 id="chosen-title">Забери рецепт в&nbsp;свою коллекцию</h2>
+          <p id="chosen-name"></p>
+          <div class="receive">
+            <button type="button" data-landing-platform="telegram"><img width="24" height="24" src="/brand/telegram.svg" alt="">Получить в Telegram</button>
+            <button type="button" data-landing-platform="max"><img width="24" height="24" src="/brand/max-white.svg" alt="">Получить в MAX</button>
+          </div>
+          <p class="handoff-status" role="status" aria-live="polite"></p>
+          <a class="continue" hidden rel="noopener"></a>
+        </div>
+      </div>
     </div>
   </dialog>
 </body>
