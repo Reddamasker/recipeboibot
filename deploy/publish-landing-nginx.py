@@ -72,7 +72,7 @@ def verify_public_documents(document):
             raise RuntimeError(f'New HTTPS document did not become visible on port {port}')
 
 
-def verify_staging(measurement, tail, document):
+def verify_staging(measurement, tail, document, verify_extra=None):
     with tempfile.TemporaryDirectory(prefix='dishfinder-landing-probe-') as name:
         directory = Path(name)
         # A standalone nginx -t also initializes temp paths. Keep all five outside the live tree.
@@ -96,6 +96,8 @@ def verify_staging(measurement, tail, document):
                 except ConnectionRefusedError:
                     time.sleep(0.1)
             check_routes(lambda p, m='GET': request(18967, p, m), document)
+            if verify_extra:
+                verify_extra(18967)
             status, headers, _ = request(18967, '/api/dashboard/hero-ab')
             assert status == 302 and '/dashboard?campaign=' in headers.get('location','')
             assert b'/api/dashboard/hero-ab' in request(18967, '/dashboard')[2]
