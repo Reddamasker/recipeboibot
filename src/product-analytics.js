@@ -2,6 +2,8 @@ import { productContext as context, markProductError } from './product-context.j
 import { randomUUID } from 'node:crypto';
 import { catalogGenerationReport, validCatalogGenerationReport } from './catalog-generation-report.js';
 import { chatCatalogReport, validChatCatalogReport } from './chat-catalog-analytics.js';
+import { validPickAction, pickReport, validPickReport } from './recipe-pick-analytics.js';
+import { picksEnabled } from './recipe-picks.js';
 import { validFilterAction, filterReport, validFilterReport } from './catalog-filter-analytics.js';
 import { db } from './db.js';
 import { config } from './config.js';
@@ -12,7 +14,7 @@ import { catalogDetailPublicEvents, catalogDetailEventFields } from './catalog-d
 import { workspaceClientEvents, workspaceEventFields, workspaceSavedFields, workspaceReport, validWorkspaceReport } from './workspace-analytics.js';
 
 // No message text, queries, URLs, credentials, or provider payloads belong here.
-export const clientEvents = ['screen_view', 'step_submit', 'plan_selected', 'checkout_clicked', 'provider_opened', 'client_error', 'request_started', 'request_visible', 'request_preview_visible', 'telemetry_health', 'telemetry_receipt', 'filter_action', 'welcome_path', ...workspaceClientEvents];
+export const clientEvents = ['screen_view', 'step_submit', 'plan_selected', 'checkout_clicked', 'provider_opened', 'client_error', 'request_started', 'request_visible', 'request_preview_visible', 'telemetry_health', 'telemetry_receipt', 'filter_action', 'welcome_path', ...(picksEnabled?['pick_action']:[]), ...workspaceClientEvents];
 const benefitsEvents = ['benefits_view', 'benefits_close', 'benefits_cta'];
 export const publicEvents = ['catalog_list', 'catalog_search', 'catalog_empty', 'catalog_filter', 'catalog_open', 'catalog_favorite_add', 'catalog_favorite_remove', 'catalog_share', 'catalog_print', ...benefitsEvents, ...catalogJourneyPublicEvents, ...catalogDetailPublicEvents, 'client_error', 'telemetry_health'];
 import { validWelcomeEvent, welcomePathReport, validWelcomePaths } from './welcome-path-analytics.js';
@@ -48,6 +50,7 @@ export const workspaceTrackingSince = () => db.prepare("SELECT value FROM produc
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
 const smartPlanTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='smart_plan_since'").get().value;
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('import_queue_since',?)").run(new Date().toISOString());
+if(picksEnabled)db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('picks_since',?)").run(new Date().toISOString());
 let writeFailures = 0;
 export function recordProduct(userId, event, { id = randomUUID(), visitor = null, step = 'other', flowId = null, durationMs = null, detail = {}, at = new Date().toISOString() } = {}) {
   try {
@@ -73,6 +76,10 @@ export function acceptProductEvents(userId, input) {
     if(row.event==='welcome_path'){
       if(!userId || !validWelcomeEvent(row))return invalid();
       detail.goal=row.goal; detail.phase=row.phase;
+    }
+    if(row.event==='pick_action'){
+      if(!userId||!validPickAction(row))return invalid();
+      detail.phase=row.phase;
     }
     if(row.event==='filter_action'){
       if(!userId||!validFilterAction(row))return invalid();
@@ -184,6 +191,7 @@ export function validProductReport(value, { legacy = false } = {}) {
   if (value.latency != null && !validLatencyReport(value.latency)) return false;
   if (value.catalogGeneration != null && !validCatalogGenerationReport(value.catalogGeneration)) return false;
   if (value.chatCatalog != null && !validChatCatalogReport(value.chatCatalog)) return false;
+  if (value.recipePicks != null && !validPickReport(value.recipePicks))return false;
   if (value.catalogFilters != null && !validFilterReport(value.catalogFilters)) return false;
   if (value.appEntry != null) {
     const r=value.appEntry,t=r.timing;
@@ -471,6 +479,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     if(!errorGroups.has(key))errorGroups.set(key,{step:r.step,code,version,count:0});errorGroups.get(key).count++;
   }
   const chatCatalog=chatCatalogReport(events,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='chat_catalog_since'").get()?.value,at,detail);
+  const recipePicks=picksEnabled?pickReport(eventsByStep.get('other')||[],db.prepare("SELECT value FROM product_analytics_metadata WHERE key='picks_since'").get()?.value,at,detail):null;
   const catalogFilters=filterReport(eventsByStep.get('other')||[],db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_filters_since'").get()?.value,at,detail);
   const pathSince = db.prepare("SELECT value FROM product_analytics_metadata WHERE key='welcome_paths_since'").get().value;
   const pathImports = snapshot.welcomeImports ??= db.prepare(`SELECT j.user_id,j.created_at AS started,r.created_at AS saved
@@ -492,7 +501,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     p95:percentile(guideEvents.filter(r=>r.event==='screen_view' && Number.isInteger(r.duration_ms)).map(r=>r.duration_ms),.95)};
   return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
-    imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,
+    imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,...(recipePicks?{recipePicks}:{}),
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };

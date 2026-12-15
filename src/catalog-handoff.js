@@ -1,4 +1,5 @@
 import { db, getRecipe, saveDinnerRecipe } from './db.js';
+import { reviewedRecipe } from './recipe-picks.js';
 import { catalogRecipe } from './web-catalog.js';
 import { SEED_RECIPES } from './dinner.js';
 import { publicCatalogRecipes } from './public-catalog.js';
@@ -50,11 +51,12 @@ export function latestPublicCatalogRecipe(userId) {
 }
 
 export function saveCatalogRecipeForUser(userId, catalogId, { flowId = null } = {}) {
-  if (typeof catalogId !== 'string' || !catalogRecipe(catalogId)) throw invalid('Рецепт больше не доступен в каталоге', 404);
+  const pick=typeof catalogId==='string' && reviewedRecipe(catalogId);
+  if (typeof catalogId !== 'string' || (!pick && !catalogRecipe(catalogId))) throw invalid('Рецепт больше не доступен в каталоге', 404);
   if (!db.prepare('SELECT 1 FROM users WHERE id=?').get(userId)) throw invalid('Пользователь не найден', 404);
   // Reuse the original authored recipe and its stable key, also used by dinner
   // saving. A public catalog projection must never become an AI import input.
-  const trusted = publicCatalogRecipes().find(recipe => recipe.id === `seed:${catalogId}`);
+  const trusted = publicCatalogRecipes().find(recipe => recipe.id === `seed:${catalogId}`) || pick;
   if (!trusted) throw invalid('Рецепт больше не доступен в каталоге', 404);
   const safeFlow = typeof flowId === 'string' && /^[A-Za-z0-9_-]{16,80}$/.test(flowId) ? flowId : null;
   db.exec('SAVEPOINT save_public_catalog_recipe');

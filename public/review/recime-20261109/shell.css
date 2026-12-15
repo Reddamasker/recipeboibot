@@ -244,3 +244,30 @@ body:has(.review-shell){background:var(--review-bg)}
 .review-shell .r-list .r-collection-tile{border-bottom:1px solid var(--review-line)}
 .review-shell .r-list .r-collection-tile>.r-book{border-bottom:0}
 .review-shell .r-breadcrumb [data-review="manage-book"]{width:auto;min-height:44px;padding:0 8px;font-size:14px}
+
+/* Dish-name comparison, returned only by the authenticated test search. */
+.rp-list{display:grid;gap:12px;padding:4px 0 24px;color:var(--review-ink);text-align:left}
+.rp-list h2{margin:0;font:700 23px/1.2 ReviewBitter,serif;letter-spacing:-.4px}
+.rp-list>p{margin:-6px 0 3px;color:#63576a;font-size:13px}
+.rp-list .rp-card{width:100%;display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 8px;padding:15px;text-align:left;background:var(--review-paper);border:1px solid var(--review-line);border-radius:20px;box-shadow:0 3px 8px #30253707;color:inherit;white-space:normal;height:auto}
+.rp-list .rp-card:first-of-type{border-color:var(--review-accent)}
+.rp-rank,.rp-score{font-size:14px;font-weight:700;color:var(--review-accent)}
+.rp-card:first-of-type .rp-rank{color:#fff;background:var(--review-accent);padding:5px 10px;border-radius:20px;justify-self:start}
+.rp-score{font-size:21px;font-variant-numeric:tabular-nums}
+.rp-score small{font-size:12px;font-weight:500;color:#66586e}
+.rp-info,.rp-why,.rp-bottom{grid-column:1/-1}
+.rp-info{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:12px;overflow-wrap:anywhere}
+.rp-info img{display:block;width:76px;height:82px;object-fit:cover;border-radius:13px;background:var(--review-soft)}
+.rp-info strong{display:block;font:700 17px/1.22 ReviewBitter,serif}
+.rp-by,.rp-stats,.rp-bottom{font-size:12px;line-height:1.45;display:block;margin-top:4px;font-weight:500}
+.rp-by{color:#65586e}.rp-stats{font-variant-numeric:tabular-nums}
+.rp-why{padding:12px 13px;background:var(--review-highlight);border-radius:13px;font-size:13px;line-height:1.5;font-weight:400}
+.rp-why b{display:block;margin-bottom:3px}
+.rp-bottom{margin:0;display:flex;justify-content:space-between;color:#685772}
+.rp-bottom span:last-child{font-weight:700;color:var(--review-accent)}
+.rp-list details{color:#62566a;font-size:13px;line-height:1.5}
+.rp-list summary{cursor:pointer;padding:8px 0;font-weight:600}
+.rp-list [data-review="pick-more"]{border:1px solid var(--review-accent);border-radius:16px;padding:14px;color:var(--review-accent);background:var(--review-paper);font-size:15px;font-weight:650}
+.rp-list #rp-extra[hidden]{display:none}
+.rp-list button:focus-visible{outline:3px solid var(--review-ink);outline-offset:2px}
+@media(max-width:350px){.rp-info{grid-template-columns:56px minmax(0,1fr);gap:9px}.rp-info img{width:56px;height:68px}.rp-list .rp-card{padding:12px}}

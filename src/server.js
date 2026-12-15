@@ -61,6 +61,7 @@ import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters 
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
 import { telegramOpenDocument } from './telegram-open.js';
+import { picksEnabled, lookupPicks, pickDetail } from './recipe-picks.js';
 import { catalogSearch, catalogRecipe, catalogDaily, catalogPreview } from './web-catalog.js';
 import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser } from './catalog-handoff.js';
 import { publicCatalogRecipes } from './public-catalog.js';
@@ -233,10 +234,21 @@ async function api(request, response, url) {
       throw error;
     }
   }
+  if (picksEnabled && request.method==='GET' && url.pathname.startsWith('/api/recipe-pick/')) {
+    const card=pickDetail(url.pathname.slice('/api/recipe-pick/'.length));
+    return card ? json(response,200,card) : json(response,404,{error:'Рецепт недоступен'});
+  }
   if (url.pathname === '/api/catalog-name-search' && request.method === 'GET') {
     const query = String(url.searchParams.get('q') || '').trim();
-    const result = catalogSearch(url.searchParams);
-    if (!result.total && validDishName(query) && [...url.searchParams.keys()].every(k=>['q','page'].includes(k))) {
+    const picks = picksEnabled ? lookupPicks(url.searchParams) : null;
+    const result = catalogSearch(url.searchParams,picks);
+    if (picksEnabled) {
+      result.picks = picks;
+      const flowId=request.headers['x-recipe-flow'];
+      if (/^[a-f0-9-]{36}$/i.test(flowId||'') && query && Number(url.searchParams.get('page')||1)===1)
+        recordProduct(user.id,'pick_response',{step:'other',flowId,detail:{phase:picks?'prepared':result.total?'catalog':'empty'}});
+    }
+    if (!picks && !result.total && validDishName(query) && [...url.searchParams.keys()].every(k=>['q','page'].includes(k))) {
       const ref = offerForMissingDish(user.id, query);
       result.generation = {ref, ...generationView(user.id,ref)};
     }

@@ -651,7 +651,39 @@
         '<p>Попробуй изменить запрос или условия подбора.</p>')+
       '<button type="button" class="d-edit" data-review="discovery-edit">Изменить условия</button></div>';
   }
-  function catalogContent(){if(ui.catalogError)return `<div class="r-error"><p>${esc(ui.catalogError)}</p>${button('retry-catalog','Попробовать ещё раз','plus')}</div>`;if(ui.catalogBusy)return '<p class="r-empty-library" role="status">Загружаем рецепты…</p>';const list=ui.catalog?.recipes||[];if(!list.length)return noResults();if(ui.catalogQuery||ui.catalogFilter||hasDiscovery())return `<p class="d-result-count" role="status">Найдено: ${ui.catalog.total}. Страница ${ui.catalog.page} из ${ui.catalog.pages}</p><div class="r-grid">${list.map(r=>`<button class="r-book" data-review="catalog-recipe" data-recipe-id="${esc(r.id)}"><img class="r-recipe-cover" src="${safeImage(r.image)}" alt="" loading="lazy"><span><strong>${esc(r.title)}</strong><small>${r.minutes} мин</small></span></button>`).join('')}</div>${ui.catalog.pages>1?`<div class="d-pagination"><button type="button" data-review="catalog-prev" ${ui.catalog.page<=1?'disabled':''}>Назад</button><button type="button" data-review="catalog-next" ${ui.catalog.page>=ui.catalog.pages?'disabled':''}>Дальше</button></div>`:''}`;const r=ui.catalog.daily?.recipe;if(!r)return '<p class="r-empty-library">Рецепт дня пока недоступен</p>';return `<article class="r-feature"><p class="r-script">Рецепт дня</p><h2>${esc(r.title)}</h2><p class="r-feature-meta"><span>Твои рецепты</span><span>·</span><span>${r.minutes} мин</span><span>·</span><span>${num(r.servings||2,['порция','порции','порций'])}</span></p><p class="r-feature-description">${esc(r.description||'Простой рецепт из нашей коллекции. Сохрани и приготовь, когда захочется.')}</p><div class="r-feature-photo"><button data-review="catalog-recipe" data-recipe-id="${esc(r.id)}" aria-label="Открыть ${esc(r.title)}"><img src="${safeImage(r.image)}" alt="${esc(r.title)}"></button><div class="r-feature-actions">${button('catalog-share','Поделиться','share','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Поделиться рецептом"`)}${button('catalog-save','Сохранить','bookmark','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Сохранить рецепт"`)}</div></div></article>`;}
+  function pickEvent(phase,entry=ui.pickFlow,element=null){
+    if(!entry)return;
+    const data={phase,flowId:entry.id};
+    if(element)RecipeAnalytics?.observe(element,'pick_action','other',{...data,...(phase==='visible'?{_started:entry.started}:{})});
+    else RecipeAnalytics?.event('pick_action','other',data);
+  }
+  function pickPosition(id){
+    if(!ui.catalog?.picks||!ui.pickFlow||ui.section!=='discover')return null;
+    const index=ui.catalog.picks.items.findIndex(r=>r.id===id);
+    return index>=0?String(index+1):ui.catalog.recipes.some(r=>r.id===id)?'Other':null;
+  }
+  const pickNumber=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+  const pickCount=(n,forms)=>num(n,forms).replace(String(n),pickNumber(n));
+  function pickList(picks){
+    const cards=picks.items.map((r,i)=>{
+      const stats=r.votes
+        ?pickNumber(r.rating)+' из 5 · '+pickCount(r.votes,['оценка','оценки','оценок'])
+        :pickCount(r.views,['просмотр','просмотра','просмотров'])+(r.likes==null?'':' · '+pickCount(r.likes,['лайк','лайка','лайков']));
+      return '<button type="button" class="rp-card" data-review="catalog-recipe" data-recipe-id="'+esc(r.id)+'">'+
+        '<span class="rp-rank">'+(i===0?'Наш выбор':(i+1)+' место')+'</span><span class="rp-score">'+pickNumber(r.score)+' <small>из 100</small></span>'+
+        '<span class="rp-info"><img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+safeImage(r.photo)+'"><span><strong>'+esc(r.title)+'</strong><span class="rp-by">'+esc(r.author)+' · '+esc(r.platform)+'</span><span class="rp-stats">'+esc(stats)+'</span></span></span>'+
+        (i===0?'<span class="rp-why"><b>Почему этот рецепт</b>'+esc(picks.reason)+'</span>':'')+
+        '<span class="rp-bottom"><span>'+r.minutes+' мин</span><span>Открыть рецепт</span></span></button>';
+    }).join('');
+    const dates=picks.items.map(r=>r.date).sort();
+    const date=d=>d.split('-').reverse().join('.');
+    const period=dates[0]===dates[2]?date(dates[0]):date(dates[0])+' – '+date(dates[2]);
+    return '<section class="rp-list" aria-label="Сравнение рецептов"><h2>Три рецепта на выбор</h2>'+
+      '<p role="status">Сравнили '+num(picks.compared,['рецепт','рецепта','рецептов'])+' · '+num(picks.sources,['источник','источника','источников'])+'</p>'+
+      cards+'<details><summary>Как посчитан рейтинг</summary><p>При полных данных отклик аудитории даёт 50% оценки, просмотры — 30%, подробность инструкции — 20%. Сравниваем с другими публикациями той же площадки. Если части данных нет, перераспределяем баллы между остальными показателями.</p><p>Данные за '+esc(period)+'. При близких оценках на третьем месте может быть рецепт с другой площадки.</p></details>'+
+      (ui.catalog.total?'<button type="button" data-review="pick-more" aria-controls="rp-extra" aria-expanded="'+Boolean(ui.pickExpanded)+'">'+(ui.pickExpanded?'Скрыть остальные рецепты':'Показать ещё '+num(ui.catalog.total,['рецепт','рецепта','рецептов']))+'</button><div id="rp-extra" '+(ui.pickExpanded?'':'hidden')+'>'+catalogContent(true)+'</div>':'')+'</section>';
+  }
+  function catalogContent(extras=false){if(ui.catalogError)return `<div class="r-error"><p>${esc(ui.catalogError)}</p>${button('retry-catalog','Попробовать ещё раз','plus')}</div>`;if(ui.catalogBusy)return '<p class="r-empty-library" role="status">Загружаем рецепты…</p>';if(!extras&&ui.catalog?.picks)return pickList(ui.catalog.picks);const list=ui.catalog?.recipes||[];if(!list.length)return noResults();if(ui.catalogQuery||ui.catalogFilter||hasDiscovery())return `<p class="d-result-count" role="status">Найдено: ${ui.catalog.total}. Страница ${ui.catalog.page} из ${ui.catalog.pages}</p><div class="r-grid">${list.map(r=>`<button class="r-book" data-review="catalog-recipe" data-recipe-id="${esc(r.id)}"><img class="r-recipe-cover" src="${safeImage(r.image)}" alt="" loading="lazy"><span><strong>${esc(r.title)}</strong><small>${r.minutes} мин</small></span></button>`).join('')}</div>${ui.catalog.pages>1?`<div class="d-pagination"><button type="button" data-review="catalog-prev" ${ui.catalog.page<=1?'disabled':''}>Назад</button><button type="button" data-review="catalog-next" ${ui.catalog.page>=ui.catalog.pages?'disabled':''}>Дальше</button></div>`:''}`;const r=ui.catalog.daily?.recipe;if(!r)return '<p class="r-empty-library">Рецепт дня пока недоступен</p>';return `<article class="r-feature"><p class="r-script">Рецепт дня</p><h2>${esc(r.title)}</h2><p class="r-feature-meta"><span>Твои рецепты</span><span>·</span><span>${r.minutes} мин</span><span>·</span><span>${num(r.servings||2,['порция','порции','порций'])}</span></p><p class="r-feature-description">${esc(r.description||'Простой рецепт из нашей коллекции. Сохрани и приготовь, когда захочется.')}</p><div class="r-feature-photo"><button data-review="catalog-recipe" data-recipe-id="${esc(r.id)}" aria-label="Открыть ${esc(r.title)}"><img src="${safeImage(r.image)}" alt="${esc(r.title)}"></button><div class="r-feature-actions">${button('catalog-share','Поделиться','share','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Поделиться рецептом"`)}${button('catalog-save','Сохранить','bookmark','r-round',`data-recipe-id="${esc(r.id)}" aria-label="Сохранить рецепт"`)}</div></div></article>`;}
   function discover(){ui.section='discover';setMarkup(`${title('Подобрать',null,'r-discover-header')}<main class="r-panel r-discover">${workspaceNotice()}<form id="r-catalog-form">${searchField('r-catalog-search',ui.catalogQuery,'Что хочешь приготовить?')}</form>${RecipeDiscovery.render(ui.discoveryGroups,ui.discoverySelected)}<section class="r-popular"><p>Популярные запросы</p><div class="r-chip-scroller">${[chips.slice(0,4),chips.slice(4)].map(row=>`<div class="r-chip-row">${row.map(([name],i)=>`<button class="r-chip" data-review="chip" data-chip="${esc(name)}" aria-pressed="${ui.catalogFilter===name}">${name}</button>`).join('')}</div>`).join('')}</div></section><div id="r-catalog-content">${catalogContent()}</div></main>`);if(!ui.catalog&&!ui.catalogBusy&&!ui.catalogError)void loadCatalog(false);else if(!ui.catalogQuery&&!ui.catalogFilter&&!hasDiscovery())refreshDailyCatalog();}
   async function loadCatalog(observed,keepPage=false,filterPhase=null){
     if(!keepPage)ui.catalogPage=1;
@@ -676,12 +708,18 @@
     const flow=observed&&!daily?crypto.randomUUID():null;
     if(observed)RecipeAnalytics?.event('step_submit','other',flow?{flowId:flow}:{});
     if(flow)RecipeAnalytics?.requestStarted(flow,'other');
+    if(!keepPage){
+      ui.pickExpanded=false;
+      ui.pickFlow=flow&&nameSearch&&state.me?.testContour&&state.me.platform!=='max'?{id:flow,started}:null;
+      pickEvent('start');
+    }
+    const pickFlow=ui.pickFlow;
     if(flow&&filterPhase)RecipeDiscovery.track(filterPhase,flow);
     const loading=document.querySelector('#r-catalog-content');if(loading)loading.innerHTML=catalogContent();
     if(flow)revealResults(rev);
     let received=false;
     try{
-      const response=await api(url,{signal:AbortSignal.timeout(12000),recipeFlow:flow});
+      const response=await api(url,{signal:AbortSignal.timeout(12000),recipeFlow:flow,...(pickFlow&&!keepPage?{headers:{'x-recipe-flow':pickFlow.id}}:{})});
       received=true;
       if(rev!==ui.catalogRevision)return;
       ui.catalog=daily?{recipes:response.recipe?[response.recipe]:[],daily:response}:response;ui.catalogBusy=false;ui.discoveryGroups=response.discoveryGroups||ui.discoveryGroups;
@@ -703,7 +741,8 @@
               // requestVisible below owns the card. The observer keeps one event per element.
               window.RecipeAnalytics?.observe(visible.querySelector('.r-recipe-cover'),'screen_view','goal_catalog');
             }
-            if(ui.catalog.recipes.length)RecipeAnalytics?.requestVisible(visible,flow,false,'selection');
+            if(ui.catalog.picks)pickEvent('visible',pickFlow,el.querySelector('.rp-card .rp-info strong'));
+            if(ui.catalog.recipes.length||ui.catalog.picks)RecipeAnalytics?.requestVisible(visible,flow,false,'selection');
             else{
               RecipeAnalytics?.observe(visible,'screen_view','other',{flowId:flow,results:0});
               if(ui.catalog.generation)RecipeAnalytics?.observe(el.querySelector('[data-ai-offer]')||visible,'screen_view','request',{flowId:ui.catalog.generation.ref,results:0});
@@ -717,6 +756,7 @@
       if(daily)scheduleDailyCatalog();
     }catch(error){
       if(rev!==ui.catalogRevision)return;
+      if(!keepPage)pickEvent('error',pickFlow);
       ui.catalogError=error.message;ui.catalogBusy=false;
       if(ui.welcome?.pendingProducts) welcomeEvent(ui.welcome,'error');
       // api() already reports a transport, HTTP or decoding failure once.
@@ -733,10 +773,13 @@
   async function showCatalog(id,fromChat=false){
     const rev=++ui.detailRevision;
     try{
-      const raw=await api('/api/catalog/'+encodeURIComponent(id),{signal:AbortSignal.timeout(12000),recipeFlow:ui.chatFlow});
+      const position=fromChat?null:pickPosition(id);
+      const pick=position&&position!=='Other';
+      const raw=await api((pick?'/api/recipe-pick/':'/api/catalog/')+encodeURIComponent(id),{signal:AbortSignal.timeout(12000),recipeFlow:ui.chatFlow});
       if(rev!==ui.detailRevision||ui.section!=='discover')return;
       const recipe={...raw,thumbnailUrl:raw.image,totalMinutes:raw.minutes,warnings:raw.warnings||[],tags:raw.tags||[]};
       closeOverlay();const card=showReferenceCard(recipe,{catalogId:id});
+      if(position)pickEvent('open'+position,ui.pickFlow,card.querySelector('.rc-heading h1'));
       if((ui.welcome?.entry==='find' && ui.catalogQuery) || (ui.welcome?.entry==='products' && ui.discoverySelected.include?.length)) {
         welcomeEvent(ui.welcome,'result',card.querySelector('.rc-heading'));
       }
@@ -791,6 +834,7 @@
     const element=overlay(RecipeReferenceCard.render(recipe,{metadata:initial,imageUrl:image,sourceUrl:source,catalog:Boolean(catalogId)}),'recipe-detail recipe-detail-sheet rr-card-sheet');
     const sheet=element.querySelector('.rr-card-sheet');
     const chatRef=catalogId && ui.section==='discover'?ui.chatFlow:null;
+    const pickIndex=catalogId&&pickPosition(catalogId),pickFlow=ui.pickFlow;
     const active=()=>{if(!element.isConnected)throw new DOMException('Карточка закрыта','AbortError');};
     const confirmCard=(flow,message='Изменения сохранены')=>cardSavedNotice(flow,sheet,message);
     element.querySelector('[data-close]').onclick=()=>{if(catalogId){closeOverlay();RecipeAnalytics?.step('other');}else closeDetailRoute();};
@@ -798,6 +842,7 @@
     const own=async()=>{
       active();if(!catalogId)return recipe;
       const flow=flowFor('collections.saveCatalog');flow.chatRef=chatRef;flow.inlineConfirmation=true;const result=await mutate(flow,{catalogId});
+      if(pickIndex)pickEvent('save'+pickIndex,pickFlow);
       active();confirmCard(flow,'Рецепт сохранён');const saved=await api('/api/recipes/'+encodeURIComponent(result.operation.result.recipeId));active();Object.assign(recipe,saved);catalogId=null;await refresh();active();
       const params=Object.fromEntries(new URLSearchParams(location.search));params.recipe=recipe.id;setRoute(params,{historyState:{recipeOverlay:true,scrollY:state.scrollY}});
       element.querySelector('[data-close]').onclick=closeDetailRoute;
@@ -1061,6 +1106,15 @@
     case 'discovery-clear':ui.discoverySelected={};ui.catalogFilter=null;ui.catalogBrowse=false;ui.catalogQuery=root.querySelector('#r-catalog-search').value.trim();ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
     case 'chip':ui.catalogFilter=ui.catalogFilter===el.dataset.chip?null:el.dataset.chip;ui.catalogBrowse=false;ui.catalogQuery=root.querySelector('#r-catalog-search').value.trim();ui.catalog=null;ui.catalogBusy=true;discover();void loadCatalog(true);break;
     case 'retry-catalog':if(ui.chatRetry){void chatDiscovery(ui.chatRetry);break;}ui.catalogError='';ui.catalog=null;void loadCatalog(true);break;
+    case 'pick-more':{
+      const extra=root.querySelector('#rp-extra');
+      if(!extra||!ui.catalog?.picks)break;
+      ui.pickExpanded=!ui.pickExpanded;extra.hidden=!ui.pickExpanded;
+      el.setAttribute('aria-expanded',String(ui.pickExpanded));
+      el.textContent=ui.pickExpanded?'Скрыть остальные рецепты':'Показать ещё '+num(ui.catalog.total,['рецепт','рецепта','рецептов']);
+      if(ui.pickExpanded)pickEvent('more');
+      break;
+    }
     case 'catalog-recipe':await showCatalog(el.dataset.recipeId);break;
     case 'catalog-save':await saveCatalogHere(el.dataset.recipeId,el);break;
     case 'catalog-share':{const url=new URL('/dinner/'+encodeURIComponent(el.dataset.recipeId),location.origin).href;try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);toast('Ссылка скопирована')}}catch(error){if(error.name!=='AbortError')toast('Открой рецепт и скопируй ссылку на него')}break;}

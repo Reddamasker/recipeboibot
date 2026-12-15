@@ -81,6 +81,17 @@ function parseAssignedObject(html, marker) {
 
 const rendererText = value => String(value?.simpleText || value?.runs?.map(run => run.text || '').join('') || '').trim();
 
+// Read only organic video results. Recommendations, ads, mixes, playlists and
+// Shorts shelves are different populations and must not enter this comparison.
+export function youtubeSearchRows(html) {
+  const data = parseAssignedObject(html, /(?:\bvar\s+)?\bytInitialData\s*=\s*/g);
+  const sections = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents;
+  if (!Array.isArray(sections)) throw sourceError('Поиск видео временно недоступен.');
+  return sections.flatMap(s=>s.itemSectionRenderer?.contents || []).map(x=>x.videoRenderer)
+    .filter(v=>/^[\w-]{11}$/.test(v?.videoId) && !v.upcomingEventData)
+    .map(v=>({id:v.videoId,title:rendererText(v.title),author:rendererText(v.ownerText),length:rendererText(v.lengthText)}));
+}
+
 export function parseYoutubePlaylist(html, limit = YOUTUBE_PLAYLIST_LIMIT) {
   const data = parseAssignedObject(html, /(?:\bvar\s+)?\bytInitialData\s*=\s*/g);
   if (!data) throw sourceError('YouTube не отдал список роликов плейлиста.', 'YOUTUBE_PLAYLIST_UNAVAILABLE');

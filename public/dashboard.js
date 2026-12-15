@@ -354,6 +354,18 @@ function renderProductAnalytics(data) {
       ['Ошибки открытия',chat.launchErrors],['95% ответов доставлены за',chat.p95==null?'Нет данных':seconds(chat.p95)]
     ]:[],chat?'Сбор с '+new Date(chat.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Открытие и сохранение считаем один раз на поиск после показа карточки или записи в коллекцию. Для доли за 10 минут берём первую видимую пустую выдачу из чата каждого аккаунта и только завершённые интервалы.':'Данные о поиске в чате для этой версии недоступны.',true);
     container.lastElementChild.classList.add('filter-counts-report');
+    const picks=a.recipePicks;
+    if(picks){
+      const responses=picks.prepared+picks.catalog+picks.empty;
+      table('Сравнение рецептов в Mini App',['Показатель','Поиски'],[
+        ['Запустили поиск по названию',picks.start],['Сервер подготовил тройку',picks.prepared],
+        ['Доля троек среди ответов',responses?(100*picks.prepared/responses).toFixed(1)+'%':'Нет данных'],
+        ['Обычная выдача',picks.catalog],['Пустая выдача',picks.empty],['Увидели подборку',picks.visible],
+        ['95% подборок показаны за',picks.p95==null?'Нет данных':seconds(picks.p95)],['Раскрыли остальные варианты',picks.more],
+        ...['1','2','3','Other'].flatMap((key,i)=>[['Открыли · '+(['лидер','2 место','3 место','остальные'][i]),picks['open'+key]],['Сохранили · '+(['лидер','2 место','3 место','остальные'][i]),picks['save'+key]]]),
+        ['Ошибки поиска',picks.error]
+      ],'Сбор с '+new Date(picks.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый тип действия учитывается один раз на поиск. Показы Директа считаются отдельно.',true);
+    }
     const filters=a.catalogFilters;
     table('Подбор по условиям в Mini App',['Показатель','Количество'],filters?[
       ['Открыли фильтр',filters.open],['Увидели ненулевой прогноз',filters.count],['Увидели нулевой прогноз',filters.zero],

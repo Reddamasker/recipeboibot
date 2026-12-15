@@ -1,0 +1,82 @@
+[
+  {
+    "query": "хачапури по-аджарски",
+    "slug": "(k?hachapuri[^/]*(adzh|adj)ar|(adzh|adj)ar[^/]*hachapuri)"
+  },
+  {
+    "query": "хачапури",
+    "slug": "(hachapuri[^/]*(megrel|imeret)|(megrel|imeret)[^/]*hachapuri)"
+  },
+  {
+    "query": "шарлотка с яблоками",
+    "slug": "sharlotk"
+  },
+  {
+    "query": "блины на молоке",
+    "slug": "blin(y|i|chiki)-na-moloke"
+  },
+  {
+    "query": "сырники из творога",
+    "slug": "syrniki"
+  },
+  {
+    "query": "драники",
+    "slug": "draniki"
+  },
+  {
+    "query": "винегрет",
+    "slug": "vinegret"
+  },
+  {
+    "query": "квашеная капуста",
+    "slug": "kvashena+y?a?-kapusta"
+  },
+  {
+    "query": "борщ",
+    "slug": "bors(hch|ch|hh)(-|$)"
+  },
+  {
+    "query": "оливье",
+    "slug": "oliv(e|ye)(-|$)"
+  },
+  {
+    "query": "синнабоны",
+    "slug": "sin+n?abon"
+  },
+  {
+    "query": "панкейки",
+    "slug": "panke[jy]ki"
+  },
+  {
+    "query": "оладьи на кефире",
+    "slug": "olad[iyj]+-na-kefire"
+  },
+  {
+    "query": "солянка",
+    "slug": "solyanka"
+  },
+  {
+    "query": "селёдка под шубой",
+    "slug": "pod-shuboj"
+  },
+  {
+    "query": "пицца",
+    "slug": "picca|pizza"
+  },
+  {
+    "query": "карбонара",
+    "slug": "karbonara"
+  },
+  {
+    "query": "рассольник",
+    "slug": "rassolnik"
+  },
+  {
+    "query": "ленивые голубцы",
+    "slug": "lenivye-golub"
+  },
+  {
+    "query": "блины",
+    "slug": "blin(y|chiki)(-|$)"
+  }
+]

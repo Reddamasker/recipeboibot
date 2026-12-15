@@ -150,8 +150,9 @@ export function catalogPreview(params = new URLSearchParams()) {
   const {recipes,suggestion}=selectCatalog(params);
   return {total:recipes.length,...(suggestion?{suggestion}:{})};
 }
-export function catalogSearch(params = new URLSearchParams()) {
-  const {recipes,query,suggestion}=selectCatalog(params);
+export function catalogSearch(params = new URLSearchParams(), picks = null) {
+  const {recipes:all,query,suggestion}=selectCatalog(params);
+  const recipes=picks?all.filter(r=>!picks.items.some(item=>r.id===item.id||r.sourceUrl===item.url)):all;
   if (params.get('sort') === 'fast') recipes.sort((a,b)=>a.minutes-b.minutes);
   else if (params.get('sort') === 'name') recipes.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
   else if (!query) recipes.sort((a,b)=>Number(Boolean(b.image))-Number(Boolean(a.image)));

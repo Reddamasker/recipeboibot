@@ -54,6 +54,7 @@ for (const group of [
   for (const word of forms) aliases.set(word, forms[0]);
 }
 const key = word => aliases.get(word) ?? word;
+export const catalogWord = key;
 const tokens = value => String(value ?? '').normalize('NFKC').toLowerCase().replaceAll('ё', 'е').match(/[\p{L}\p{N}]+/gu) ?? [];
 const connectors = new Set(['и', 'с', 'со', 'в', 'во', 'из', 'на', 'по', 'под', 'для', 'к']);
 
