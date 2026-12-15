@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CURATED_RECIPES } from '../src/curated-catalog.js';
 import { publicCatalogRecipes } from '../src/public-catalog.js';
@@ -8,7 +9,7 @@ import { catalogSearch, catalogRecipe } from '../src/web-catalog.js';
 import { SEED_RECIPES } from '../src/dinner-seeds.js';
 
 test('each imported dish has a distinct source, composition, local cover and complete card', () => {
-  const sources = new Set(), titles = new Set(SEED_RECIPES.map(r=>normalizedTitle(r.title)));
+  const sources = new Set(), covers = new Set(), titles = new Set(SEED_RECIPES.map(r=>normalizedTitle(r.title)));
   const compositions = new Set(SEED_RECIPES.map(compositionKey)), ids = new Set(publicCatalogRecipes().map(r=>r.id));
   assert.equal(CURATED_RECIPES.length, 429);
   assert.equal(ids.size, SEED_RECIPES.length + CURATED_RECIPES.length);
@@ -24,7 +25,8 @@ test('each imported dish has a distinct source, composition, local cover and com
     const bytes = readFileSync(new URL('../public'+thumbnailUrl,import.meta.url));
     assert.equal(bytes.readUInt16BE(0),0xffd8);
     assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9);
-    for(const [set,value] of [[sources,sourceUrl],[titles,normalizedTitle(title)],[compositions,compositionKey(recipe)]]) {
+    const coverHash = createHash('sha256').update(bytes).digest('hex');
+    for(const [set,value] of [[sources,sourceUrl],[covers,coverHash],[titles,normalizedTitle(title)],[compositions,compositionKey(recipe)]]) {
       assert.ok(!set.has(value), title);
       set.add(value);
     }
