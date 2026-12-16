@@ -22,7 +22,7 @@ def inspect(which):
         raise RuntimeError("unhealthy or test contour")
     if env.get("BOT_PLATFORM", "telegram") != ("max" if which.endswith("-max") else "telegram"):
         raise RuntimeError("wrong platform")
-    expected = Path("/var/lib/docker/volumes") / (which + "_recipeboibot-data") / "_data"
+    expected = Path("/var/lib/docker/volumes") / (which + "_" + which + "-data") / "_data"
     if not any(m["Destination"] == "/app/data" and m["Source"] == str(expected) for m in meta["Mounts"]):
         raise RuntimeError("unexpected data volume")
     db_path = (expected / "recipes.sqlite")
@@ -59,6 +59,13 @@ def stage():
         events, missing = select_starts(db, config["excluded"], config["since"], now)
     upload = directory / "upload.token"
     ready = upload.exists() and not upload.is_symlink() and upload.stat().st_uid == 0 and stat.S_IMODE(upload.stat().st_mode) == 0o600 and upload.stat().st_size >= 25
+    if ready:
+        # The offline-only token can list this counter's imports. Validate it
+        # without sending a file or creating a test conversion.
+        probe = staging / "probe"
+        probe.mkdir()
+        (probe / "read").symlink_to(upload)
+        Metrika(probe).call("/offline_conversions/uploadings?limit=1")["uploadings"]
     print(json.dumps(dict(both_bot_databases="read-only", goal="active", ready=ready, eligible=len(events), missing=missing)),flush=True)
     if not ready and sys.argv[2] == "--apply":
         raise RuntimeError("missing upload credential")

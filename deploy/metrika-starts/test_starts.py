@@ -1,7 +1,9 @@
 """Run in isolation with python -B deploy/metrika-starts/test_starts.py."""
 from contextlib import closing
 from pathlib import Path
+import io
 import json
+from unittest import mock
 import sqlite3
 import tempfile
 import unittest
@@ -141,6 +143,34 @@ class Delivery(unittest.TestCase):
         csv = raw.split(b'\r\n\r\n',1)[1].split(b'\r\n--')[0].decode()
         self.assertEqual(csv, f"Yclid,Target,DateTime\r\n{TAGS['yclid']},dishfinder_first_bot_start,{NOW-180}\r\n")
 
+    def test_transport_scope_endpoint_and_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "read").write_text("reader-only")
+            (directory / "upload").write_text("sender-only")
+            api = s.Metrika(directory)
+            api.opener = mock.Mock()
+            receipt = dict(id=19,status="UPLOADED",comment="DFStartabc")
+            def reply(body):
+                return io.BytesIO(json.dumps(body).encode())
+            api.opener.open.side_effect = [
+                reply({"goals":[{"id":s.GOAL,"status":"Active","type":"action",
+                                "conditions":[{"url":s.TARGET,"type":"exact"}]}]}),
+                reply({"uploading":receipt}), reply({"uploading":receipt}),
+                reply({"uploadings":[receipt]})]
+            api.verify()
+            self.assertEqual(api.send("DFStartabc",list(self.events.values())),receipt)
+            self.assertEqual(api.find("DFStartabc",19),receipt)
+            self.assertEqual(api.find("DFStartabc",None),receipt)
+            reqs = [call.args[0] for call in api.opener.open.call_args_list]
+            self.assertEqual([r.get_method() for r in reqs],["GET","POST","GET","GET"])
+            self.assertEqual([r.get_header("Authorization") for r in reqs],
+                ["OAuth reader-only","OAuth sender-only","OAuth reader-only","OAuth reader-only"])
+            self.assertEqual(reqs[1].full_url,s.API+"/offline_conversions/upload?type=BASIC&comment=DFStartabc")
+            self.assertEqual(reqs[2].full_url,s.API+"/offline_conversions/uploading/19")
+            self.assertTrue(reqs[1].get_header("Content-type").startswith("multipart/form-data; boundary="))
+            self.assertNotIn(TAGS['yclid'],reqs[1].full_url)
+
     def test_no_traffic_no_post(self):
         self.events.clear()
         self.assertEqual(self.send(),{})
@@ -169,7 +199,8 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):self.send()
         self.assertEqual(self.api.posts,0)
         self.api.reject='auth'
-        with self.assertRaises(urllib.error.HTTPError):self.send()
+        with self.assertRaises(urllib.error.HTTPError) as caught: self.send()
+        caught.exception.close()
         self.api.reject=None
         self.assertEqual(self.send(),{'UPLOADED':1})
         self.assertEqual(self.api.posts,2)
