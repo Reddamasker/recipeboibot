@@ -1,5 +1,6 @@
 import { rateLimit } from './rate-limit.js';
-import { db, createSearchOffer, getSearchOffer, getRecipeSuggestion, saveRecipeSuggestion } from './db.js';
+import { db, createSearchOffer, getSearchOffer, getRecipe, getRecipeSuggestion, saveRecipeSuggestion } from './db.js';
+import { ensureSuggestionImage, suggestionImagePending } from './recipe-images.js';
 import { suggestForEmptySearch, assertSuggestionCurrent } from './suggestions.js';
 import { requireRecipeEntry, assertFirstRecipeReadable, getSubscriptionAccess, getFirstRecipeStatus } from './subscriptions.js';
 import { recordProduct } from './product-analytics.js';
@@ -66,13 +67,24 @@ export function generationView(userId, ref) {
       if(error.status!==422)throw error;
       return {state:'stale',message:'Настройки питания изменились. Повтори поиск с текущими условиями.'};
     }
-    return {state:'ready', recipe:s.recipe, saved:Boolean(s.recipeId)};
+    // A cover finishing after Save is written straight to the personal recipe.
+    const saved = s.recipeId && getRecipe(userId,s.recipeId);
+    if (saved?.thumbnailUrl) s.recipe.thumbnailUrl = saved.thumbnailUrl;
+    return {state:'ready', recipe:s.recipe, saved:Boolean(saved), recipeId:saved?.id || null,
+      imagePending:!s.recipe.thumbnailUrl && suggestionImagePending(s.id)};
   }
   if (offer.state === 'running' && !running.has(ref)) return {state:'interrupted', message:'Подготовка прервалась. Уточни поиск. Повторный запуск по этой кнопке закрыт.'};
   return {state:offer.state, attempt:offer.attempt, message:offer.error, access:generationAccessText(userId)};
 }
 
-export async function generateMissingDish(userId, ref, attempt = 0, generate = suggestForEmptySearch) {
+export function pendingCatalogCover(userId, recipeId) {
+  const row = db.prepare(`SELECT g.id, g.suggestion_id FROM recipe_suggestions s
+    JOIN catalog_generation_offers g ON g.suggestion_id=s.id
+    WHERE s.recipe_id=? AND s.user_id=? AND g.state='ready' LIMIT 1`).get(recipeId,userId);
+  return row && suggestionImagePending(row.suggestion_id) ? row.id : null;
+}
+
+export async function generateMissingDish(userId, ref, attempt = 0, generate = suggestForEmptySearch, generateImage) {
   const offer = owned(userId, ref);
   generationEvent(userId, ref, 'clicked');
   if (offer.state === 'running' || offer.state === 'ready') {
@@ -92,6 +104,11 @@ export async function generateMissingDish(userId, ref, attempt = 0, generate = s
       const suggestion = await generate(userId, offer.query, { catalogRef:ref });
       db.prepare("UPDATE catalog_generation_offers SET state='ready',suggestion_id=? WHERE id=?").run(suggestion.id,ref);
       generationEvent(userId, ref, 'ready', Date.now()-start);
+      // Only the explicit, claimed generation starts an image request. Reading
+      // the result, polling its cover or saving it never spends another call.
+      if (!suggestion.recipe.thumbnailUrl) {
+        void ensureSuggestionImage(userId, suggestion, {generate:generateImage}).catch(()=>{});
+      }
     } catch (error) {
       const refused = error.code === 'RECIPE_SAFETY_REFUSAL' || error.errorCode === 'provider_refusal';
       const denied = error.status === 402;

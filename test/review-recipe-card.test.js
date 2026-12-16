@@ -7,6 +7,18 @@ const sandbox={window:{},Intl};
 vm.runInNewContext(fs.readFileSync(new URL('../public/review/recime-20261109/recipe-card.js',import.meta.url),'utf8'),sandbox);
 const card=sandbox.window.RecipeReferenceCard;
 
+test('AI preview uses the same recipe sections and only offers actions available before saving',()=>{
+  const recipe={title:'Тилапия <рыба>',description:'<script>test</script>',servings:2,steps:['Запекать'],ingredients:[{name:'Лимон'}],warnings:['Совет'],tags:['Рыба']};
+  const pending=card.render(recipe,{preview:{imagePending:true,time:'30 мин',count:'8 ингредиентов'}});
+  for(const s of ['rc-generated','rc-pending','rc-heading','rc-ingredient-list','rc-step-list','rc-serving-control','data-save-generated','Создано с ИИ','30 мин','8 ингредиентов','&lt;script&gt;','Совет'])assert.ok(pending.includes(s),s);
+  assert.doesNotMatch(pending,/Добавь фото|<script>|rc-camera|rc-feedback|rc-ask|data-rc="(?:edit|more|groceries|collection|nutrition|pin|tags)"/);
+  assert.match(card.render(recipe,{preview:{}}),/rc-no-cover/);
+  assert.match(card.render(recipe,{preview:{saved:true},imageUrl:'/cover.jpg'}),/Открыть в коллекции/);
+  assert.match(card.render(recipe,{preview:{},imageUrl:'/cover.jpg'}),/<img src="\/cover.jpg"/);
+  const personal=card.render(recipe);
+  assert.match(personal,/rc-camera/);assert.match(personal,/rc-feedback/);assert.doesNotMatch(personal,/data-save-generated/);
+});
+
 test('recipe card rescales numeric quantities without changing source data or inventing missing quantities',()=>{
   const recipe={servings:2,ingredients:[{name:'Рис',quantity:'1/2',unit:'кг'},{name:'Вода',quantity:'1,5',unit:'л'},{name:'Соль',quantity:null,unit:'',comment:'по вкусу'}]};
   const original=JSON.stringify(recipe),html=card.ingredients(recipe,4,'small');

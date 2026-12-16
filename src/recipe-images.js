@@ -64,6 +64,8 @@ export async function ensureRecipeImage(userId, recipe, { generate = generateRec
   try { return await task; } finally { inFlight.delete(recipe.id); }
 }
 
+export const suggestionImagePending = id => inFlight.has(`suggestion:${id}`);
+
 export async function ensureSuggestionImage(userId, suggestion, { generate = generateRecipeImage } = {}) {
   if (!suggestion) return null;
   if (getSuggestionImage(suggestion.id)) return getRecipeSuggestion(userId, suggestion.id);

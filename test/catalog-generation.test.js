@@ -11,9 +11,9 @@ process.env.TELEGRAM_BOT_TOKEN='123:fixture';
 process.env.TELEGRAM_POLLING='false';
 process.env.OPENAI_API_KEY='';
 process.env.YANDEX_API_KEY='';
-const {db,allowUser,upsertTelegramUser,listRecipes,recordProviderRequest}=await import('../src/db.js');
+const {db,allowUser,upsertTelegramUser,listRecipes,recordProviderRequest,getRecipeImage}=await import('../src/db.js');
 const {startTrial,grantSubscription,getPendingFirstRecipe}=await import('../src/subscriptions.js');
-const {offerForMissingDish,generateMissingDish,generationView,saveGeneratedDish,generationEvent}=await import('../src/catalog-generation.js');
+const {offerForMissingDish,generateMissingDish,generationView,saveGeneratedDish,generationEvent,pendingCatalogCover}=await import('../src/catalog-generation.js');
 const {suggestForEmptySearch}=await import('../src/suggestions.js');
 const {createCatalogHandoff,resolveCatalogHandoff}=await import('../src/catalog-handoff-transport.js');
 const {productReport}=await import('../src/product-analytics.js');
@@ -34,6 +34,70 @@ const generator = (before=()=>{}) => (u,q,o)=>suggestForEmptySearch(u,q,{...o,ge
   return recipe;
 }});
 test.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+
+for (const earlySave of [false,true]) test('catalog cover finishes '+(earlySave?'after':'before')+' save, without a second AI call or a second recipe',async()=>{
+  const owner=newUser(), stranger=newUser();
+  startTrial(owner.id);startTrial(stranger.id);
+  const ref=offerForMissingDish(owner.id,dish);
+  let release,calls=0;
+  const gate=new Promise(r=>release=r),bytes=Buffer.from('fixture-cover');
+  const draw=async(userId,card)=>{
+    assert.equal(card.title,dish);calls++;await gate;
+    recordProviderRequest({userId,operation:'recipe_image',model:'fixture',status:'ok',usageComplete:false});
+    return {mime:'image/jpeg',bytes};
+  };
+  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const get=(user,path='/api/catalog-generation/'+ref+'/cover')=>fetch('http://127.0.0.1:'+server.address().port+path,
+    {headers:{authorization:'tma '+makeTelegramInitData({id:Number(user.telegram_id),first_name:'Test'},process.env.TELEGRAM_BOT_TOKEN)}});
+  try{
+    const views=await Promise.all([1,2].map(()=>generateMissingDish(owner.id,ref,0,generator(),draw)));
+    assert.ok(views.every(v=>v.imagePending&&!v.saved));
+    assert.equal(listRecipes(owner.id).length,0);
+    assert.equal((await get(stranger)).status,404);
+    assert.deepEqual(await (await get(owner)).json(),{imagePending:true,thumbnailUrl:null});
+    let saved;
+    if(earlySave){
+      saved=saveGeneratedDish(owner.id,ref);
+      assert.equal(pendingCatalogCover(owner.id,saved.recipeId),ref);
+      assert.equal(pendingCatalogCover(stranger.id,saved.recipeId),null);
+      assert.equal((await (await get(owner,'/api/recipes/'+saved.recipeId)).json()).pendingCoverRef,ref);
+    }
+    release();await new Promise(r=>setImmediate(r));
+    const cover=await (await get(owner)).json();
+    assert.equal(cover.imagePending,false);
+    assert.match(cover.thumbnailUrl,earlySave?/\/recipe-images\//:/\/suggestion-images\//);
+    if(!saved)saved=saveGeneratedDish(owner.id,ref);
+    assert.equal(pendingCatalogCover(owner.id,saved.recipeId),null);
+    assert.deepEqual(Buffer.from(getRecipeImage(saved.recipeId).bytes),bytes);
+    assert.equal((await generateMissingDish(owner.id,ref,0,assert.fail,draw)).recipeId,saved.recipeId);
+    assert.match(generationView(owner.id,ref).recipe.thumbnailUrl,/\/recipe-images\//);
+    assert.equal(listRecipes(owner.id).length,1);assert.equal(calls,1);
+    const report=productReport([owner]).catalogGeneration;
+    assert.equal(report.calls,1);assert.equal(report.unmetered,0);
+    assert.equal(report.covers.calls,1);assert.equal(report.covers.unmetered,1);
+    assert.equal(report.covers.failed,0);
+    const {covers,...legacy}=report;
+    assert.ok(validCatalogGenerationReport(legacy));
+    assert.equal(validCatalogGenerationReport({...report,covers:{...covers,failed:2}}),false);
+    assert.equal(productReport([stranger]).catalogGeneration.covers.calls,0);
+    assert.equal(report.ready,1);assert.equal(report.saved,1);
+    assert.ok(validCatalogGenerationReport(report));
+    assert.equal(productReport([stranger]).catalogGeneration.calls,0);
+  }finally{release();await new Promise(r=>server.close(r));}
+});
+
+test('a failed cover cannot block the recipe, mutate a locked view or repeat generation',async()=>{
+  const {id}=newUser(),ref=offerForMissingDish(id,dish);
+  let calls=0;
+  const draw=async()=>{calls++;recordProviderRequest({userId:id,operation:'recipe_image',model:'fixture',status:'error'});return null;};
+  const locked=await generateMissingDish(id,ref,0,generator(),draw);
+  assert.equal(locked.state,'locked');assert.ok(!locked.recipe && !locked.recipeId && !locked.imagePending);
+  startTrial(id);
+  const ready=await generateMissingDish(id,ref,0,assert.fail,draw);
+  assert.equal(ready.imagePending,false);assert.equal(ready.recipe.title,dish);
+  assert.ok(saveGeneratedDish(id,ref).saved);assert.equal(calls,1);
+  assert.equal(productReport([{id}]).catalogGeneration.covers.failed,1);
+});
 
 test('one personal generation for repeated presses, explicit idempotent save and measured provider usage',async()=>{
   const user=newUser(), other=newUser();

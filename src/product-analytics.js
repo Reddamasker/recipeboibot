@@ -40,6 +40,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('smart_plan_
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('app_entry_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_filters_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_generation_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_cover_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('chat_catalog_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_goals_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_entry_since',?)").run(new Date().toISOString());
@@ -377,7 +378,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     const safe = ['dislike','recently_ate','ingredients','time','complexity','other'].includes(reason) ? reason : 'other';
     reasons[safe] = (reasons[safe] || 0) + 1;
   }
-  const provider = exists('provider_requests') ? db.prepare('SELECT user_id,created_at,status,input_units,output_units,usage_complete,catalog_offer_id FROM provider_requests').all().filter(eligible) : [];
+  const provider = exists('provider_requests') ? db.prepare('SELECT user_id,created_at,status,operation,input_units,output_units,usage_complete,catalog_offer_id FROM provider_requests').all().filter(eligible) : [];
   const imports = exists('import_jobs') ? db.prepare('SELECT user_id,created_at,status,image_count FROM import_jobs').all().filter(eligible) : [];
   const photoJobs = imports.filter(r => Number.isInteger(r.image_count) && r.image_count > 0);
   const photoDraftFlows = new Set(events.filter(r => r.event === 'photo_draft_started').map(r => r.flow_id));
@@ -502,7 +503,8 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
   return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
     imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,...(recipePicks?{recipePicks}:{}),
-    catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail),
+    catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail,
+      db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_cover_since'").get()?.value),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };
 }

@@ -418,10 +418,12 @@ function renderProductAnalytics(data) {
       ['Нажали создать',ai.clicked],['Началась генерация',ai.started],['Рецепт готов',ai.ready],
       ['Кнопка готовой карточки доставлена в чат',ai.delivered],['Открыта полная карточка',ai.visible],['Сохранено в коллекцию',ai.saved],
       ['Отказ доступа / лимит',ai.denied+' / '+ai.limited],['Отказ модели / ошибки',ai.refused+' / '+ai.failed],
-      ['95% успешных генераций быстрее',ai.p95===null?'Нет данных':seconds(ai.p95)],
-      ['Вызовы ИИ / без сведений о расходе',ai.calls+' / '+ai.unmetered],['Входные / выходные токены с известным расходом',ai.input+' / '+ai.output],
-      ['Токены на одно сохранение',ai.saved && !ai.unmetered?Math.round((ai.input+ai.output)/ai.saved):'Нет данных']
-    ]:[],ai?'Сбор с '+new Date(ai.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый этап учитывается один раз на предложение. Расход включает несохранённые рецепты и неудачные попытки. Сумма в рублях зависит от модели и тарифа провайдера.':'Сбор для этой версии недоступен.',true);
+      ['Время до готовности текста, 95-й процентиль',ai.p95===null?'Нет данных':seconds(ai.p95)],
+      ['Текстовые запросы / без сведений о расходе',ai.calls+' / '+ai.unmetered],['Входные / выходные токены с известным расходом',ai.input+' / '+ai.output],
+      ['Токены текста на одно сохранение',ai.saved && !ai.unmetered?Math.round((ai.input+ai.output)/ai.saved):'Нет данных'],
+      ['Запросы обложек / ошибки',ai.covers?ai.covers.calls+' / '+ai.covers.failed:'Нет данных'],
+      ['Обложки без сведений о расходе',ai.covers?ai.covers.unmetered:'Нет данных']
+    ]:[],ai?'Сбор с '+new Date(ai.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый этап учитывается один раз на предложение. Расход включает несохранённые рецепты и неудачные попытки.'+(ai.covers?' Запросы обложек учитываются отдельно с '+new Date(ai.covers.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.':'')+' Сумма в рублях зависит от модели и тарифа провайдера.':'Сбор для этой версии недоступен.',true);
     const chat=a.chatCatalog;
     table('Поиск блюда в чате',['Показатель','Количество'],chat?[
       ['Поиски по названию',chat.search],['Доставлены кнопки с блюдами',chat.matched],['Доставлена кнопка уточнения',chat.missing],

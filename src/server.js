@@ -79,7 +79,7 @@ const publicDir = path.resolve('public');
 const gzipAsync = promisify(gzip);
 const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
 import { rateLimit } from './rate-limit.js';
-import { validDishName, offerForMissingDish, generationView, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
+import { validDishName, offerForMissingDish, generationView, generateMissingDish, saveGeneratedDish, pendingCatalogCover } from './catalog-generation.js';
 let webDocument;
 let miniDocument;
 const miniAppHealth = createMiniAppHealth();
@@ -254,6 +254,13 @@ async function api(request, response, url) {
       result.generation = {ref, ...generationView(user.id,ref)};
     }
     return json(response,200,result);
+  }
+  const cover = url.pathname.match(/^\/api\/catalog-generation\/([0-9a-f-]{36})\/cover$/);
+  if (cover) {
+    if (request.method !== 'GET') return json(response,405,{error:'Метод не поддерживается'});
+    const view = generationView(user.id,cover[1]);
+    if (view.state !== 'ready') return json(response,404,{error:'Обложка недоступна'});
+    return json(response,200,{imagePending:view.imagePending,thumbnailUrl:view.recipe.thumbnailUrl || null});
   }
   const generation = url.pathname.match(/^\/api\/catalog-generation\/([0-9a-f-]{36})\/(create|save)$/);
   if (generation) {
@@ -583,6 +590,10 @@ async function api(request, response, url) {
       found=getRecipe(user.id,found.id);
     }
     const recipe = found.nutritionState || isPublicCatalogRecipe(user.id,found.id) ? found : await ensureNutrition(user.id, found);
+    if (recipe?.origin==='generated' && !recipe.thumbnailUrl) {
+      const ref=pendingCatalogCover(user.id,recipe.id);
+      if (ref) recipe.pendingCoverRef=ref;
+    }
     if(recipe)response.once('finish',()=>markFirstRecipeReadForWelcome(user.id,recipe.id));
     return recipe ? json(response, 200, recipe) : json(response, 404, { error: 'Рецепт не найден' });
   }

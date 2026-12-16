@@ -598,20 +598,59 @@
     if(document.querySelector('dialog[open]')||document.activeElement?.id==='r-catalog-search')return;
     content.scrollIntoView({block:'start',behavior:'instant'});
   }
-  function showGenerated(g) {
-    const actions='<div class="detail-actions"><button type="button" class="primary accent" data-save-generated '+(g.saved?'disabled':'')+'>'+(g.saved?'Сохранено':'Сохранить')+'</button><p role="status"></p></div>';
-    const el=overlay(RecipeDetail.render({...g.recipe,sourceName:'Создано с ИИ'},{slots:{actions},warningLabel:'Создано с ИИ'}),'recipe-detail recipe-detail-sheet');
-    el.querySelector('[data-close]').onclick=closeOverlay;
-    RecipeAnalytics?.observe(el.querySelector('.detail-heading'),'screen_view','recipe',{flowId:ui.chatFlow||g.ref});
-    RecipeAnalytics?.observe(el.querySelector('h1'),'request_visible','request',{flowId:g.ref,presentation:'full',durationMs:Math.max(0,Date.now()-(g.clickedAt||Date.now()))});
-    if(ui.welcome?.entry==='find') welcomeEvent(ui.welcome,'result',el.querySelector('.detail-stats'));
-    el.querySelector('[data-save-generated]').onclick=async event=>{
-      const button=event.currentTarget, status=el.querySelector('.detail-actions [role=status]');
-      button.disabled=true;
+  function watchCover(el,controller,ref,recipe,offer) {
+    let timer,stopped=false,attempt=0;
+    const active=()=>!stopped && el.isConnected;
+    const schedule=()=>{timer=setTimeout(poll,attempt<4?2500:5000);};
+    const poll=async()=>{
+      if(!active())return;
+      if(document.hidden){schedule();return;}
+      let result;
       try{
-        await api('/api/catalog-generation/'+g.ref+'/save',{method:'POST',body:'{}',recipeFlow:g.ref});
-        g.saved=true;button.textContent='Сохранено';status.textContent='Рецепт добавлен в твою коллекцию.';void refresh().catch(()=>{});
-      }catch(error){status.textContent=error.message;button.disabled=false;}
+        result=await api('/api/catalog-generation/'+ref+'/cover',{recipeFlow:ref,signal:AbortSignal.timeout(10000)});
+      }catch(error){
+        if([401,402,403,404].includes(error.status))result={imagePending:false};
+      }
+      if(!active())return;
+      if(++attempt<42 && (!result || result.imagePending)){schedule();return;}
+      const url=result?.thumbnailUrl;
+      if(offer && result)offer.imagePending=false;
+      if(safeImage(url)){
+        recipe.thumbnailUrl=url;
+        const saved=recipeById(offer?.recipeId||recipe.id);
+        if(saved)saved.thumbnailUrl=url;
+      }
+      controller.cover(safeImage(url)?url:'');
+    };
+    schedule();
+    return ()=>{stopped=true;clearTimeout(timer);};
+  }
+  function showGenerated(g) {
+    const recipe=g.recipe;
+    const preview={imagePending:g.imagePending,saved:g.saved,time:cookingTimeLabel(recipe),
+      count:num(recipe.ingredients?.length||0,['ингредиент','ингредиента','ингредиентов'])};
+    const el=overlay(RecipeReferenceCard.render(recipe,{imageUrl:safeImage(recipe.thumbnailUrl),preview}),'recipe-detail recipe-detail-sheet rr-card-sheet');
+    const controller=RecipeReferenceCard.mount(el,recipe,{toast,cook:()=>RecipeCooking.open(recipe,{mount:mountModal,unmount:unmountModal})});
+    const stop=g.imagePending?watchCover(el,controller,g.ref,recipe,g):null;
+    el.onDispose=()=>{stop?.();controller.dispose();};
+    el.querySelector('[data-close]').onclick=()=>{closeOverlay();RecipeAnalytics?.step('other');};
+    RecipeAnalytics?.step('recipe');
+    RecipeAnalytics?.observe(el.querySelector('.rc-heading'),'screen_view','recipe',{flowId:ui.chatFlow||g.ref});
+    RecipeAnalytics?.observe(el.querySelector('h1'),'request_visible','request',{flowId:g.ref,presentation:'full',_started:g.clickedAt||Date.now()});
+    if(ui.welcome?.entry==='find') welcomeEvent(ui.welcome,'result',el.querySelector('.rc-summary'));
+    el.querySelector('[data-save-generated]').onclick=async event=>{
+      const button=event.currentTarget, status=el.querySelector('.rc-save-bar [role=status]');
+      if(g.saved && g.recipeId){void openRecipe(g.recipeId,true);return;}
+      if(button.disabled)return;
+      button.disabled=true;button.textContent='Сохраняем…';status.textContent='';
+      try{
+        const saved=await api('/api/catalog-generation/'+g.ref+'/save',{method:'POST',body:'{}',recipeFlow:g.ref,signal:AbortSignal.timeout(30000)});
+        g.saved=true;g.recipeId=saved.recipeId;
+        button.textContent='Открыть в коллекции';status.textContent='Рецепт сохранён';void refresh().catch(()=>{});
+      }catch(error){
+        status.textContent=error.status?error.message:'Не удалось подтвердить сохранение. Попробуй ещё раз.';
+        button.textContent='Сохранить';
+      }finally{button.disabled=false;}
     };
   }
   async function generationAction(el) {
@@ -897,7 +936,8 @@
       nutrition:async()=>{await own();const updated=await api('/api/recipes/'+encodeURIComponent(recipe.id));if(!updated.nutrition)throw new Error('Пока не удалось рассчитать КБЖУ. Повтори попытку позже.');controller.setNutrition(updated.nutrition);},
       ask:async()=>{await own();showRecipeQuestion(recipe);}
     },initial);
-    element.onDispose=()=>controller.dispose();
+    const stopCover=recipe.pendingCoverRef?watchCover(element,controller,recipe.pendingCoverRef,recipe):null;
+    element.onDispose=()=>{stopCover?.();controller.dispose();};
     if(recipe.recipeViewToken)observeEngagement(sheet,recipe.recipeViewToken,engagement,true);
     RecipeAnalytics?.step('recipe');RecipeAnalytics?.observe(sheet,'screen_view','recipe',chatRef?{flowId:chatRef}:{});
     if(!catalogId)void loadCard().catch(error=>{if(element.isConnected)toast(error.message);});
