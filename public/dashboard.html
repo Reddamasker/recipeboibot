@@ -1,13 +1,24 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=my-recipes-1"><script src="/dashboard-heatmap.js?v=my-recipes-1" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><script src="/dashboard-campaign-journey.js?v=1" defer></script><script src="/dashboard.js?v=survey-after-start-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><script src="/dashboard-campaign-journey.js?v=1" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2" defer></script></head>
 <body class="campaign-dashboard">
+  <section id="dashboard-loading" class="login" role="status">
+    <div class="login-card">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Твои рецепты</div>
+      <h1>Открываем отчёт…</h1>
+      <p>Если загрузка затянулась, <a href="/dashboard?view=heatmap">откройте карту отдельно</a> или <a href="/dashboard">повторите загрузку дашборда</a>.</p>
+      <noscript>Для просмотра отчётов включите JavaScript в браузере.</noscript>
+    </div>
+  </section>
   <section id="login" class="login" hidden>
     <div class="login-card"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Твои рецепты <span class="brand-sub">Аналитика</span></div><h1>Воронка пользователей</h1><p>От рекламы до первой оплаты — все этапы в одном месте.</p><form id="login-form"><label for="password">Пароль дашборда</label><input id="password" name="password" type="password" autocomplete="current-password" required><button class="primary" type="submit">Войти</button><p id="login-error" class="error" role="alert"></p></form></div>
   </section>
   <div id="dashboard" hidden>
     <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Твои рецепты <span class="brand-sub">Аналитика</span></div><div class="top-actions"><span id="contour" class="badge"></span><button id="logout" class="text-button">Выйти</button></div></header>
-    <main>
+    <main id="map-report" hidden>
+      <a class="report-back" href="/dashboard">Все отчёты</a>
+    </main>
+    <main id="full-report">
       <div class="heading"><div><p class="eyebrow">ПРИВЛЕЧЕНИЕ И АКТИВАЦИЯ</p><h1>Воронка пользователей</h1><p class="subtitle">Где приходят, пробуют и остаются.</p></div><div class="updated"><span class="status-dot"></span><span id="updated">Загружаем данные</span><button id="refresh" class="secondary">Обновить</button></div></div>
       <div class="toolbar"><div class="filters"><label for="campaign">Размещение</label><select id="campaign"><option value="all">Все пользователи</option></select></div><button id="add-campaign" class="primary">Создать рекламную ссылку</button></div>
       <p id="page-error" class="error" role="alert" hidden></p>

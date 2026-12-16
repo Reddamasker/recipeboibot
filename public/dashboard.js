@@ -1,16 +1,27 @@
 const $ = selector => document.querySelector(selector);
+const mapOnly = location.hash === '#landing-heatmap-panel' || new URL(location.href).searchParams.get('view') === 'heatmap';
+if (mapOnly) {
+  document.title = 'Карта кликов и прокрутки — Твои рецепты';
+  $('#login h1').textContent = 'Карта кликов и прокрутки';
+  $('#login .login-card > p').textContent = 'Войдите, чтобы посмотреть карту лендинга.';
+  $('#full-report').hidden = true;
+  $('#map-report').append($('#landing-heatmap-panel'));
+  $('#map-report').hidden = false;
+  $('#contour').hidden = true;
+  $('#heatmap-source option[value="home"]').textContent = 'Главная · все посещения';
+}
 let report, busy = false, toastTimer, webLoginDiagnosticsRevision = 0;
 const number = value => value === null ? 'Нет данных' : Number(value).toLocaleString('ru-RU');
 const percent = value => value === null ? 'Нет данных' : `${value.toLocaleString('ru-RU')}%`;
 function node(tag, className, text) { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; }
 async function api(path, method = 'GET', body) {
-  const response = await fetch(`/api/dashboard/${path}`, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-funnel-request': '1' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const response = await fetch(`/api/dashboard/${path}`, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-funnel-request': '1' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal:method === 'GET' ? window.AbortSignal?.timeout?.(25000) : undefined });
   const data = await response.json();
   if (!response.ok) { const error = new Error(data.error || 'Не удалось загрузить данные'); error.status = response.status; throw error; }
   return data;
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
-function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#login').hidden = false; }
+function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
 async function renderPilot(data, wave) {
   const automatic = wave === 'auto';
   const panel = $(automatic ? '#survey-after-start' : wave === 2 ? '#survey-wave-two' : '#survey-pilot');
@@ -83,7 +94,7 @@ function render(data) {
   window.CampaignJourneyDashboard?.refresh(data);
   window.UserAdJourneysDashboard?.refresh(data);
   window.CatalogVisitsDashboard?.refresh(data);
-  window.LandingHeatmapDashboard?.refresh(data);
+  window.LandingHeatmapDashboard?.refresh(data,showLogin);
   renderProductAnalytics(data);
   $('#page-error').textContent = data.remoteFunnel?.error || '';
   $('#page-error').hidden = !data.remoteFunnel?.error;
@@ -93,7 +104,7 @@ function render(data) {
   $('#attribution').closest('section').hidden = data.platform === 'max';
   renderPriceExperiment(data.priceExperiment);
   renderRecipeActivity(data);
-  $('#login').hidden = true; $('#dashboard').hidden = false;
+  $('#dashboard-loading').hidden = true; $('#login').hidden = true; $('#dashboard').hidden = false;
   $('#contour').textContent = data.preview ? 'Демо данные' : data.platform === 'max' ? 'MAX-бот' : data.platform === 'combined' ? 'Telegram и MAX' : data.contour === 'main' ? 'Основной бот' : 'Тестовый бот';
   const time = value => new Date(value).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' });
   $('#updated').textContent = `Бот: ${time(data.generatedAt)} МСК${data.directStats ? ` · Директ: ${data.directStats.syncedAt ? `${time(data.directStats.syncedAt)} МСК` : 'ожидаем данные'}` : ''}`;
@@ -230,6 +241,18 @@ function renderAttribution(groups) {
   }));
 }
 async function load(slug, { sync = false } = {}) {
+  // The protected map endpoint checks the session itself. Never wait for the
+  // full cross-platform funnel or the default advertising placement on this link.
+  if (mapOnly) {
+    if (!window.LandingHeatmapDashboard) {
+      $('#dashboard-loading h1').textContent = 'Не удалось загрузить карту';
+      return;
+    }
+    $('#login').hidden = true;
+    $('#dashboard-loading').hidden = true;
+    $('#dashboard').hidden = false;
+    return window.LandingHeatmapDashboard.refresh({}, showLogin);
+  }
   if (busy) return; busy = true; $('#refresh').disabled = true; $('#page-error').hidden = true;
   $('#direct-sync').disabled = true;
   try {
@@ -245,7 +268,15 @@ async function load(slug, { sync = false } = {}) {
     void loadWebLoginDiagnostics();
     void loadGeneratedCatalog();
   }
-  catch (error) { if (error.status === 401) showLogin(); else if (!report) { showLogin(); $('#login-error').textContent = error.message; } else { $('#page-error').textContent = error.message; $('#page-error').hidden = false; } }
+  catch (error) {
+    if (error.status === 401) showLogin();
+    else if ($('#dashboard').hidden && $('#login').hidden) {
+      report = null;
+      $('#dashboard-loading h1').textContent = 'Не удалось загрузить отчёт';
+    } else if (!$('#login').hidden) {
+      $('#login-error').textContent = 'Не удалось загрузить отчёт. Обновите страницу.';
+    } else { $('#page-error').textContent = error.message; $('#page-error').hidden = false; }
+  }
   finally { busy = false; $('#refresh').disabled = false; $('#direct-sync').disabled = !report || report.preview || report.contour !== 'main'; }
 }
 async function loadWebLoginDiagnostics() {
@@ -291,7 +322,7 @@ for (const [selector, endpoint, method, body] of [ ['#campaign-form', 'campaigns
   $(selector).addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button[type="submit"]'); button.disabled = true; form.querySelector('.error').textContent = ''; try { const input = body(form), result = await api(endpoint, method, input); form.closest('dialog').close(); await load(input.slug); toast(endpoint === 'campaigns' ? 'Ссылка создана — скопируйте её в таблице размещений' : 'Статистика сохранена'); } catch (error) { if (error.status === 401) { form.closest('dialog').close(); showLogin(); } else form.querySelector('.error').textContent = error.message; } finally { button.disabled = false; } });
 }
 load(new URL(location.href).searchParams.get('campaign') || undefined);
-setInterval(() => { if (report && !document.hidden && !$('#dashboard').hidden) void load(); }, 60000);
+setInterval(() => { if ((report || mapOnly) && !document.hidden && !$('#dashboard').hidden) void load(); }, 60000);
 
 function renderProductAnalytics(data) {
   const select = $('#product-platform'), container = $('#product-metrics');

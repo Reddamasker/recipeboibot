@@ -6,6 +6,8 @@
   Object.assign(targets,{open:'Открыть бота',recipe:'Карточка рецепта',close:'Закрыть',continue:'Повторный переход',
     recipe_max:'Рецепт в MAX',recipe_telegram:'Рецепт в Telegram',catalog_max:'Каталог в MAX',catalog_telegram:'Каталог в Telegram'});
   const source=$('#heatmap-source');
+  const standalone=()=>panel.parentElement.id==='map-report';
+  let onUnauthorized;
   let campaign='all',active=false,revision=0,data=null,frameReady=false;
   const frame=$('#heatmap-frame'),stage=$('#heatmap-stage'),space=$('#heatmap-space');
   const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
@@ -19,9 +21,19 @@
     });
     if(collection)q.set('version','my-recipes-20261216');
     try {
-      const r=await fetch('/api/dashboard/landing-heatmap?'+q);const result=await r.json();if(!r.ok)throw Error(result.error||'Карта недоступна');if(ticket!==revision)return;data=result;
+      const r=await fetch('/api/dashboard/landing-heatmap?'+q, {
+        signal:window.AbortSignal?.timeout?.(15000)
+      });
+      if(ticket!==revision)return;
+      if(r.status===401&&onUnauthorized){onUnauthorized();return;}
+      const result=await r.json();
+      if(!r.ok)throw Error(result.error||'Карта недоступна');
+      if(ticket!==revision)return;
+      data=result;
+      try{localStorage.setItem('recipe-landing-internal-until',String(Date.now()+86400000));}catch{}
+      panel.querySelector('.hm-layout').hidden=false;
       const since=result.since ? 'Сбор с '+new Date(result.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ' : '';
-      const scope=collection?'Для /my-recipes/ действует фильтр карты. Нажатия в окне выбора показаны только в списке. ':'Размещение выбрано вверху страницы. ';
+      const scope=collection?'Нажатия в окне выбора мессенджера показаны только в списке. ':standalone()?'Все посещения главной страницы. ':'Размещение выбрано вверху страницы. ';
       $('#heatmap-status').textContent=scope+since+(result.visits?'Позиции на макете приблизительные.':'Для выбранных фильтров пока нет замеров.')+
         (result.storageErrors ? ` В ${result.storageErrors} посещениях очередь хранилась только в памяти браузера.` : '');
       for(const [label,value] of [['Посещений с картой',result.visits],['Нажатий',result.clicks],['Среднее время в видимой вкладке',result.visibleMs===null?'Нет замеров':Math.round(result.visibleMs/1000)+' с'],['Потери / очередь при замере',`${result.dropped} / ${result.pending}`]]){const card=node('div');card.className='hm-metric';card.append(node('strong',String(value)),node('span',label));$('#heatmap-summary').append(card);}
@@ -38,7 +50,11 @@
       if(frame.getAttribute('src')!==preview){
         frameReady=false;frame.hidden=true;stage.scrollTop=0;frame.src=preview;
       }else draw();
-    }catch(error){if(ticket!==revision)return;$('#heatmap-status').textContent=error.message;}
+    }catch(error){
+      if(ticket!==revision)return;
+      panel.querySelector('.hm-layout').hidden=true;
+      $('#heatmap-status').textContent=(error.name==='TimeoutError'?'Сервер долго отвечает. ':error.name==='TypeError'?'Не удалось загрузить карту. ':error.message+' ')+'Нажмите «Показать», чтобы повторить.';
+    }
   }
   const svgNode=(name,attrs)=>{const n=frame.contentDocument.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
   function draw(){
@@ -77,13 +93,11 @@
   $('#heatmap-filters').addEventListener('submit',event=>{event.preventDefault();void load();});
   $('#heatmap-layout').addEventListener('change',()=>void load());$('#heatmap-mode').addEventListener('change',draw);new ResizeObserver(draw).observe(stage);
   window.LandingHeatmapDashboard={
-    refresh(report){
-      try{localStorage.setItem('recipe-landing-internal-until',String(Date.now()+86400000));}catch{}
-      if(!active&&location.hash==='#landing-heatmap-panel'){
-        const details=panel.closest('details');if(details)details.open=true;
-        requestAnimationFrame(()=>panel.scrollIntoView());
-      }
-      campaign=report.campaign?.slug||'all';active=true;void load();
+    refresh(report,login){
+      onUnauthorized=login;
+      if(!active)panel.querySelector('.hm-layout').hidden=true;
+      campaign=report.campaign?.slug||'all';active=true;
+      return load();
     },
     clear(){active=false;revision++;clear();frame.removeAttribute('src');frameReady=false;}
   };
