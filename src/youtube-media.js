@@ -122,7 +122,10 @@ export async function downloadRecipeVideo(video, adapters = {}) {
       '--max-filesize', String(MAX_BYTES), '--match-filters', 'duration <= 600 & !is_live',
       ...(pinterest ? ['--use-extractors', 'Pinterest'] : []),
       '--format', 'bestvideo[height<=480]+worstaudio/best[height<=480]/bestvideo[height<=480]',
-      '--merge-output-format', 'mkv', '--output', path.join(directory, 'media.%(ext)s'), '--print-json', video.url
+      '--merge-output-format', 'mkv', '--output', path.join(directory, 'media.%(ext)s'),
+      // Full YouTube metadata can contain megabytes of caption URLs. --print alone implies simulation.
+      ...(pinterest ? ['--print-json'] : ['--no-simulate', '--print', '%(.{id,title,description,uploader,channel})j']),
+      video.url
     ], { directory }).catch(failure => {
       if (pinterest || !['YOUTUBE_MEDIA_NETWORK', 'YOUTUBE_MEDIA_TIMEOUT'].includes(failure.code)) throw failure;
       return downloadEmbedFile(video, directory, adapters);

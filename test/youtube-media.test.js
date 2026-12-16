@@ -28,11 +28,15 @@ test('video sampling covers short and long videos; invalid, audio-only and overl
   assert.throws(() => mediaPlan({ format: { duration: 5 }, streams: [{ codec_type: 'audio' }] }), e => e.code === 'YOUTUBE_MEDIA_NO_VIDEO');
 });
 
-test('downloader uses one canonical public URL, bounded formats and no login; files are removed after success', async () => {
+test('YouTube downloads real media with only recipe metadata, bounded formats and no login; files are removed after success', async () => {
   let directory;
   const result = await downloadYoutubeMedia(url, { run: async (binary, args, options) => {
-    if (args.includes('--print-json')) {
+    if (options?.directory) {
       directory = options.directory;
+      assert.ok(!args.includes('--print-json'));
+      assert.ok(args.includes('--no-simulate'));
+      assert.equal(args.filter(arg => arg === '--print').length, 1);
+      assert.equal(args[args.indexOf('--print') + 1], '%(.{id,title,description,uploader,channel})j');
       assert.equal(args.at(-1), canonical);
       assert.ok(args.includes('--no-playlist'));
       assert.ok(args.includes('--max-filesize'));
@@ -40,7 +44,7 @@ test('downloader uses one canonical public URL, bounded formats and no login; fi
       assert.ok(args.includes('duration <= 600 & !is_live'));
       assert.ok(!args.some(arg => /cookie|username|password/.test(arg)));
       await fs.writeFile(path.join(directory, 'media.mkv'), 'video');
-      return JSON.stringify({ id: 'wVHNa9EWDCU', title: 'Pasta' });
+      return JSON.stringify({ id: 'wVHNa9EWDCU', title: 'Pasta', description: 'Mix "feta"\nwith pasta', channel: 'Cook' }) + '\n';
     }
     if (args.includes('-show_format')) return JSON.stringify(probe());
     if (args.includes('-frames:v')) {
@@ -51,6 +55,7 @@ test('downloader uses one canonical public URL, bounded formats and no login; fi
     return '';
   } });
   assert.deepEqual(result.images.map(f => f.seconds), [1, 3]);
+  assert.deepEqual(result.info, { title: 'Pasta', description: 'Mix "feta"\nwith pasta', uploader: 'Cook' });
   assert.equal(result.audio.mime, 'audio/mpeg');
   await assert.rejects(fs.access(directory));
 });
