@@ -1,0 +1,247 @@
+"""First bot starts for the December search campaign. No bot DB writes."""
+import csv
+import datetime as dt
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.request
+from contextlib import closing
+
+COUNTER = 114158743
+GOAL = 734344454
+TARGET = "dishfinder_first_bot_start"
+CAMPAIGN = "717607138"
+SLUG = "ya-my-recipes-202612"
+UTM = "my_recipes_search_202612"
+API = f"https://api-metrika.yandex.net/management/v1/counter/{COUNTER}"
+DAY = 86400
+WINDOW = 21 * DAY
+BATCH = 250
+STATUSES = ("PREPARED", "UPLOADED", "PROCESSED", "LINKAGE_FAILURE")
+
+
+def iso(epoch):
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def reader(telegram, max_db):
+    conn = sqlite3.connect(":memory:", uri=True, timeout=3)
+    for schema, filepath in (("tg", telegram), ("mx", max_db)):
+        conn.execute(f"ATTACH DATABASE ? AS {schema}", (filepath.absolute().as_uri() + "?mode=ro",))
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
+def select_starts(db, excluded, since, now):
+    """Match the server-issued reservation even if the click beacon never arrived."""
+    if not excluded or not all(isinstance(item, str) and item for item in excluded):
+        raise ValueError("missing internal exclusions")
+    placeholders = ",".join("?" for _ in excluded)
+    paths = []
+    args = [iso(max(since, now - WINDOW)), iso(now - 60), CAMPAIGN, UTM, SLUG]
+    for schema, platform, field in (("tg", "telegram", "click_token"), ("mx", "max", "max_click_token")):
+        paths.append(f"""
+            SELECT v.id, v.yclid, s.started_at, '{platform}' AS platform, 'link' AS route
+            FROM visits v
+            LEFT JOIN tg.landing_direct_links d ON d.visit_id=v.id AND d.platform='{platform}'
+            JOIN {schema}.tagged_bot_starts s ON s.click_token=COALESCE(v.{field}, d.token)
+                AND s.campaign=COALESCE(v.campaign,'site-landing')
+            JOIN {schema}.users u ON u.id=s.user_id
+            WHERE s.is_returning=0 AND s.started_at>=v.opened_at
+              AND u.telegram_id NOT IN ({placeholders}) AND u.telegram_id NOT LIKE 'private-test:%'
+        """)
+        args.extend(excluded)
+    paths.append("""
+        SELECT v.id, v.yclid, o.created_at, o.platform, 'card'
+        FROM visits v
+        JOIN tg.catalog_journey_visits j ON j.flow_id=v.id AND j.local_origin=1 AND j.internal=0
+        JOIN tg.catalog_journey_outcomes o ON o.flow_id=j.flow_id
+        WHERE o.event='catalog_bot_started' AND o.is_returning=0
+          AND o.platform IN ('telegram','max') AND o.created_at>=v.opened_at
+    """)
+    # The current public landing preserves raw approved tags even before the
+    # internal acquisition registry has a dedicated slug for this campaign.
+    query = """
+        WITH visits AS MATERIALIZED (
+            SELECT id,opened_at,campaign,click_token,max_click_token,json_extract(tags_json,'$.yclid') AS yclid
+            FROM tg.landing_visits
+            WHERE opened_at>=? AND opened_at<? AND json_valid(tags_json)
+              AND json_extract(tags_json,'$.campaign_id')=?
+              AND json_extract(tags_json,'$.utm_campaign')=?
+              AND json_extract(tags_json,'$.campaign')=?
+              AND json_extract(tags_json,'$.utm_medium')='cpc'
+              AND json_extract(tags_json,'$.utm_source')='ya'
+        ), launches AS (""" + " UNION ALL ".join(paths) + """)
+        SELECT yclid, started_at, platform, route FROM launches
+        WHERE started_at<=? ORDER BY started_at,id,platform,route
+    """
+    args.append(iso(now - 60))
+    unique, losses = {}, 0
+    for yclid, started, platform, route in db.execute(query, args):
+        if not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid):
+            losses += 1
+            continue
+        stamp = int(dt.datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp())
+        if not max(since, now - WINDOW) <= stamp <= now - 60:
+            continue
+        digest = hashlib.sha256(f"{COUNTER}:{TARGET}:{yclid}".encode()).hexdigest()
+        unique.setdefault(digest, (yclid, stamp, platform, route))
+    return unique, losses
+
+
+def multipart(rows):
+    text = io.StringIO(newline="")
+    writer = csv.writer(text)
+    writer.writerow(["Yclid", "Target", "DateTime"])
+    for yclid, stamp, _, _ in rows:
+        writer.writerow([yclid, TARGET, stamp])
+    boundary = secrets.token_hex(18)
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="starts.csv"\r\n'
+            'Content-Type: text/csv; charset=utf-8\r\n\r\n' + text.getvalue() + f'\r\n--{boundary}--\r\n')
+    return body.encode(), "multipart/form-data; boundary=" + boundary
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class Metrika:
+    def __init__(self, credentials):
+        self.creds = credentials
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def call(self, endpoint, data=None, content_type=None):
+        token = (self.creds / ("upload" if data is not None else "read")).read_text().strip()
+        headers = {"Authorization": "OAuth " + token, "Accept": "application/json"}
+        if data is not None:
+            headers["Content-Type"] = content_type
+        req = urllib.request.Request(API + endpoint, data=data, headers=headers)
+        with self.opener.open(req, timeout=20) as response:
+            return json.loads(response.read(4_000_000))
+
+    def verify(self):
+        goals = self.call("/goals")["goals"]
+        if not any(g["id"] == GOAL and g["type"] == "action" and g.get("status") == "Active"
+                   and g.get("conditions") == [{"type": "exact", "url": TARGET}] for g in goals):
+            raise ValueError("goal unavailable")
+
+    def send(self, comment, rows):
+        body, content_type = multipart(rows)
+        return self.call("/offline_conversions/upload?type=BASIC&comment=" + comment, body, content_type)["uploading"]
+
+    def find(self, comment, upload_id):
+        if upload_id:
+            return self.call("/offline_conversions/uploading/" + str(int(upload_id)))["uploading"]
+        rows = self.call("/offline_conversions/uploadings?limit=1000")["uploadings"]
+        found = [r for r in rows if r.get("comment") == comment]
+        if len(found) > 1:
+            raise ValueError("ambiguous response")
+        return found[0] if found else None
+
+
+def ledger(path):
+    out = sqlite3.connect(path)
+    out.executescript("""
+        PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS batches (
+            tag TEXT PRIMARY KEY, created INTEGER NOT NULL, state TEXT NOT NULL,
+            expected INTEGER NOT NULL, remote_id INTEGER UNIQUE);
+        CREATE TABLE IF NOT EXISTS delivered (
+            digest TEXT PRIMARY KEY, tag TEXT NOT NULL REFERENCES batches(tag));
+    """)
+    return out
+
+
+def record(out, tag, status):
+    if not isinstance(status, dict) or status.get("status") not in STATUSES:
+        raise ValueError("unknown upload status")
+    count, previous = out.execute("SELECT expected,remote_id FROM batches WHERE tag=?", (tag,)).fetchone()
+    remote = int(status["id"])
+    if remote <= 0 or (previous and previous != remote) or status.get("comment") != tag:
+        raise ValueError("wrong receipt")
+    state = status["status"]
+    if state == "PROCESSED" and (status.get("source_quantity") != count
+            or status.get("line_quantity") != count or status.get("client_id_type") != "YCLID"):
+        state = "REVIEW"
+    with out:
+        out.execute("UPDATE batches SET state=?,remote_id=? WHERE tag=?", (state, remote, tag))
+
+
+def deliver(out, client, candidates, now):
+    # Commit a receipt key BEFORE POST. On timeout/crash reconcile by unique
+    # comment. Never blindly repeat a POST that could already have succeeded.
+    pending = out.execute("""SELECT tag,remote_id FROM batches
+        WHERE state IN ('SENDING','PREPARED','UPLOADED') ORDER BY created DESC LIMIT 10""").fetchall()
+    for tag, remote in pending:
+        status = client.find(tag, remote)
+        if status:
+            record(out, tag, status)
+    with out:
+        out.execute("""DELETE FROM delivered WHERE tag IN
+                    (SELECT tag FROM batches WHERE state='PROCESSED' AND created<?)""", (now - 45*DAY,))
+        out.execute("DELETE FROM batches WHERE state='PROCESSED' AND created<?", (now - 45*DAY,))
+    known = {row[0] for row in out.execute("SELECT digest FROM delivered")}
+    keys = [key for key in candidates if key not in known][:BATCH]
+    if keys:
+        client.verify()
+        tag = "DFStart" + secrets.token_hex(12)
+        with out:
+            out.execute("INSERT INTO batches VALUES(?,?,'SENDING',?,NULL)", (tag, now, len(keys)))
+            out.executemany("INSERT INTO delivered VALUES(?,?)", [(key, tag) for key in keys])
+        try:
+            status = client.send(tag, [candidates[k] for k in keys])
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403, 429):
+                # Explicit refusal; no upload was accepted. Retry on next tick.
+                with out:
+                    out.execute("DELETE FROM delivered WHERE tag=?", (tag,))
+                    out.execute("DELETE FROM batches WHERE tag=?", (tag,))
+            raise
+        record(out, tag, status)
+    return dict(out.execute("SELECT state,SUM(expected) FROM batches GROUP BY state"))
+
+
+def run():
+    if sys.argv[1:] not in (["--check"], ["--send"]):
+        raise ValueError("mode")
+    credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
+    directory = Path(os.environ["STATE_DIRECTORY"])
+    config = json.loads((credentials / "settings").read_text())
+    now = int(time.time())
+    if not (config.get("campaign") == CAMPAIGN and config["since"] >= 1797379200 and config["since"] <= now):
+        raise ValueError("scope")
+    client = Metrika(credentials)
+    with closing(reader(Path("/run/df-metrika-tg/recipes.sqlite"), Path("/run/df-metrika-max/recipes.sqlite"))) as db:
+        events, missing = select_starts(db, config["excluded"], config["since"], now)
+    summary = {"eligible": len(events), "no_yclid": missing, "campaign": CAMPAIGN,
+               "goal": GOAL, "mode": sys.argv[1], "since": iso(config["since"])}
+    if sys.argv[1] == "--check":
+        client.verify()
+        client.call("/offline_conversions/uploadings?limit=1")["uploadings"]
+        summary["counter_read"] = True
+    else:
+        with closing(ledger(directory / "sent.sqlite")) as out:
+            summary["rows"] = deliver(out, client, events, now)
+            summary["needs_review"] = out.execute("""SELECT count(*) FROM batches WHERE
+                state IN ('LINKAGE_FAILURE','REVIEW') OR (state='SENDING' AND created<?)
+                OR (state IN ('UPLOADED','PREPARED') AND created<?)""", (now - 1800, now - DAY)).fetchone()[0]
+    print(json.dumps(summary, sort_keys=True), flush=True)
+    return 2 if summary.get("needs_review") else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(run())
+    except Exception as error:
+        # Never log HTTP bodies, headers, raw click IDs or bot data.
+        print(json.dumps({"error": type(error).__name__, "status": getattr(error, "code", None)}), flush=True)
+        sys.exit(1)

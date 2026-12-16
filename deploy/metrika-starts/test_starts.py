@@ -1,0 +1,188 @@
+"""Run in isolation with python -B deploy/metrika-starts/test_starts.py."""
+from contextlib import closing
+from pathlib import Path
+import json
+import sqlite3
+import tempfile
+import unittest
+import urllib.error
+import starts as s
+
+
+NOW = 1797498000
+OPEN = s.iso(NOW - 200)
+START = s.iso(NOW - 180)
+TAGS = dict(campaign=s.SLUG, campaign_id=s.CAMPAIGN, utm_campaign=s.UTM, utm_source='ya', utm_medium='cpc', yclid='12345678901234567890')
+
+
+class Attribution(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.paths = [Path(tmp.name)/f"{which}.sqlite" for which in ('telegram','max')]
+        self.tg, self.mx = (sqlite3.connect(path) for path in self.paths)
+        for db in self.tg, self.mx:
+            self.addCleanup(db.close)
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE tagged_bot_starts (click_token, campaign, started_at, is_returning, user_id);
+                CREATE TABLE users(id,telegram_id);
+                INSERT INTO users VALUES (1,'external'),(2,'owner'),(3,'private-test:1');
+            """)
+        self.tg.executescript("""
+            CREATE TABLE landing_visits(id,opened_at,campaign,click_token,max_click_token,tags_json);
+            CREATE TABLE landing_direct_links(visit_id,platform,token);
+            CREATE TABLE catalog_journey_visits(flow_id,local_origin,internal);
+            CREATE TABLE catalog_journey_outcomes(flow_id,event,created_at,platform,is_returning);
+        """)
+
+    def visit(self, n=1, **change):
+        tags = dict(TAGS, **change)
+        self.tg.execute("INSERT INTO landing_visits VALUES(?,?,NULL,NULL,NULL,?)", (n, OPEN, json.dumps(tags)))
+        for platform in ('telegram','max'):
+            self.tg.execute('INSERT INTO landing_direct_links VALUES(?,?,?)',(n,platform,platform+str(n)))
+
+    def start(self, n=1, platform='max', at=START, returning=0, user=1, campaign='site-landing'):
+        db = self.tg if platform=='telegram' else self.mx
+        db.execute('INSERT INTO tagged_bot_starts VALUES(?,?,?,?,?)',(platform+str(n),campaign,at,returning,user))
+
+    def card(self,n,platform,internal=0,returning=0,event='catalog_bot_started',local=1):
+        self.tg.execute("INSERT INTO catalog_journey_visits VALUES(?,?,?)",(n,local,internal))
+        self.tg.execute('INSERT INTO catalog_journey_outcomes VALUES(?,?,?,?,?)',(n,event,START,platform,returning))
+
+    def read(self,since=NOW-300):
+        for db in self.tg,self.mx:
+            db.commit()
+        with closing(s.reader(*self.paths)) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                db.execute("DELETE FROM tg.users")
+            return s.select_starts(db,['owner'],since,NOW)
+
+    def test_only_confirmed_first_starts_and_missed_beacons(self):
+        self.visit()
+        self.assertEqual(self.read(),({},0))
+        self.start()
+        self.assertEqual(list(self.read()[0].values()),[(TAGS['yclid'],NOW-180,'max','link')])
+        self.visit(2,yclid='777')
+        self.start(2,'telegram')
+        self.assertEqual(len(self.read()[0]),2)
+        self.assertEqual(self.read(NOW-199),({},0))
+
+    def test_reject_other_campaign_wrong_time_repeats_and_internal(self):
+        changes=[dict(campaign_id='716018649'),dict(utm_campaign='wrong'),dict(utm_medium='social'),dict(utm_source='fake'),dict(campaign='wrong')]
+        for i,change in enumerate(changes):
+            self.visit(i,**change)
+            self.start(i)
+        for i,flags in enumerate([dict(at=s.iso(NOW-201)),dict(at=s.iso(NOW+1)),dict(returning=1),dict(user=2),dict(user=3),dict(campaign='other')],10):
+            self.visit(i)
+            self.start(i,**flags)
+        self.assertEqual(self.read(),({},0))
+
+    def test_card_paths_and_one_conversion_per_click(self):
+        for i in range(1,8):
+            self.visit(i,yclid=str(i))
+        self.card(1,'max')
+        self.card(2,'telegram')
+        self.card(3,'max',internal=1)
+        self.card(4,'max',returning=1)
+        self.card(5,'telegram',event='catalog_recipe_saved')
+        self.card(6,'max',local=0)
+        self.card(7,'max',event='catalog_handoff_ready')
+        self.visit(8,yclid='2')
+        self.start(8,at=s.iso(NOW-150))
+        self.start(1,'telegram',at=s.iso(NOW-100))
+        self.assertEqual(sorted(self.read()[0].values()),[('1',NOW-180,'max','card'),('2',NOW-180,'telegram','card')])
+
+    def test_never_use_untrusted_values_or_fallback(self):
+        for n,bad in enumerate(['',None,'0','foo','1,2','=9+1','1\r\nhi','0'*129]):
+            self.visit(n,yclid=bad,client_id='12345')
+            self.start(n)
+        self.assertEqual(self.read(),({},8))
+
+
+class Fake:
+    def __init__(self):
+        self.posts = 0
+        self.receipts = {}
+        self.reject = None
+
+    def send(self, tag, rows):
+        self.posts += 1
+        if self.reject == 'auth':
+            raise urllib.error.HTTPError('not-used',403,'forbidden',{},None)
+        r = dict(comment=tag,id=self.posts,status='UPLOADED',source_quantity=len(rows),
+                 line_quantity=len(rows),client_id_type="YCLID")
+        self.receipts[tag] = r
+        if self.reject == 'timeout':
+            raise TimeoutError()
+        return r
+
+    def find(self, tag, remote):
+        return self.receipts.get(tag)
+
+    def verify(self):
+        if self.reject == 'wrong-goal':
+            raise ValueError()
+
+
+class Delivery(unittest.TestCase):
+    def setUp(self):
+        self.db = s.ledger(':memory:')
+        self.addCleanup(self.db.close)
+        self.api = Fake()
+        self.events = {'digest': (TAGS['yclid'], NOW-180,'max','card')}
+
+    def send(self):
+        return s.deliver(self.db,self.api,self.events,NOW)
+
+    def test_minimal_csv_no_sensitive_fields(self):
+        raw, content = s.multipart(list(self.events.values()))
+        self.assertTrue(content.startswith('multipart/form-data; boundary='))
+        csv = raw.split(b'\r\n\r\n',1)[1].split(b'\r\n--')[0].decode()
+        self.assertEqual(csv, f"Yclid,Target,DateTime\r\n{TAGS['yclid']},dishfinder_first_bot_start,{NOW-180}\r\n")
+
+    def test_no_traffic_no_post(self):
+        self.events.clear()
+        self.assertEqual(self.send(),{})
+        self.assertEqual(self.api.posts,0)
+
+    def test_duplicate_after_restart_and_post_timeout(self):
+        self.api.reject='timeout'
+        with self.assertRaises(TimeoutError):self.send()
+        self.assertEqual(self.send(),{'UPLOADED':1})
+        r=next(iter(self.api.receipts.values()))
+        r.update(status='PROCESSED')
+        self.assertEqual(self.send(),{'PROCESSED':1})
+        self.assertEqual(self.send(),{'PROCESSED':1})
+        self.assertEqual(self.api.posts,1)
+        self.assertNotIn(TAGS['yclid'],' '.join(self.db.iterdump()))
+
+    def test_missing_receipt_not_reposted(self):
+        self.api.reject='timeout'
+        with self.assertRaises(TimeoutError):self.send()
+        self.api.receipts.clear()
+        self.assertEqual(self.send(),{'SENDING':1})
+        self.assertEqual(self.api.posts,1)
+
+    def test_wrong_goal_and_retry_after_explicit_refusal(self):
+        self.api.reject='wrong-goal'
+        with self.assertRaises(ValueError):self.send()
+        self.assertEqual(self.api.posts,0)
+        self.api.reject='auth'
+        with self.assertRaises(urllib.error.HTTPError):self.send()
+        self.api.reject=None
+        self.assertEqual(self.send(),{'UPLOADED':1})
+        self.assertEqual(self.api.posts,2)
+
+    def test_partial_and_unlinked_are_not_success(self):
+        self.send()
+        next(iter(self.api.receipts.values())).update(status='PROCESSED',line_quantity=0)
+        self.assertEqual(self.send(),{'REVIEW':1})
+        self.events={'other':('56789',NOW-180,'telegram','link')}
+        self.send()
+        list(self.api.receipts.values())[-1].update(status='LINKAGE_FAILURE')
+        self.assertEqual(self.send(),{'REVIEW':1,'LINKAGE_FAILURE':1})
+
+
+if __name__ == '__main__':
+    unittest.main()

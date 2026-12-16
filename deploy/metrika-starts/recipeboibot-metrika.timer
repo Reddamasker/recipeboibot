@@ -1,0 +1,11 @@
+[Unit]
+Description=Send new Dishfinder bot starts every five minutes
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=recipeboibot-metrika@send.service
+
+[Install]
+WantedBy=timers.target

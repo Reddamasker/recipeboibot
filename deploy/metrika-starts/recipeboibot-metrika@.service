@@ -1,0 +1,33 @@
+[Unit]
+Description=Dishfinder first bot starts for Yandex Metrika (%i)
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=recipeboibot-metrika
+StateDirectoryMode=0700
+RuntimeDirectory=recipeboibot-metrika-%i
+UMask=0077
+LoadCredential=read:/etc/recipeboibot-metrika/read.token
+LoadCredential=upload:/etc/recipeboibot-metrika/upload.token
+LoadCredential=settings:/etc/recipeboibot-metrika/settings.json
+BindReadOnlyPaths=/var/lib/docker/volumes/recipeboibot_recipeboibot-data/_data:/run/df-metrika-tg
+BindReadOnlyPaths=/var/lib/docker/volumes/recipeboibot-max_recipeboibot-max-data/_data:/run/df-metrika-max
+ExecStart=/usr/bin/python3 -IB /opt/recipeboibot-metrika/starts.py --%i
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+TimeoutStartSec=240
+MemoryMax=160M
+CPUQuota=30%
+Nice=15
