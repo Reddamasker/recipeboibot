@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { collectionAd, collectionVisit } from './my-recipes-campaign.js';
 import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { isAdvertisingProbe } from './funnel.js';
@@ -7,7 +8,7 @@ import './landing-funnel.js';
 import { HEATMAP_SECTIONS, HEATMAP_VERSION, MY_RECIPES_SECTIONS, MY_RECIPES_VERSION } from '../public/landing-heatmap.js';
 
 export { HEATMAP_VERSION, HEATMAP_SECTIONS, MY_RECIPES_VERSION };
-const directCampaign = 'ya-my-recipes-202612';
+const directCampaign = collectionAd.slug;
 const layouts = ['mobile', 'tablet', 'desktop'];
 const targets = ['area', 'telegram', 'max', 'navigation', 'catalog', 'pricing', 'legal', 'feedback', 'replay', 'menu', ...Array.from({ length: 6 }, (_, i) => `faq_${i}`)];
 const collectionTargets = ['area','telegram','max','navigation','catalog','legal','feedback','open','recipe',
@@ -83,10 +84,10 @@ export function landingHeatmapReport(params = new URLSearchParams()) {
   // This campaign isn't registered as a bot source. Use the actual ad tags without
   // changing bot links, the first-start exporter or MAX's allowlist.
   const source = collection
-    ? " AND json_extract(v.tags_json,'$.campaign')=? AND json_extract(v.tags_json,'$.campaign_id')='717607138'"
+    ? ' AND '+collectionVisit
     : ' AND v.campaign=?';
   const scope = `v.opened_at>=? AND v.opened_at<? AND ${exclusions}` + (campaign==='all'?'':campaign==='site-landing'?' AND v.campaign IS NULL':source);
-  const args = [from,to,...analyticsExcludedIds,...(campaign==='all'||campaign==='site-landing'?[]:[campaign])];
+  const args = [from,to,...analyticsExcludedIds,...(collection||campaign==='all'||campaign==='site-landing'?[]:[campaign])];
   const sessions = db.prepare(`SELECT h.max_depth,h.visible_ms,h.dropped,h.pending,h.storage_error FROM landing_heatmap_sessions h JOIN landing_visits v ON v.id=h.visit_id WHERE ${scope} AND h.version=? AND h.layout=?`).all(...args,version,layout);
   const points = db.prepare(`SELECT e.section,e.target,e.x,e.y,COUNT(*) clicks,COUNT(DISTINCT e.visit_id) visits FROM landing_heatmap_events e JOIN landing_visits v ON v.id=e.visit_id WHERE ${scope} AND e.version=? AND e.layout=? AND e.kind='click' GROUP BY e.section,e.target,e.x,e.y ORDER BY clicks DESC`).all(...args,version,layout);
   return { version, campaign, layout, since, from, to, generatedAt:new Date().toISOString(), visits:sessions.length,

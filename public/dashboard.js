@@ -71,6 +71,32 @@ async function renderPilot(data, wave) {
     }
   }
 }
+function renderPlacement(data) {
+  const ad=data.journeyOnly ? data.campaign : data.collectionAd;
+  const selected=data.campaign?.slug || 'all';
+  const select=$('#campaign');
+  select.replaceChildren(new Option('Все пользователи','all'),
+    ...(ad?[new Option(ad.name,ad.slug)]:[]),
+    ...data.campaigns.filter(c=>c.slug!==ad?.slug).map(c=>new Option(c.name,c.slug)));
+  select.value=selected;
+  const url=new URL(location.href);
+  url.searchParams.set('campaign',selected);
+  history.replaceState(null,'',url);
+  $('.dashboard-details').hidden=Boolean(data.journeyOnly);
+  $('#journey-all').hidden=$('#journey-ad').hidden=!data.journeyOnly;
+  window.CampaignJourneyDashboard?.refresh(data,showLogin);
+}
+async function renderCollectionStats(data) {
+  const label=$('#journey-direct');
+  label.textContent='Загружаем статистику Директа…';
+  let stats;
+  try { ({stats}=await api('collection-ad')); }
+  catch(error) { if(error.status===401 && report===data)return showLogin(); }
+  if(report!==data)return;
+  label.textContent=stats ? 'Директ за всё время · Показы — '+number(stats.impressions)+' · Клики — '+number(stats.clicks)+
+    ' · '+(stats.stale?'последние данные за ':'обновлено ')+new Date(stats.syncedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК'
+    : 'Статистика Директа временно недоступна. Ниже показаны данные сайта и ботов.';
+}
 function render(data) {
   report = data;
   void renderPilot(data,'auto');
@@ -91,7 +117,17 @@ function render(data) {
         + '. Устаревшие нажатия — ' + preview.rejected + '. Ошибки — ' + preview.failures + '.';
     }
   }
-  window.CampaignJourneyDashboard?.refresh(data);
+  renderPlacement(data);
+  if(data.journeyOnly) {
+    window.LandingHeatmapDashboard?.clear();
+    $('#dashboard-loading').hidden=true;
+    $('#login').hidden=true;
+    $('#dashboard').hidden=false;
+    $('#contour').textContent='Telegram и MAX';
+    $('#updated').textContent='Обновлено '+new Date(data.generatedAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК';
+    void renderCollectionStats(data);
+    return;
+  }
   window.UserAdJourneysDashboard?.refresh(data);
   window.CatalogVisitsDashboard?.refresh(data);
   window.LandingHeatmapDashboard?.refresh(data,showLogin);
@@ -109,8 +145,7 @@ function render(data) {
   const time = value => new Date(value).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' });
   $('#updated').textContent = `Бот: ${time(data.generatedAt)} МСК${data.directStats ? ` · Директ: ${data.directStats.syncedAt ? `${time(data.directStats.syncedAt)} МСК` : 'ожидаем данные'}` : ''}`;
   if (data.remoteFunnel) $('#updated').textContent += data.remoteFunnel.generatedAt ? ` · MAX: ${time(data.remoteFunnel.generatedAt)} МСК` : ' · MAX: недоступен';
-  const selected = data.campaign?.slug || 'all', select = $('#campaign');
-  select.replaceChildren(new Option('Все пользователи', 'all'), ...data.campaigns.map(c => new Option(c.name, c.slug))); select.value = selected;
+
   const coverage = data.advertisingCoverage;
   const advertisingNote = data.directStats?.aggregate
     ? coverage.includedCampaignCount < coverage.campaignCount ? `Есть данные по ${coverage.includedCampaignCount} из ${coverage.campaignCount} кампаний Директа` : `По всем кампаниям Директа: ${coverage.campaignCount}`
@@ -120,7 +155,7 @@ function render(data) {
   $('#metrics').replaceChildren(...metrics.map(([label, value, note]) => { const card = node('article', 'metric'), title = node('p', 'metric-label'); title.append(node('span', 'stage-dot'), document.createTextNode(label)); card.append(title, node('p', `metric-number${value === null ? ' unknown' : ''}`, number(value)), node('p', 'metric-note', note)); return card; }));
   const ordered = [['Запустили бота', data.ordered.starts], ['Результат подбора', data.ordered.firstRecipe], ['Начали триал', data.ordered.trial], ['Оплатили', data.ordered.paid]];
   $('#funnel').replaceChildren(...ordered.map(([label, value]) => { const row = node('div', 'funnel-row'), track = node('div', 'bar-track'), bar = node('div', 'bar'); bar.style.width = `${data.ordered.starts ? value / data.ordered.starts * 100 : 0}%`; track.append(bar); row.append(node('span', 'funnel-label', label), track, node('span', 'funnel-count', number(value))); return row; }));
-  $('#funnel-note').textContent = selected === 'all' ? data.directStats?.aggregate ? 'Показы и клики — по кампаниям Директа. Запуски и следующие этапы включают всех пользователей, в том числе органику. Конверсия из клика учитывает только рекламные запуски.' : 'Общий запуск включает органику. Для оценки рекламы выберите отдельное размещение.' : `Новые пользователи этого размещения.${data.returningStarts ? ` Повторных пользователей: ${number(data.returningStarts)}.` : ''}`;
+  $('#funnel-note').textContent = !data.campaign ? data.directStats?.aggregate ? 'Показы и клики — по кампаниям Директа. Запуски и следующие этапы включают всех пользователей, в том числе органику. Конверсия из клика учитывает только рекламные запуски.' : 'Общий запуск включает органику. Для оценки рекламы выберите отдельное размещение.' : `Новые пользователи этого размещения.${data.returningStarts ? ` Повторных пользователей: ${number(data.returningStarts)}.` : ''}`;
   if (data.remoteFunnel?.error) $('#funnel-note').textContent += ' ' + data.remoteFunnel.error;
   if (data.platform === 'max') $('#funnel-note').textContent += ' Источник определяется по метке запуска MAX. Отдельное открытие чата неизвестно.';
   if(data.campaignPlatformOutcomes)$('#funnel-note').textContent+=' Карточки, основная воронка и её конверсии относятся к Telegram. Trial и оплаты обоих ботов показаны отдельно в разделе «Результаты размещения по платформам». Клики между платформами не складываются.';
@@ -138,7 +173,7 @@ function render(data) {
   }));
   $('#tracking-note').textContent = `Учёт рекламных переходов начат ${new Date(data.trackingSince).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}. Старые клики не восстановлены.${data.historicalStartsWithoutDate ? ` Старых запусков без точной даты: ${number(data.historicalStartsWithoutDate)}.` : ''}`;
   $('#payment-note').textContent = data.testPaidUsers || data.unclassifiedPaidUsers ? `Не включены в оплаты: тестовые пользователи — ${data.testPaidUsers}; старые платежи без подтверждённого режима — ${data.unclassifiedPaidUsers}.` : '';
-  const url = new URL(location.href); url.searchParams.set('campaign', selected); history.replaceState(null, '', url);
+
 }
 function renderRecipeActivity(data) {
   const a = data.recipeActivity || {};
@@ -253,18 +288,18 @@ async function load(slug, { sync = false } = {}) {
     $('#dashboard').hidden = false;
     return window.LandingHeatmapDashboard.refresh({}, showLogin);
   }
-  if (busy) return; busy = true; $('#refresh').disabled = true; $('#page-error').hidden = true;
+  if (busy) return; busy = true; $('#campaign').disabled=true; $('#refresh').disabled = true; $('#page-error').hidden = true;
   $('#direct-sync').disabled = true;
   try {
     const requested = new URL(location.href).searchParams.get('campaign');
     const initial = !report && slug === undefined && !requested;
-    slug ??= $('#campaign').value || requested || 'all';
+    slug ??= (report ? $('#campaign').value : requested) || 'all';
     if (sync && report?.directStats && !report.preview && report.contour === 'main') {
       try { await api('direct-sync', 'POST', { campaign: slug }); } catch (error) { if (error.status === 401) throw error; toast(error.message); }
     }
-    let data = await api(`funnel?campaign=${encodeURIComponent(slug)}`);
-    if (initial) { const preferred=data.campaigns.some(c=>c.slug==='ya-product-landing-202611')?'ya-product-landing-202611':data.defaultCampaign; if(preferred)data=await api(`funnel?campaign=${encodeURIComponent(preferred)}`); }
+    const data = await api(initial?'funnel?initial=1':'funnel?campaign='+encodeURIComponent(slug));
     render(data);
+    if(data.journeyOnly)return;
     void loadWebLoginDiagnostics();
     void loadGeneratedCatalog();
   }
@@ -275,9 +310,9 @@ async function load(slug, { sync = false } = {}) {
       $('#dashboard-loading h1').textContent = 'Не удалось загрузить отчёт';
     } else if (!$('#login').hidden) {
       $('#login-error').textContent = 'Не удалось загрузить отчёт. Обновите страницу.';
-    } else { $('#page-error').textContent = error.message; $('#page-error').hidden = false; }
+    } else { if(report)$('#campaign').value=report.campaign?.slug||'all'; $('#page-error').textContent = error.message; $('#page-error').hidden = false; }
   }
-  finally { busy = false; $('#refresh').disabled = false; $('#direct-sync').disabled = !report || report.preview || report.contour !== 'main'; }
+  finally { busy = false; $('#campaign').disabled=false; $('#refresh').disabled = false; $('#direct-sync').disabled = !report || report.preview || report.contour !== 'main'; }
 }
 async function loadWebLoginDiagnostics() {
   const revision=++webLoginDiagnosticsRevision,panel=$('#web-login-diagnostics'),content=$('#web-login-diagnostics-content'),status=$('#web-login-diagnostics-status');
@@ -313,7 +348,7 @@ async function copyLink(slug) {
 }
 function addCampaign() { $('#campaign-form').reset(); $('#campaign-form .error').textContent = ''; $('#campaign-dialog').showModal(); }
 function editStats(campaign) { const form = $('#stats-form'); form.elements.slug.value = campaign.slug; form.elements.impressions.value = campaign.impressions ?? ''; form.elements.reach.value = campaign.reach ?? ''; $('#stats-name').textContent = campaign.name; form.querySelector('.error').textContent = ''; $('#stats-dialog').showModal(); }
-$('#login-form').addEventListener('submit', async event => { event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true; $('#login-error').textContent = ''; try { await api('login', 'POST', { password: $('#password').value }); $('#password').value = ''; await load(); } catch (error) { $('#login-error').textContent = error.message; } finally { button.disabled = false; } });
+$('#login-form').addEventListener('submit', async event => { event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true; $('#login-error').textContent = ''; try { await api('login', 'POST', { password: $('#password').value }); $('#password').value = ''; await load(new URL(location.href).searchParams.get('campaign') || undefined); } catch (error) { $('#login-error').textContent = error.message; } finally { button.disabled = false; } });
 $('#logout').addEventListener('click', async () => { try { await api('logout', 'POST', {}); showLogin(); } catch (error) { toast(error.message); } });
 $('#campaign').addEventListener('change', () => load()); $('#refresh').addEventListener('click', () => load(undefined, { sync: true }));
 $('#add-campaign').addEventListener('click', addCampaign); $('#empty-add').addEventListener('click', addCampaign);

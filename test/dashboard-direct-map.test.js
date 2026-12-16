@@ -56,7 +56,7 @@ test('ordinary dashboard renders loading state in the initial document before fe
   const html=readFileSync('public/dashboard.html','utf8');
   assert.match(html,/<section id="dashboard-loading" class="login" role="status">/);
   const app=dashboard('',()=>({status:401,ok:false,json:async()=>({error:'Войдите'})}));
-  assert.deepEqual(app.requests,['/api/dashboard/funnel?campaign=all']);
+  assert.deepEqual(app.requests,['/api/dashboard/funnel?initial=1']);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(app.get('#login').hidden,false);
   assert.equal(app.get('#dashboard-loading').hidden,true);

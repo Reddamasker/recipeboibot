@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><script src="/dashboard-campaign-journey.js?v=1" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><script src="/dashboard-campaign-journey.js?v=collection-2" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2-collection-2" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -16,7 +16,8 @@
   <div id="dashboard" hidden>
     <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Твои рецепты <span class="brand-sub">Аналитика</span></div><div class="top-actions"><span id="contour" class="badge"></span><button id="logout" class="text-button">Выйти</button></div></header>
     <main id="map-report" hidden>
-      <a class="report-back" href="/dashboard">Все отчёты</a>
+      <a class="report-back" href="/dashboard?campaign=ya-my-recipes-202612">Воронка кампании № 717607138</a>
+      <a class="report-back" href="/dashboard?campaign=all">Все отчёты</a>
     </main>
     <main id="full-report">
       <div class="heading"><div><p class="eyebrow">ПРИВЛЕЧЕНИЕ И АКТИВАЦИЯ</p><h1>Воронка пользователей</h1><p class="subtitle">Где приходят, пробуют и остаются.</p></div><div class="updated"><span class="status-dot"></span><span id="updated">Загружаем данные</span><button id="refresh" class="secondary">Обновить</button></div></div>
@@ -28,12 +29,17 @@
       <section id="survey-wave-two" hidden><h2>Опрос · вторая волна</h2><div></div></section>
       <section id="campaign-journey" class="panel campaign-journey" aria-labelledby="campaign-journey-title">
         <div class="panel-heading"><div><p class="eyebrow">РЕКЛАМА → ЛЕНДИНГ → БОТ</p><h2 id="campaign-journey-title">От сайта до оплаты</h2></div></div>
+        <div id="journey-ad" hidden>
+          <a class="report-back" href="/dashboard?view=heatmap">Карта кликов этой кампании</a>
+          <p id="journey-direct" class="panel-note" role="status"></p>
+        </div>
         <form id="journey-filters" class="journey-filters"><label>Посещения с<input id="journey-from" type="date" required></label><label>По дату<input id="journey-to" type="date" required></label><button class="secondary" type="submit">Показать</button></form>
         <p id="campaign-journey-status" class="panel-note" role="status"></p>
         <table class="journey-table"><thead><tr><th scope="col">Этап</th><th scope="col">Telegram</th><th scope="col">MAX</th></tr></thead><tbody id="campaign-journey-body"></tbody></table>
         <p class="panel-note">Числа — посещения с подтверждённым этапом, не уникальные люди. Проценты — от предыдущего шага и от сайта. Один посетитель может выбрать оба мессенджера; колонки не складываются.</p>
         <details class="methodology"><summary>Оплаты вне цепочки и точность данных</summary><div id="campaign-journey-extra"></div><p>Этапы проходят последовательно одним аккаунтом. Первый сохранённый рецепт — первый после этого запуска; черновики не учитываются. Возврат — видимый экран приложения или полный рецепт в более поздний день по Москве, чем сохранение. Доставка сообщения и фоновая загрузка не подтверждают возврат. Оплата — подтверждённый настоящий платёж после возврата; все оплаты после запуска приведены отдельно.</p><p>Даты отбирают начало посещения по Москве. Последующие действия учтены до времени обновления: у свежих посещений меньше времени на возврат и оплату. Это наблюдаемый путь, не сравнение эффективности платформ при равном сроке. Известные внутренние посещения исключены отдельно по платформам; анонимные проверки без запуска распознать нельзя. Старая история и удалённые рецепты могут быть неполными; неизвестность не означает отказ. Открытие чата без запуска не измеряется.</p></details>
       </section>
+      <a id="journey-all" class="report-back" href="/dashboard?campaign=all" hidden>Подробные отчёты по всем пользователям</a>
       <details class="dashboard-details"><summary>Подробные отчёты и прежняя воронка</summary>
       <section class="panel" aria-labelledby="generated-catalog-title"><h2 id="generated-catalog-title">Пополнение общего каталога</h2><p class="panel-note">Редактор проверяет созданные рецепты и сохранённые видео с подтверждёнными публичностью и авторством. Учтены все кандидаты обеих платформ, включая исторический перенос. Тестовый бот не поставляет рецепты.</p><div id="generated-catalog-report">Нет данных о синхронизации</div></section>
       <section id="web-login-diagnostics" class="panel web-login-diagnostics" hidden aria-labelledby="web-login-diagnostics-title">

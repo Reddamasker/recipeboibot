@@ -57,6 +57,7 @@ import { recordLandingHtmlLoad, recordLandingView, recordLandingIdentity, landin
 import { recordDirectLandingClick } from './landing-direct-links.js';
 import { taggedStartSnapshot } from './tagged-bot-starts.js';
 import { landingStartOutcomes } from './landing-start-outcomes.js';
+import { collectionAd, collectionStats } from './my-recipes-campaign.js';
 import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters } from './campaign-journey.js';
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
@@ -870,8 +871,21 @@ async function handleRequest(request, response) {
           closeDashboardSession(cookie); response.setHeader('set-cookie', sessionCookie(''));
           return json(response, 200, { ok: true });
         }
+        const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/collection-ad' && mainSite) {
+          return json(response,200,{stats:await collectionStats()});
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/funnel') {
+          // A reporting placement is not a new bot deep-link source. Never
+          // render the legacy account cohort (or the all-users totals) as this ad.
+          if (mainSite && (url.searchParams.get('campaign')===collectionAd.slug ||
+             (!url.searchParams.has('campaign') && url.searchParams.get('initial')==='1'))) {
+            const campaigns=db.prepare('SELECT slug,name FROM acquisition_campaigns WHERE slug<>? ORDER BY created_at').all(collectionAd.slug);
+            return json(response,200,{journeyOnly:true,campaign:collectionAd,campaigns,contour:'main',
+              platform:'combined',generatedAt:new Date().toISOString()});
+          }
           const report = await mergeMaxFunnelReport(dashboardFunnelReport(url.searchParams.get('campaign') || 'all'));
+          if (mainSite) report.collectionAd=collectionAd;
           if (config.testContour && (!url.searchParams.get('campaign') || url.searchParams.get('campaign') === 'all')) {
             const preview = ownerSurveyReport();
             if (preview?.runs) report.ownerSurveyPreview = preview;

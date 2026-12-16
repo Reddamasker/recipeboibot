@@ -1,3 +1,4 @@
+import { collectionAd, collectionVisit } from './my-recipes-campaign.js';
 import { db } from './db.js';
 import { config } from './config.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
@@ -56,23 +57,88 @@ export function validateCampaignJourney(data, visits, platform, now) {
 }
 
 export function campaignJourneyFilters(params) {
-  const campaign = params.get('campaign') || 'ya-product-landing-202611';
-  const from = params.get('from') || '2026-11-10', to = params.get('to') || day(new Date().toISOString());
+  const campaign = params.get('campaign') || collectionAd.slug;
+  const from = params.get('from') || (campaign===collectionAd.slug?collectionAd.since:'2026-11-10'), to = params.get('to') || day(new Date().toISOString());
   const validDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
   if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(campaign) || !validDay(from) || !validDay(to) || from > to) throw fail();
   return { campaign, from, to };
 }
 
+// A card and a general button can both be used in the same visit. Use
+// separate tokens for the bridge, then take the furthest complete chain per
+// visit and platform. A prepared URL alone is never a click or a start.
+function journeyVisits({campaign,from,to},now) {
+  const ad=campaign===collectionAd.slug;
+  const scope=ad ? 'AND '+collectionVisit : campaign==='all' ? '' :
+    campaign==='site-landing' ? 'AND v.campaign IS NULL AND NOT '+collectionVisit : 'AND v.campaign=?';
+  const args=[new Date(from+'T00:00:00+03:00').toISOString(),
+    new Date(Date.parse(to+'T00:00:00+03:00')+86400000).toISOString(),
+    ...(ad||campaign==='all'||campaign==='site-landing'?[]:[campaign])];
+  const visits=db.prepare(`SELECT v.id,v.campaign,v.opened_at,v.click_token,v.max_click_token,
+    v.telegram_clicked_at,v.max_clicked_at FROM landing_visits v
+    WHERE v.opened_at>=? AND v.opened_at<? ${scope}`).all(...args);
+  if(!ad && campaign!=='all')return visits;
+  const byId=new Map(visits.map(v=>[v.id,v]));
+  const cards=db.prepare(`WITH transfers AS (
+    SELECT v.id, j.session_id,j.internal,CASE WHEN t.target='x' THEN 'max' ELSE 'telegram' END AS platform,
+      t.campaign,t.click_token,MIN(t.created_at) AS issued
+    FROM landing_visits v JOIN catalog_journey_visits j ON j.flow_id=v.id AND j.local_origin=1
+    JOIN catalog_transfers t ON t.flow_id=j.flow_id AND t.session_id=j.session_id AND t.origin='m' AND t.target IN ('m','x')
+    WHERE v.opened_at>=? AND v.opened_at<? AND ${collectionVisit} AND t.created_at>=v.opened_at AND t.created_at<=?
+    GROUP BY v.id,t.target,t.campaign,t.click_token
+  ) SELECT t.*,
+    EXISTS(SELECT 1 FROM product_events e WHERE e.flow_id=t.id AND e.subject='v:'||t.session_id
+      AND e.step='catalog' AND e.event='catalog_handoff_ready' AND json_extract(e.detail_json,'$.platform')=t.platform
+      AND e.created_at>=t.issued AND e.created_at<=?) AS ready,
+    MIN(CASE WHEN o.event='catalog_bot_started' THEN o.created_at END) AS started,
+    MIN(CASE WHEN o.event='catalog_recipe_saved' THEN o.created_at END) AS saved
+  FROM transfers t LEFT JOIN catalog_journey_outcomes o ON o.flow_id=t.id AND o.platform=t.platform
+    AND o.created_at>=t.issued AND o.created_at<=?
+  GROUP BY t.id,t.platform,t.campaign,t.click_token`).all(...args,now,now,now);
+  for(const card of cards) {
+    const visit=byId.get(card.id);
+    if(!visit)continue;
+    if(card.internal)visit.internal=true;
+    if(card.ready || card.started) (visit.cards??={})[card.platform]=card;
+  }
+  return visits.filter(v=>!v.internal);
+}
+
+function visitTransitions(visits,platform) {
+  const clicks=[];
+  for(const v of visits) {
+    const telegram=platform==='telegram', at=telegram?v.telegram_clicked_at:v.max_clicked_at;
+    if(at) clicks.push({id:v.id,token:telegram?v.click_token:v.max_click_token,campaign:v.campaign||'site-landing',at});
+    const card=v.cards?.[platform];
+    if(card) clicks.push({id:v.id,token:card.click_token,campaign:card.campaign,at:card.issued,
+      receipt:card.started ? (card.saved && card.saved>=card.started ? 2 : 1) : 0});
+  }
+  return clicks;
+}
+
+function mergeTransitions(clicks,byToken) {
+  const visits=new Map();
+  for(const click of clicks) {
+    const fact=byToken.get(click.token);
+    if(!visits.has(click.id))visits.set(click.id,{stage:0,internal:false,paidAfterStart:false,paidInChain:false,unlinkedSave:false});
+    const row=visits.get(click.id);
+    row.internal ||= Boolean(fact?.internal);
+    row.stage=Math.max(row.stage,fact?.stage||0,click.receipt||0);
+    row.paidAfterStart ||= Boolean(fact?.paidAfterStart);
+    row.paidInChain ||= fact?.stage===4;
+    row.unlinkedSave ||= click.receipt===2 && !(fact?.stage>=2);
+  }
+  return visits;
+}
+
 export async function campaignJourneyReport(filters, { transport=fetch, origin=config.maxFunnelOrigin, token=config.maxFunnelToken, now=new Date().toISOString() }={}) {
-  const {campaign,from,to}=filters;
-  const scope = campaign==='all' ? '' : campaign==='site-landing' ? 'AND campaign IS NULL' : 'AND campaign=?';
-  const visits=db.prepare(`SELECT * FROM landing_visits WHERE opened_at>=? AND opened_at<? ${scope}`).all(
-    new Date(from+'T00:00:00+03:00').toISOString(), new Date(Date.parse(to+'T00:00:00+03:00')+86400000).toISOString(), ...(campaign==='all'||campaign==='site-landing'?[]:[campaign]));
+  const visits=journeyVisits(filters,now), transitions=new Set();
   const platforms=await Promise.all(['telegram','max'].map(async platform=>{
-    const clicks=visits.filter(v=>v[platform==='telegram'?'telegram_clicked_at':'max_clicked_at']).map(v=>({token:v[platform==='telegram'?'click_token':'max_click_token'],campaign:v.campaign||'site-landing',at:v[platform==='telegram'?'telegram_clicked_at':'max_clicked_at']}));
-    const result={platform,status:'unavailable',counts:[visits.length,clicks.length,null,null,null,null],excludedInternal:null,historicalUnknown:null,missingToken:clicks.filter(v=>!v.token).length,paidAfterStart:null,paidOutsideChain:null,trackingSince:null};
+    const clicks=visitTransitions(visits,platform);
+    const clicked=new Set(clicks.map(c=>c.id));
+    const result={platform,status:'unavailable',counts:[visits.length,clicked.size,null,null,null,null],excludedInternal:null,historicalUnknown:null,missingToken:new Set(clicks.filter(v=>!v.token).map(v=>v.id)).size,paidAfterStart:null,paidOutsideChain:null,trackingSince:null};
     try {
-      const tagged=clicks.filter(v=>v.token);
+      const tagged=clicks.filter(v=>v.token).map(({token,campaign,at})=>({token,campaign,at}));
       if(tagged.length>10000)throw Error('Too many visits');
       const local=platform===config.botPlatform;
       if(!local && (config.testContour || config.botPlatform!=='telegram' || origin!=='https://recipeboibot-max.195-58-34-184.sslip.io' || !/^[A-Za-z0-9_-]{43,128}$/.test(token)))throw Error('Bridge unavailable');
@@ -89,17 +155,22 @@ export async function campaignJourneyReport(filters, { transport=fetch, origin=c
         }
       }
       if(snapshots.some(s=>s.trackingSince!==snapshots[0].trackingSince))throw Error('Inconsistent tracking boundary');
-      const rows=snapshots.flatMap(s=>s.rows), byToken=new Map(rows.map(r=>[r.token,r]));
+      const byToken=new Map(snapshots.flatMap(s=>s.rows).map(r=>[r.token,r]));
+      const merged=mergeTransitions(clicks,byToken);
+      for(const [id,row] of merged)if(row.internal)clicked.delete(id);
+      const rows=[...merged.values()].filter(r=>!r.internal);
       result.status='ready';result.trackingSince=snapshots[0].trackingSince;
-      result.excludedInternal=rows.filter(r=>r.internal).length;
-      result.counts=[visits.length-result.excludedInternal,clicks.length-result.excludedInternal,...[1,2,3,4].map(stage=>rows.filter(r=>r.stage>=stage).length)];
-      result.historicalUnknown=tagged.filter(v=>!byToken.get(v.token).stage && !byToken.get(v.token).internal && v.at<result.trackingSince).length;
+      result.excludedInternal=merged.size-clicked.size;
+      result.counts=[visits.length-result.excludedInternal,clicked.size,...[1,2,3,4].map(stage=>rows.filter(r=>r.stage>=stage).length)];
+      result.historicalUnknown=new Set(clicks.filter(v=>v.token && clicked.has(v.id) && !merged.get(v.id).stage && v.at<result.trackingSince).map(v=>v.id)).size;
+      result.unlinkedCardSaves=rows.filter(r=>r.unlinkedSave).length;
       result.paidAfterStart=rows.filter(r=>r.paidAfterStart).length;
-      result.paidOutsideChain=rows.filter(r=>r.paidAfterStart && r.stage<4).length;
+      result.paidOutsideChain=rows.filter(r=>r.paidAfterStart && !r.paidInChain).length;
     } catch { /* Missing or incompatible data must never become zero. */ }
+    for(const id of clicked)transitions.add(id);
     result.conversions=result.counts.map((n,i)=>i===0||n===null||result.counts[i-1]===null||!result.counts[i-1]?null:Number((100*n/result.counts[i-1]).toFixed(1)));
     result.fromSite=result.counts.map(n=>n===null||!result.counts[0]?null:Number((100*n/result.counts[0]).toFixed(1)));
     return result;
   }));
-  return {version:1,...filters,generatedAt:now,platforms};
+  return {version:1,...filters,generatedAt:now,platforms,transitionVisits:transitions.size};
 }

@@ -1,13 +1,21 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let campaign, revision = 0;
+  let campaign, onAuth, revision = 0;
   const count = n => n === null ? 'Нет данных' : n.toLocaleString('ru-RU');
   const rate = n => n === null ? '—' : n.toLocaleString('ru-RU') + '%';
   const el = (tag, text, className) => { const n=document.createElement(tag);n.textContent=text;if(className)n.className=className;return n; };
   const labels=['Сайт','Переход в бота','Запуск','Первый сохранённый рецепт','Возврат','Оплата'];
   const notes=['Посещения лендинга','Нажали кнопку мессенджера','Сервер получил запуск чата','Сохранили после запуска','Видимый экран в другой день','Реальная оплата после возврата'];
-  async function refresh(data) {
-    if(data)campaign=data.campaign?.slug || 'all';
+  async function refresh(data,login) {
+    if(data) {
+      onAuth=login;
+      const selected=data.campaign?.slug || 'all';
+      if(campaign!==selected) {
+        $('journey-from').value=data.journeyOnly ? data.campaign.since : '2026-11-10';
+        $('journey-to').value=new Date(Date.now()+10800000).toISOString().slice(0,10);
+      }
+      campaign=selected;
+    }
     if(!campaign)return;
     const current=++revision;
     $('campaign-journey-body').replaceChildren();
@@ -16,6 +24,7 @@
     const params=new URLSearchParams({campaign,from:$('journey-from').value,to:$('journey-to').value});
     try {
       const response=await fetch('/api/dashboard/campaign-journey?'+params,{credentials:'same-origin'});
+      if(current===revision && response.status===401 && onAuth)return onAuth();
       const report=await response.json();
       if(current!==revision)return;
       if(!response.ok)throw Error(report.error || 'Не удалось загрузить воронку');
@@ -30,11 +39,19 @@
         $('campaign-journey-body').append(tr);
       }
       $('campaign-journey-status').textContent='Посещения '+report.from.split('-').reverse().join('.')+' — '+report.to.split('-').reverse().join('.')+' · Действия по '+new Date(report.generatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК';
+      if(report.transitionVisits!=null) {
+        $('campaign-journey-status').textContent+=' · Посещения с переходом в любой мессенджер без повторов — '+count(report.transitionVisits)+'.';
+      }
       const extras=report.platforms.map(p=>{
         const name=p.platform==='max'?'MAX':'Telegram';
         if(p.status!=='ready')return name+': подтверждения недоступны. Переходы известны, дальнейшие этапы не равны нулю.';
-        return name+': оплатили после запуска '+count(p.paidAfterStart)+'; из них вне полной цепочки '+count(p.paidOutsideChain)+'. Старая история без подтверждения '+count(p.historicalUnknown)+', без метки '+count(p.missingToken)+', исключено внутренних посещений '+count(p.excludedInternal)+'. Полный учёт запусков с '+new Date(p.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.';
+        const incomplete=p.unlinkedCardSaves ? ' Для '+count(p.unlinkedCardSaves)+' сохранений из карточек последующие действия не удалось связать с аккаунтом.' : '';
+        return name+' · оплатили после запуска '+count(p.paidAfterStart)+', из них вне полной цепочки '+count(p.paidOutsideChain)+'. Старая история без подтверждения '+count(p.historicalUnknown)+', без метки '+count(p.missingToken)+', исключено внутренних посещений '+count(p.excludedInternal)+'. Полный учёт запусков с '+new Date(p.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.'+incomplete;
       });
+      if(report.campaign==='ya-my-recipes-202612')extras.unshift('Учитываем общие кнопки и полученные ссылки из карточек рецептов. На каждом этапе одно посещение учитывается один раз для каждого мессенджера. Запуск и сохранение подтверждает бот.');
+      if(report.platforms.some(p=>p.unlinkedCardSaves)) {
+        $('campaign-journey-status').textContent+=' Для части сохранений из карточек возвраты и оплаты подтверждены не полностью.';
+      }
       $('campaign-journey-extra').replaceChildren(...extras.map(text=>el('p',text)));
     } catch(error) {
       if(current!==revision)return;

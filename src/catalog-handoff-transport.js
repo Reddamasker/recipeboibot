@@ -1,4 +1,5 @@
 import { createHash, randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { collectionAd, collectionVisit } from './my-recipes-campaign.js';
 import { db } from './db.js';
 import { config } from './config.js';
 import { validDishName } from './catalog-generation.js';
@@ -52,7 +53,10 @@ export async function verifyCatalogEnvelope(envelope,{transport=fetch,now=Date.n
 function knownCampaign(value){return /^[a-z0-9][a-z0-9_-]{0,39}$/.test(value||'')?db.prepare('SELECT slug FROM acquisition_campaigns WHERE slug=?').get(value)?.slug||null:null;}
 export function registerCatalogAcquisitionVisit(input){
  if(input?.journey!=='recipe-first-v1'||!idPattern.test(input.flowId||'')||!idPattern.test(input.sessionId||input.session||''))return;
- const session=input.sessionId||input.session,campaign=knownCampaign(input.campaign),old=db.prepare('SELECT * FROM catalog_acquisition_visits WHERE flow_id=?').get(input.flowId);
+ // Keep a random card click token for the existing journey bridge, even though
+ // the ad placement is only a reporting filter. Require the registered landing.
+ const collection=input.campaign===collectionAd.slug && db.prepare(`SELECT 1 FROM landing_visits v WHERE v.id=? AND ${collectionVisit}`).get(input.flowId);
+ const session=input.sessionId||input.session,campaign=knownCampaign(collection?'site-landing':input.campaign),old=db.prepare('SELECT * FROM catalog_acquisition_visits WHERE flow_id=?').get(input.flowId);
  if(old){
   if(old.session_id!==session)return old;
   if(!old.click_token&&old.campaign&&input.visible===true){
