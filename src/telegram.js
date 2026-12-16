@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { handleWebLoginUpdate } from './web-login-prototype.js';
 import { handleOwnerSurvey, inviteOwnerSurvey } from './owner-survey.js';
 import { handlePilot, pilotRun } from './survey-pilot.js';
+import { registerSurveyStart, startSurveyScheduler } from './survey-after-start.js';
 import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, clearPendingIntent, createSearchOffer, deactivateTelegramGroup, deleteUserData, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
 import { importTextWithAccess as importText, importResolvedUrl, resolveSourceUrl } from './importer.js';
 import { extractDinnerIntake, transcribeAudio, interpretRecipeDialogue } from './openai.js';
@@ -1395,6 +1396,8 @@ export async function handleMessage(message, updateId = null) {
   }
   const user = resolvePrivateTelegramUser(message.from);
   identifyProductUser(user.id);
+  try { registerSurveyStart(user, message); }
+  catch { log('warn','survey_start_registration_failed',{}); }
   let text = message.text?.trim() || message.caption?.trim() || '';
   const menuCommands = { 'Что на сегодня': '/dinner', 'Хочу конкретное блюдо': '/find', 'Что приготовить': '/dinner', 'Мои рецепты': '/collection', 'Сохранить рецепт': '/save', 'Мои предпочтения': '/preferences' };
   text = Object.hasOwn(menuCommands,text) ? menuCommands[text] : text;
@@ -1791,11 +1794,17 @@ export function sendOwnerSurveyPreview() {
   return inviteOwnerSurvey(telegram, webAppUrl({ view: 'collection' }));
 }
 
+async function identifySurveyBot() {
+  if (config.botPlatform === 'max') return (await import('./max-client.js')).maxApiCall('/me');
+  return telegram('getMe');
+}
+
+export function startNewUserSurveys() {
+  startSurveyScheduler(telegram, identifySurveyBot);
+}
+
 export async function runSurveyPilot(phase, wave = 1) {
-  const identify = config.botPlatform === 'max'
-    ? async () => (await import('./max-client.js')).maxApiCall('/me')
-    : () => telegram('getMe');
-  return pilotRun(phase, telegram, identify, Date.now, wave);
+  return pilotRun(phase, telegram, identifySurveyBot, Date.now, wave);
 }
 
 export async function handleChatUpdate(update) {

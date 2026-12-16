@@ -12,11 +12,12 @@ async function api(path, method = 'GET', body) {
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
 function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#login').hidden = false; }
 async function renderPilot(data, wave) {
-  const panel = $(wave === 2 ? '#survey-wave-two' : '#survey-pilot');
+  const automatic = wave === 'auto';
+  const panel = $(automatic ? '#survey-after-start' : wave === 2 ? '#survey-wave-two' : '#survey-pilot');
   if (!panel) return;
   panel.hidden = true;
   if (data.campaign?.slug && data.campaign.slug !== 'all') return;
-  const snapshot = await api(wave === 2 ? 'survey-pilot?wave=2' : 'survey-pilot').catch(() => undefined);
+  const snapshot = await api('survey-pilot'+(wave === 1 ? '' : '?wave='+wave)).catch(() => undefined);
   if (data !== report || snapshot === null || $('#login').hidden === false && !snapshot) return;
   const content = panel.querySelector('div');
   content.replaceChildren();
@@ -29,9 +30,15 @@ async function renderPilot(data, wave) {
     ok:'получилось', how:'непонятно', error:'не сработало', wrong:'не подошло', later:'пока без оценки'
   };
   const choices = values => Object.entries(values).filter(([,n]) => n).map(([k,n]) => labels[k]+' — '+n).join(', ');
-  line('С '+new Date(snapshot.telegram.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Отправку подтверждает площадка. Данных о прочтении нет.');
+  if (!automatic) line('С '+new Date(snapshot.telegram.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Отправку подтверждает площадка. Данных о прочтении нет.');
   for (const [platform,source] of [['Telegram',snapshot.telegram],['MAX',snapshot.max]]) {
     if (!source) { line(platform+' · нет данных'); continue; }
+    if (automatic) {
+      const since = new Date(source.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+      const sent = source.empty.sent+source.saved.sent;
+      const finished = source.empty.finished+source.saved.finished;
+      line(platform+' с '+since+' МСК. Ожидают отправки — '+source.waiting+'. Площадка подтвердила — '+sent+'. Завершили опрос — '+finished+'.');
+    }
     for (const [title,g] of [['без сохранений',source.empty],['с сохранениями',source.saved]]) {
       content.append(node('h3','',platform+' · '+title));
       line('Отправлено '+g.sent+' из '+g.selected+'. В очереди или отправляется — '+(g.queued+g.sending)+
@@ -44,6 +51,10 @@ async function renderPilot(data, wave) {
       if (g.second) line('Результат · '+choices(g.results));
       line((g.finished ? 'Среднее время от согласия до завершения — '+number(Math.round(g.seconds/g.finished))+' с. ' : '')+
         'Ошибки — '+g.failures+'. Устаревшие нажатия — '+g.rejected+'.');
+      if (automatic) {
+        if (g.sent) line('Средняя задержка после истечения 24 часов — '+number(Math.round(g.delaySeconds/g.sent))+' с.');
+        continue;
+      }
       line(g.observed24h ? 'За полные сутки после отправки у '+g.observed24h+' участников открыли приложение или действовали в нём — '+
         g.returned24h+', сохранили рецепт — '+g.saved24h+', оплатили — '+g.paid24h+'.' : 'Пока нет полных суток наблюдения.');
     }
@@ -51,6 +62,7 @@ async function renderPilot(data, wave) {
 }
 function render(data) {
   report = data;
+  void renderPilot(data,'auto');
   void renderPilot(data,1);
   void renderPilot(data,2);
   const preview = data.ownerSurveyPreview, panel = $('#owner-survey');

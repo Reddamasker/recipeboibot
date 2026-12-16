@@ -1,6 +1,8 @@
 import { db } from './db.js';
 import { config } from './config.js';
-import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
+import { analyticsExcludedIds } from './analytics-exclusions.js';
+import { automaticSurveys, manualSurveys, availableRecipient, surveysEnabled as enabled, transaction, verifySurveyBot, deliveryId } from './survey-delivery.js';
+import './survey-after-start.js';
 import { surveyReplyTo, key, surveyPanel, surveyNext, replyTitle } from './survey-flow.js';
 import { grantSubscription, unlockFirstRecipe } from './subscriptions.js';
 
@@ -11,7 +13,6 @@ export function surveyQuota(wave, platform = config.botPlatform) {
   if (wave === 2) return platform === 'max' ? { empty:8, saved:5 } : { empty:2, saved:0 };
   throw Error('Unknown survey wave');
 }
-const enabled = !config.testContour && ['telegram', 'max'].includes(config.botPlatform);
 if (enabled) db.exec(`
   CREATE TABLE IF NOT EXISTS survey_pilot_batch (
     id INTEGER PRIMARY KEY CHECK(id=1), platform TEXT NOT NULL, prepared INTEGER NOT NULL
@@ -50,22 +51,7 @@ function keepDraft(id, body, at) {
   setTimeout(() => { if (drafts.get(id) === draft) drafts.delete(id); },day).unref();
 }
 
-function transaction(fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) { db.exec('ROLLBACK'); throw error; }
-}
-
-const eligible = `${analyticsUserCondition} AND u.is_allowed=1
- AND ${max ? "EXISTS (SELECT 1 FROM max_chat_bindings b WHERE u.telegram_id='max:'||b.user_id)"
-   : "u.telegram_id GLOB '[1-9]*' AND u.telegram_id NOT GLOB '*[^0-9]*'"}
- AND NOT EXISTS (SELECT 1 FROM trial_reminder_deliveries t WHERE t.user_id=u.id AND t.opted_out_at IS NOT NULL)
- AND NOT EXISTS (SELECT 1 FROM trial_digest_members t WHERE t.user_id=u.id AND t.opted_out_at IS NOT NULL)
- AND NOT EXISTS (SELECT 1 FROM trial_reminder_members m WHERE m.user_id=u.id AND m.stop_reason IN ('recipient_unavailable','opt_out'))
- AND NOT EXISTS (SELECT 1 FROM trial_digest_parts m WHERE m.user_id=u.id AND m.error_code='recipient_unavailable')
+const eligible = `${availableRecipient}
  AND NOT EXISTS (SELECT 1 FROM pending_intents t WHERE t.user_id=u.id AND json_extract(t.payload_json,'$.kind')='feedback')`;
 
 function candidates(at) {
@@ -103,13 +89,6 @@ function prepare(at, wave, quota) {
   }
 }
 
-function deliveryId(result, target) {
-  if (result?.chat?.type !== 'private' || String(result.chat.id) !== target ||
-      !(max ? typeof result.message_id === 'string' && result.message_id.length > 0 : Number.isSafeInteger(result.message_id) && result.message_id > 0))
-    throw Error('Unconfirmed private message');
-  return result.message_id;
-}
-
 export function pilotStatus(wave = 1) {
   if (!enabled) return null;
   return db.prepare('SELECT cohort,status,count(*) n FROM survey_pilot WHERE wave=? GROUP BY cohort,status ORDER BY cohort,status').all(wave);
@@ -120,8 +99,7 @@ export function pilotStatus(wave = 1) {
 export async function pilotRun(phase, tg, identify, now = Date.now, wave = 1) {
   if (!enabled || !['prepare','send'].includes(phase)) throw Error('Survey pilot unavailable');
   const quota = surveyQuota(wave);
-  const me = await identify();
-  if (!me?.is_bot || me.username !== (max ? 'id500912857935_bot' : 'Recipeboibot')) throw Error('Survey bot mismatch');
+  await verifySurveyBot(identify);
   if (phase === 'prepare') transaction(() => prepare(now(), wave, quota));
   else {
     const batch = db.prepare('SELECT * FROM survey_pilot_batch WHERE id=?').get(wave);
@@ -137,31 +115,16 @@ export async function pilotRun(phase, tg, identify, now = Date.now, wave = 1) {
         return row?.telegram_id;
       });
       if (!target) continue;
-      const s = JSON.parse(slot.state);
-      try {
-        s.mid = deliveryId(await tg('sendMessage', { chat_id:target, ...surveyPanel(s) }), target);
-        db.prepare("UPDATE survey_pilot SET status='sent',sent=?,state=? WHERE user_id=? AND status='sending'")
-          .run(now(), JSON.stringify(s), slot.user_id);
-      } catch (error) {
-        const code = error.telegramStatus || error.status;
-        const status = code >= 400 && code < 500 ? 'failed' : 'unknown';
-        db.prepare('UPDATE survey_pilot SET status=?,delivery_code=? WHERE user_id=?')
-          .run(status, Number.isInteger(code) ? code : null, slot.user_id);
-        if (code !== 403) break;
-      }
+      const result = await manualSurveys.send(slot,target,tg,now);
+      if (!result.sent && result.code !== 403) break;
     }
   }
   return pilotStatus(wave);
 }
 
-function save(id, s) {
-  db.prepare('UPDATE survey_pilot SET state=? WHERE user_id=?').run(JSON.stringify(s),id);
-}
-
-function commitChoice(id, state, action, at) {
+function commitChoice(store, id, state, action, at) {
   return transaction(() => {
-    const row = db.prepare('SELECT state FROM survey_pilot WHERE user_id=?').get(id);
-    if (row?.state !== state) return;
+    if (store.current(id) !== state) return;
     const s = JSON.parse(state);
     const next = surveyNext(s, action, at, id);
     next.redraw = true;
@@ -171,10 +134,10 @@ function commitChoice(id, state, action, at) {
       const draft = drafts.get(id);
       if (!draft || at >= draft.expires) {
         const reset = { ...s, step:'comment', nonce:key(), previous:next.previous, redraw:true };
-        save(id, reset);
+        store.save(id, reset);
         return reset;
       }
-      db.prepare('INSERT INTO survey_pilot_notes(user_id,body,submitted) VALUES(?,?,?)').run(id,draft.body,at);
+      db.prepare(`INSERT INTO ${store.notes}(user_id,body,submitted) VALUES(?,?,?)`).run(id,draft.body,at);
       drafts.delete(id);
     }
     if (next.step === 'activated') {
@@ -185,14 +148,11 @@ function commitChoice(id, state, action, at) {
       db.prepare('UPDATE payment_recurring SET next_charge_at=?,updated_at=? WHERE user_id=? AND enabled=1 AND next_charge_at<?')
         .run(next.expires,new Date(at).toISOString(),id,next.expires);
     }
-    save(id,next);
+    store.save(id,next);
     return next;
   });
 }
 
-function current(id) {
-  return db.prepare("SELECT state FROM survey_pilot WHERE user_id=? AND status='sent'").get(id)?.state;
-}
 
 export async function handlePilot(update, tg, url, at = Date.now()) {
   if (!enabled) return false;
@@ -200,8 +160,12 @@ export async function handlePilot(update, tg, url, at = Date.now()) {
   if (cb && !String(cb.data || '').startsWith('sp1:')) return false;
   const target = String(msg?.chat?.id);
   if (msg?.chat?.type !== 'private' || String((cb || msg).from?.id) !== target) return false;
-  const row = db.prepare("SELECT p.user_id,p.state FROM survey_pilot p JOIN users u ON u.id=p.user_id WHERE u.telegram_id=? AND u.is_allowed=1 AND p.status='sent'").get(target);
+  const row = db.prepare(`SELECT p.user_id,p.state,1 automatic FROM survey_after_start p JOIN users u ON u.id=p.user_id
+      WHERE u.telegram_id=? AND u.is_allowed=1 AND p.status='sent'
+    UNION ALL SELECT p.user_id,p.state,0 FROM survey_pilot p JOIN users u ON u.id=p.user_id
+      WHERE u.telegram_id=? AND u.is_allowed=1 AND p.status='sent'`).get(target,target);
   if (!row) return false;
+  const store = row.automatic ? automaticSurveys : manualSurveys;
   const { user_id:id, state } = row, s = JSON.parse(state);
   const post = async body => deliveryId(await tg('sendMessage', { chat_id:target, ...body }), target);
   const render = next => tg('editMessageText', { chat_id:target, message_id:next.mid, ...surveyPanel(next,url) });
@@ -213,21 +177,21 @@ export async function handlePilot(update, tg, url, at = Date.now()) {
       await tg('answerCallbackQuery', { callback_query_id:cb.id,
         ...(!selected && !retry ? { text:'Этот шаг уже пройден.' } : {}) }).catch(() => {});
       if (!selected && !retry) {
-        db.prepare('UPDATE survey_pilot SET rejected=rejected+1 WHERE user_id=?').run(id);
+        db.prepare(`UPDATE ${store.table} SET rejected=rejected+1 WHERE user_id=?`).run(id);
         return true;
       }
-      if (current(id) !== state) return true;
+      if (store.current(id) !== state) return true;
       const action = cb.data.split(':')[2];
       if (selected && action === 'write') {
         const prompt = await post({ text:replyTitle + '\n\nДо 3000 символов. Пропустить — /cancel.',
           ...(!max ? { reply_markup:{ force_reply:true, input_field_placeholder:'Напиши здесь свой отзыв…' } } : {}) });
-        if (current(id) === state) save(id,{ ...s, prompt, writing:at });
+        if (store.current(id) === state) store.save(id,{ ...s, prompt, writing:at });
         return true;
       }
-      const next = retry ? s : commitChoice(id,state,action,at);
+      const next = retry ? s : commitChoice(store,id,state,action,at);
       if (next) {
         await render(next);
-        db.prepare('UPDATE survey_pilot SET state=? WHERE user_id=? AND state=?')
+        db.prepare(`UPDATE ${store.table} SET state=? WHERE user_id=? AND state=?`)
           .run(JSON.stringify({ ...next, redraw:false }),id,JSON.stringify(next));
       }
       return true;
@@ -241,13 +205,13 @@ export async function handlePilot(update, tg, url, at = Date.now()) {
     if (!s.accepted || !s.prompt || (reply && !direct)) return false;
     const input = msg.text?.trim();
     if (input === '/cancel') {
-      const next = commitChoice(id,state,'skip',at);
+      const next = commitChoice(store,id,state,'skip',at);
       if (next) await render(next);
       return true;
     }
     if (at-s.writing > 600000 || input?.startsWith('/') || msg.forward_origin || msg.maxLinkedContent ||
         msg.photo || msg.voice || msg.audio || msg.video || msg.document || (!direct && /^https?:\/\/\S+$/i.test(input))) {
-      save(id,{ ...s, prompt:null, writing:null });
+      store.save(id,{ ...s, prompt:null, writing:null });
       if (!direct) return false;
       await post({ text:'Чтобы написать отзыв, нажми кнопку в опросе ещё раз.' });
       return true;
@@ -259,13 +223,13 @@ export async function handlePilot(update, tg, url, at = Date.now()) {
     const next = { ...s, step:'review', nonce:key(), prompt:null, writing:null, redraw:false };
     next.mid = await post(surveyPanel(next,url));
     transaction(() => {
-      if (current(id) !== state) return;
+      if (store.current(id) !== state) return;
       keepDraft(id,input,at);
-      save(id,next);
+      store.save(id,next);
     });
     return true;
   } catch {
-    db.prepare('UPDATE survey_pilot SET failures=failures+1 WHERE user_id=?').run(id);
+    db.prepare(`UPDATE ${store.table} SET failures=failures+1 WHERE user_id=?`).run(id);
     await post({ text:'Не удалось обновить опрос. Попробуй ещё раз.' }).catch(() => {});
     return true;
   }

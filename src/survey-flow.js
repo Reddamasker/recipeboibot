@@ -23,7 +23,7 @@ export function surveyPanel(s, url, preview = false) {
   let text;
   switch (s.step) {
     case 'consent':
-      text = s.wave === 2 ? surveySecondInvitation : surveyInvitation;
+      text = s.automatic || s.wave === 2 ? surveySecondInvitation : surveyInvitation;
       button('✅ Да, участвую', 'yes');
       button('Нет, спасибо', 'no');
       break;

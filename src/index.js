@@ -17,7 +17,8 @@ import { startTrialWelcomeScheduler, stopTrialWelcomeScheduler } from './trial-w
 import { startDirectScheduler, stopDirectScheduler } from './yandex-direct.js';
 import { startJourneyEnrichmentScheduler, stopJourneyEnrichmentScheduler } from './yandex-journey-enrichment.js';
 import { startTrialReminderScheduler, stopTrialReminderScheduler } from './trial-reminders.js';
-import { sendTrialRecipeReminder } from './telegram.js';
+import { sendTrialRecipeReminder, startNewUserSurveys } from './telegram.js';
+import { stopSurveyScheduler } from './survey-after-start.js';
 import { initializeTrialDigest } from './trial-digest-store.js';
 import { startCatalogHandoffScheduler, stopCatalogHandoffScheduler } from './catalog-handoff-transport.js';
 import { startImportFailureCleanup, stopImportFailureCleanup } from './import-failures.js';
@@ -36,6 +37,7 @@ if (interruptedJobs) log('warn', 'import_jobs_recovered', { count: interruptedJo
 const importWorker=startImportWorker(processQueuedImport,deliverQueuedImport);
 const stopVideoNutrition = startVideoNutritionWorker();
 const server = createServer();
+startNewUserSurveys();
 const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate, { botId: maxBotId, onError: detail => log('warn', 'max_update_failed', detail) }) : null;
 server.listen(config.port, '0.0.0.0', () => {
   log('info', 'server_started', { port: config.port, appUrlConfigured: Boolean(config.appUrl) });
@@ -65,7 +67,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   stopTrialReminderScheduler();
   stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler();
   const deadline = setTimeout(() => process.exit(1), 80000); deadline.unref();
-  await Promise.all([stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([stopSurveyScheduler(), stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
   stopImportFailureCleanup();
   clearTimeout(deadline); process.exit(0);
 });

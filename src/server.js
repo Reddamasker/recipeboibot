@@ -731,7 +731,8 @@ async function handleRequest(request, response) {
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
       if (url.pathname === '/api/internal/survey-pilot') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
-        return json(response, 200, pilotReport(Date.now(), url.searchParams.get('wave') === '2' ? 2 : 1));
+        const wave = url.searchParams.get('wave');
+        return json(response, 200, pilotReport(Date.now(), wave === 'auto' ? wave : wave === '2' ? 2 : 1));
       }
       if (url.pathname === '/api/internal/max-funnel') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
@@ -836,7 +837,8 @@ async function handleRequest(request, response) {
         }
         if (!dashboardSessionValid(cookie)) return json(response, 401, { error: 'Войдите в дашборд' });
         if (request.method === 'GET' && url.pathname === '/api/dashboard/survey-pilot') {
-          return json(response,200,await pilotDashboard(fetch, url.searchParams.get('wave') === '2' ? 2 : 1));
+          const wave = url.searchParams.get('wave');
+          return json(response,200,await pilotDashboard(fetch, wave === 'auto' ? wave : wave === '2' ? 2 : 1));
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/generated-catalog') {
           const report=generatedCatalog.diagnostics();
