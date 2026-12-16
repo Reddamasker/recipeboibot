@@ -423,7 +423,7 @@ function renderProductAnalytics(data) {
       ['Токены текста на одно сохранение',ai.saved && !ai.unmetered?Math.round((ai.input+ai.output)/ai.saved):'Нет данных'],
       ['Запросы обложек / ошибки',ai.covers?ai.covers.calls+' / '+ai.covers.failed:'Нет данных'],
       ['Обложки без сведений о расходе',ai.covers?ai.covers.unmetered:'Нет данных']
-    ]:[],ai?'Сбор с '+new Date(ai.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый этап учитывается один раз на предложение. Расход включает несохранённые рецепты и неудачные попытки.'+(ai.covers?' Запросы обложек учитываются отдельно с '+new Date(ai.covers.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.':'')+' Сумма в рублях зависит от модели и тарифа провайдера.':'Сбор для этой версии недоступен.',true);
+    ]:[],ai?'Сбор с '+new Date(ai.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый этап учитывается один раз на предложение. Расход включает несохранённые рецепты и неудачные попытки.'+(ai.covers?' Запросы обложек учитываются отдельно с '+new Date(ai.covers.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.':'')+' Сумма в рублях зависит от модели и тарифа провайдера.':'Сбор для этой версии недоступен.',true);
     const chat=a.chatCatalog;
     table('Поиск блюда в чате',['Показатель','Количество'],chat?[
       ['Поиски по названию',chat.search],['Доставлены кнопки с блюдами',chat.matched],['Доставлена кнопка уточнения',chat.missing],

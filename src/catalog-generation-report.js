@@ -24,7 +24,7 @@ export function catalogGenerationReport(events, provider, since, at, detail, cov
   sets.offered = new Set([...sets.offeredChat,...sets.emptyVisible]);
   sets.visible = new Set([...sets.visible].filter(k=>sets.ready.has(k)));
   const report={trackingSince:since,...Object.fromEntries(counters.map(k=>[k,sets[k].size])),p95:times.sort((a,b)=>a-b)[Math.ceil(times.length*.95)-1]??null};
-  if(coverSince)report.covers={since:coverSince,calls:0,failed:0,unmetered:0};
+  if(coverSince)report.covers={trackingSince:coverSince,calls:0,failed:0,unmetered:0};
   for(const r of provider){
     if(!r.catalog_offer_id || r.created_at<since || r.created_at>at)continue;
     if(r.operation==='recipe_image'){
@@ -43,7 +43,7 @@ export function catalogGenerationReport(events, provider, since, at, detail, cov
 }
 export function validCatalogGenerationReport(r){
   const c=r?.covers;
-  if(c!==undefined && (!c || Object.keys(c).length!==4 || !Number.isFinite(Date.parse(c.since)) ||
+  if(c!==undefined && (!c || Object.keys(c).length!==4 || !Number.isFinite(Date.parse(c.trackingSince)) ||
     !count(c.calls) || !count(c.failed) || !count(c.unmetered) || c.failed>c.calls || c.unmetered>c.calls))return false;
   return !!r && Number.isFinite(Date.parse(r.trackingSince)) && Object.keys(r).length===counters.length+2+(c?1:0) &&
     counters.every(k=>count(r[k])) && (r.p95===null||count(r.p95)) && r.unmetered<=r.calls &&
