@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { deployFromCloud } from './cloud-deploy.js';
 import { runReleaseTests } from './release-validation.js';
 
+if (process.argv[3] === '--metrika-starts-only' && !process.env.NODE_TEST_CONTEXT) {
+  const {deployMetrika} = await import('./deploy-metrika-starts.js');
+  deployMetrika(process.argv[2]);
+  process.exit(0);
+}
+
 if (['--storage-only', '--monitor-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
   const {deployStorage} = await import('./deploy-storage.js');
   deployStorage('production', process.argv[2]);
