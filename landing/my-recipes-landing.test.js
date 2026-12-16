@@ -70,9 +70,10 @@ test('both messenger links work before analytics loads and keep the original tra
   assert.match(files['landing-metrika.js'], /landing_picker_select/);
 });
 
-test('only the Yandex map frame gets a deferred tag, with no view, replay, funnel or goal', () => {
+test('Yandex map frame advertises clickmap support without sending a view, replay, funnel event or goal', () => {
   for (const [origin,query,expected] of [
     ['https://metrika.yandex.ru','?_ym_debug=1',1],
+    ['https://metrica.yandex.com','?_ym_debug=2&_ym_lang=en',1],
     ['https://metrika.yandex.ru','?campaign=ya-my-recipes-202612&_ym_debug=1',1],
     ['https://metrika.yandex.ru','?_ym_debug=1&token=private',0],
     ['https://metrika.yandex.ru','',0],
@@ -89,7 +90,14 @@ test('only the Yandex map frame gets a deferred tag, with no view, replay, funne
     if(expected){
       assert.equal(calls[0][0],114158743);assert.equal(calls[0][1],'init');
       assert.equal(calls[0][2].defer,true);assert.equal(calls[0][2].webvisor,false);
-      assert.equal(calls[0][2].clickmap,false);
+      // The report reads the frame's clickmap flag before drawing existing points.
+      assert.equal(calls[0][2].clickmap,true);
+      assert.equal(calls[0][2].trackLinks,false);
+      assert.equal(calls[0][2].accurateTrackBounce,false);
+      assert.match(files['landing-metrika.js'],/clickmap:\s*true/);
+      new Script(files['metrics.js']).runInNewContext({window,document,location,URL,URLSearchParams});
+      assert.equal(calls.length,1);
+      assert.equal(scripts.length,1);
     }
   }
 });

@@ -23,6 +23,8 @@
   script.async = true;
   script.src = `https://mc.yandex.ru/metrika/tag.js?id=${id}`;
   document.head.append(script);
-  window.ym(id, 'init', { defer:true, webvisor:false, clickmap:false, trackLinks:false,
+  // Metrika checks clickmap in this frame, even when the ordinary page is
+  // already recording clicks. Keep the report deferred and never send a hit.
+  window.ym(id, 'init', { defer:true, webvisor:false, clickmap:true, trackLinks:false,
     accurateTrackBounce:false, disableYtm:true, sendTitle:false });
 })();
