@@ -70,6 +70,30 @@ test('both messenger links work before analytics loads and keep the original tra
   assert.match(files['landing-metrika.js'], /landing_picker_select/);
 });
 
+test('only the Yandex map frame gets a deferred tag, with no view, replay, funnel or goal', () => {
+  for (const [origin,query,expected] of [
+    ['https://metrika.yandex.ru','?_ym_debug=1',1],
+    ['https://metrika.yandex.ru','?campaign=ya-my-recipes-202612&_ym_debug=1',1],
+    ['https://metrika.yandex.ru','?_ym_debug=1&token=private',0],
+    ['https://metrika.yandex.ru','',0],
+    ['https://metrika.yandex.ru.example.org','?_ym_debug=1',0],
+    ['https://dishfinder.ru','?_ym_debug=1',0]
+  ]) {
+    const scripts=[],calls=[];
+    const window={top:{},self:{},ym:(...args)=>calls.push(args)};
+    const document={querySelector:()=>({content:'114158743'}),createElement:()=>({}),head:{append:s=>scripts.push(s)}};
+    const location=Object.assign(new URL('https://dishfinder.ru/my-recipes/'+query),{ancestorOrigins:[origin]});
+    new Script(files['metrics.js']).runInNewContext({window,document,location,URL,URLSearchParams});
+    assert.equal(scripts.length,expected);
+    assert.equal(calls.length,expected);
+    if(expected){
+      assert.equal(calls[0][0],114158743);assert.equal(calls[0][1],'init');
+      assert.equal(calls[0][2].defer,true);assert.equal(calls[0][2].webvisor,false);
+      assert.equal(calls[0][2].clickmap,false);
+    }
+  }
+});
+
 test('a card requests only the chosen dish and messenger, ignores stale replies and allows retry', async () => {
   const element = (dataset = {}) => ({
     dataset, classList: { toggle() {} }, setAttribute() {},

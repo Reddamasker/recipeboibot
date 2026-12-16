@@ -79,7 +79,9 @@ export function buildMyRecipes(counter) {
   const publicEvents = replaceOnce(read('public/analytics.js'),
     'publicMode = /^\\/(?:recipes|dinner)(?:\\/|$)/.test(location.pathname)',
     "publicMode = location.pathname === '/my-recipes/'");
-  files['metrics.js'] = tracker + "\ndocument.addEventListener('recipe-picker-open', () => {\n" + publicEvents + "\n}, {once:true});\n";
+  const topLevel = tracker + "\ndocument.addEventListener('recipe-picker-open', () => {\n" + publicEvents + "\n}, {once:true});\n";
+  files['metrics.js'] = 'if (window.top !== window.self) {\n' + landing('metrika-frame.js') +
+    '\n} else {\n' + topLevel + '}\n';
   for (const asset of ['collection.webp', 'menu.webp', 'list.webp', 'display.woff2', 'semibold.woff2', 'notes.woff2', 'fonts-OFL.txt']) {
     files[asset] = fs.readFileSync(path.join(root, 'landing/my-recipes', asset));
   }
