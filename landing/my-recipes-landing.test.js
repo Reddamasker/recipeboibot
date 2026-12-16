@@ -54,7 +54,13 @@ test('both messenger links work before analytics loads and keep the original tra
   for (const file of ['page.js','metrics.js']) new Script(files[file]);
   assert.match(files['metrics.js'], /\/api\/landing\/view/);
   assert.match(files['metrics.js'], /\/api\/landing\/click/);
-  assert.doesNotMatch(files['metrics.js'], /landing-heatmap/);
+  assert.ok(files['metrics.js'].includes("import('/my-recipes/landing-heatmap.js')"));
+  assert.ok(files['landing-heatmap.js'].includes("location.pathname === '/my-recipes/'"));
+  const preview = files['heatmap-preview.html'];
+  assert.doesNotMatch(preview, /<script\b|<a\b[^>]*href=|yandex-metrika-counter|https:\/\/(t\.me|max\.ru)/i);
+  assert.match(preview, /script-src 'none'/);
+  assert.match(preview, /id="landing"/);
+  assert.equal((preview.match(/data-recipe=/g) || []).length, 5);
   for (const file of ['landing-metrika.js','landing-metricool.js']) {
     assert.ok(files['metrics.js'].includes("import('/my-recipes/" + file + "')"));
     assert.ok(files[file].includes("location.pathname !== '/my-recipes/'"));

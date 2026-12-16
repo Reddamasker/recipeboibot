@@ -25,8 +25,7 @@ const platforms = `<div class="platforms">
         <a data-landing-platform="telegram" href="https://t.me/Recipeboibot?start=collection"><img width="24" height="24" src="/brand/telegram.svg" alt="">В Telegram</a>
       </div>`;
 
-// Fail closed when the shared landing's measurement contract changes. Keep this
-// layout off the old Figma heatmap, which maps clicks to another page's pixels.
+// Fail closed when the shared landing's measurement contract changes.
 function replaceOnce(source, before, after) {
   if (source.split(before).length !== 2) throw Error('Review landing analytics integration: ' + before);
   return source.replace(before, after);
@@ -36,8 +35,17 @@ export function buildMyRecipes(counter) {
   const html = landing('index.html').replace('{{counter}}', counter)
     .replace('{{recipes}}', examples).replaceAll('{{platforms}}', platforms);
   let tracker = replaceOnce(read('public/landing-metrics.js'),
-    "void import('/landing-heatmap.js?v=1').then(module => module.start(visitId)).catch(() => {});", '');
+    "import('/landing-heatmap.js?v=1')", "import('/my-recipes/landing-heatmap.js')");
   const files = { 'index.html': html, 'page.js': landing('page.js'), 'page.css': landing('page.css') };
+  files['landing-heatmap.js'] = read('public/landing-heatmap.js');
+  // Serve an inert copy of the exact published design. No visit mirror, analytics,
+  // bot URLs, or user data. Only the authenticated parent can draw report data.
+  files['heatmap-preview.html'] = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/(<a\b[^>]*?)\s+href="[^"]*"/gi, '$1')
+    .replace(/<meta name="yandex-metrika-counter"[^>]*>/, '')
+    .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; connect-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'">`)
+    .replace('</head>', '<style>body{pointer-events:none}*{animation:none!important;transition:none!important}</style></head>');
   for (const [service, version] of [['metrika',7], ['metricool',1]]) {
     const file = 'landing-' + service + '.js';
     let module = read('public/' + file);

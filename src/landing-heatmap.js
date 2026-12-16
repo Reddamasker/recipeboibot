@@ -4,11 +4,14 @@ import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { isAdvertisingProbe } from './funnel.js';
 import './landing-funnel.js';
+import { HEATMAP_SECTIONS, HEATMAP_VERSION, MY_RECIPES_SECTIONS, MY_RECIPES_VERSION } from '../public/landing-heatmap.js';
 
-export const HEATMAP_VERSION = 'figma-20261109';
-export const HEATMAP_SECTIONS = Object.freeze({ header: '.lp-header', hero: '.lp-hero', import: '#features', collection: '#collection', menu: '#meal-plan', shopping: '#shopping-list', pricing: '#pricing', faq: '#questions', finish: '.lp-end', footer: '.lp-footer' });
+export { HEATMAP_VERSION, HEATMAP_SECTIONS, MY_RECIPES_VERSION };
+const directCampaign = 'ya-my-recipes-202612';
 const layouts = ['mobile', 'tablet', 'desktop'];
 const targets = ['area', 'telegram', 'max', 'navigation', 'catalog', 'pricing', 'legal', 'feedback', 'replay', 'menu', ...Array.from({ length: 6 }, (_, i) => `faq_${i}`)];
+const collectionTargets = ['area','telegram','max','navigation','catalog','legal','feedback','open','recipe',
+  'close','continue','catalog_telegram','catalog_max','recipe_telegram','recipe_max','faq_0','faq_1','faq_2','faq_3','faq_4'];
 db.exec(`CREATE TABLE IF NOT EXISTS landing_heatmap_events (
  id TEXT PRIMARY KEY, visit_id TEXT NOT NULL REFERENCES landing_visits(id), version TEXT NOT NULL,
  layout TEXT NOT NULL, kind TEXT NOT NULL, section TEXT, target TEXT, x INTEGER, y INTEGER,
@@ -29,9 +32,10 @@ export function recordLandingHeatmap(input, options = {}) {
   for (const e of input.events) {
     const common = ['id','visitId','version','layout','kind'];
     const extra = e?.kind === 'click' ? ['section','target','x','y'] : ['depth','visibleMs','dropped','pending','storageError'];
-    if (!e || Object.keys(e).some(k => ![...common,...extra].includes(k)) || !/^[a-f0-9-]{36}$/.test(e.id || '') || !/^[a-f0-9]{32}$/.test(e.visitId || '') || e.version !== HEATMAP_VERSION || !layouts.includes(e.layout)) throw fail('Неверное событие карты');
+    const collection = e?.version === MY_RECIPES_VERSION;
+    if (!e || Object.keys(e).some(k => ![...common,...extra].includes(k)) || !/^[a-f0-9-]{36}$/.test(e.id || '') || !/^[a-f0-9]{32}$/.test(e.visitId || '') || (!collection && e.version !== HEATMAP_VERSION) || !layouts.includes(e.layout)) throw fail('Неверное событие карты');
     if (e.kind === 'click') {
-      if (!Object.hasOwn(HEATMAP_SECTIONS,e.section) || !targets.includes(e.target) || !integer(e.x,20) || !integer(e.y,20)) throw fail('Неверная точка карты');
+      if (typeof e.section !== 'string' || !Object.hasOwn(collection ? MY_RECIPES_SECTIONS : HEATMAP_SECTIONS,e.section) || !(collection ? collectionTargets : targets).includes(e.target) || !integer(e.x,20) || !integer(e.y,20)) throw fail('Неверная точка карты');
     } else if (e.kind !== 'progress' || !integer(e.depth,100) || !integer(e.visibleMs,86400000) || !integer(e.dropped,100000) || !integer(e.pending,80) || !integer(e.storageError??0,1)) throw fail('Неверный замер прокрутки');
   }
   if (options.internal || isAdvertisingProbe(options)) return { accepted: input.events.map(e => e.id), skipped: true };
@@ -49,6 +53,9 @@ export function recordLandingHeatmap(input, options = {}) {
         .run(e.visitId,e.version,e.layout,e.depth,e.visibleMs,e.dropped,e.pending,at,at,e.storageError??0);
       accepted.push(e.id);
     }
+    if (input.events.some(e => e.version === MY_RECIPES_VERSION)) {
+      db.prepare("INSERT OR IGNORE INTO acquisition_metadata(key,value) VALUES('my_recipes_heatmap_since',?)").run(at);
+    }
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
   return { accepted, limited };
@@ -63,17 +70,27 @@ function dateBoundary(value, end = false) {
 export function landingHeatmapReport(params = new URLSearchParams()) {
   const campaign = params.get('campaign') || 'all', layout = params.get('layout') || 'mobile';
   if (!layouts.includes(layout)) throw fail('Неизвестный экран');
-  if (campaign !== 'all' && campaign !== 'site-landing' && !db.prepare('SELECT 1 FROM acquisition_campaigns WHERE slug=?').get(campaign)) throw fail('Неизвестная кампания');
-  const since = db.prepare("SELECT value FROM acquisition_metadata WHERE key='landing_heatmap_since'").get().value;
-  const from = dateBoundary(params.get('from')) || since, to = dateBoundary(params.get('to'), true) || new Date().toISOString();
+  const version = params.get('version') ?? HEATMAP_VERSION;
+  const collection = version === MY_RECIPES_VERSION;
+  if (!collection && version !== HEATMAP_VERSION) throw fail('Неизвестная версия лендинга');
+  if (collection ? !['all',directCampaign].includes(campaign)
+    : campaign !== 'all' && campaign !== 'site-landing' && !db.prepare('SELECT 1 FROM acquisition_campaigns WHERE slug=?').get(campaign)) throw fail('Неизвестная кампания');
+  const since = db.prepare('SELECT value FROM acquisition_metadata WHERE key=?').get(collection ? 'my_recipes_heatmap_since' : 'landing_heatmap_since')?.value ?? null;
+  // The first recorded point arrives after its visit opened. Include late retries too.
+  const from = dateBoundary(params.get('from')) || (collection ? '1970-01-01T00:00:00.000Z' : since), to = dateBoundary(params.get('to'), true) || new Date().toISOString();
   if (from >= to) throw fail('Начало периода должно быть раньше конца');
   const exclusions = `NOT EXISTS (SELECT 1 FROM acquisition_starts s JOIN users u ON u.id=s.user_id WHERE s.click_token=v.click_token AND NOT (${analyticsUserCondition}))`;
-  const scope = `v.opened_at>=? AND v.opened_at<? AND ${exclusions}` + (campaign==='all'?'':campaign==='site-landing'?' AND v.campaign IS NULL':' AND v.campaign=?');
+  // This campaign isn't registered as a bot source. Use the actual ad tags without
+  // changing bot links, the first-start exporter or MAX's allowlist.
+  const source = collection
+    ? " AND json_extract(v.tags_json,'$.campaign')=? AND json_extract(v.tags_json,'$.campaign_id')='717607138'"
+    : ' AND v.campaign=?';
+  const scope = `v.opened_at>=? AND v.opened_at<? AND ${exclusions}` + (campaign==='all'?'':campaign==='site-landing'?' AND v.campaign IS NULL':source);
   const args = [from,to,...analyticsExcludedIds,...(campaign==='all'||campaign==='site-landing'?[]:[campaign])];
-  const sessions = db.prepare(`SELECT h.max_depth,h.visible_ms,h.dropped,h.pending,h.storage_error FROM landing_heatmap_sessions h JOIN landing_visits v ON v.id=h.visit_id WHERE ${scope} AND h.version=? AND h.layout=?`).all(...args,HEATMAP_VERSION,layout);
-  const points = db.prepare(`SELECT e.section,e.target,e.x,e.y,COUNT(*) clicks,COUNT(DISTINCT e.visit_id) visits FROM landing_heatmap_events e JOIN landing_visits v ON v.id=e.visit_id WHERE ${scope} AND e.version=? AND e.layout=? AND e.kind='click' GROUP BY e.section,e.target,e.x,e.y ORDER BY clicks DESC`).all(...args,HEATMAP_VERSION,layout);
-  return { version:HEATMAP_VERSION, campaign, layout, since, from, to, generatedAt:new Date().toISOString(), visits:sessions.length,
-    clicks:points.reduce((n,p)=>n+p.clicks,0), points, sections:HEATMAP_SECTIONS,
+  const sessions = db.prepare(`SELECT h.max_depth,h.visible_ms,h.dropped,h.pending,h.storage_error FROM landing_heatmap_sessions h JOIN landing_visits v ON v.id=h.visit_id WHERE ${scope} AND h.version=? AND h.layout=?`).all(...args,version,layout);
+  const points = db.prepare(`SELECT e.section,e.target,e.x,e.y,COUNT(*) clicks,COUNT(DISTINCT e.visit_id) visits FROM landing_heatmap_events e JOIN landing_visits v ON v.id=e.visit_id WHERE ${scope} AND e.version=? AND e.layout=? AND e.kind='click' GROUP BY e.section,e.target,e.x,e.y ORDER BY clicks DESC`).all(...args,version,layout);
+  return { version, campaign, layout, since, from, to, generatedAt:new Date().toISOString(), visits:sessions.length,
+    clicks:points.reduce((n,p)=>n+p.clicks,0), points, sections:collection ? MY_RECIPES_SECTIONS : HEATMAP_SECTIONS,
     scroll:Array.from({length:11},(_,i)=>({depth:i*10,visits:sessions.filter(s=>s.max_depth>=i*10).length})),
     visibleMs:sessions.length?Math.round(sessions.reduce((n,s)=>n+s.visible_ms,0)/sessions.length):null,
     dropped:sessions.reduce((n,s)=>n+s.dropped,0), pending:sessions.reduce((n,s)=>n+s.pending,0), storageErrors:sessions.filter(s=>s.storage_error).length };

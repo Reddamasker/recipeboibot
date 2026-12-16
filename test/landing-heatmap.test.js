@@ -8,7 +8,7 @@ process.env.DATABASE_PATH=file;process.env.TELEGRAM_POLLING='false';process.env.
 const {db,upsertTelegramUser}=await import('../src/db.js');
 const {createCampaign,recordBotStart}=await import('../src/funnel.js');
 const {recordLandingView,landingRedirect}=await import('../src/landing-funnel.js');
-const {recordLandingHeatmap,landingHeatmapReport,landingHeatmapPreview,HEATMAP_VERSION}=await import('../src/landing-heatmap.js');
+const {recordLandingHeatmap,landingHeatmapReport,landingHeatmapPreview,HEATMAP_VERSION,MY_RECIPES_VERSION}=await import('../src/landing-heatmap.js');
 const {createServer}=await import('../src/server.js');
 const {createDashboardPassword,openDashboardSession}=await import('../src/funnel-auth.js');
 test.after(()=>{db.close();for(const s of ['','-wal','-shm'])try{fs.unlinkSync(file+s);}catch{}});
@@ -32,6 +32,30 @@ test('strict event schema, atomic batches, probes and internal identities',()=>{
  const clean=event(id);assert.throws(()=>recordLandingHeatmap({events:[clean,event('f'.repeat(32))]}),{status:400});assert.equal(db.prepare('SELECT 1 FROM landing_heatmap_events WHERE id=?').get(clean.id),undefined);
  recordLandingHeatmap({events:[clean]},{userAgent:'YandexBot'});recordLandingHeatmap({events:[clean]},{internal:true});assert.equal(landingHeatmapReport(filters('heat-a')).visits,before);
  recordLandingHeatmap({events:[clean]});const owner=upsertTelegramUser({id:6971956699});const url=landingRedirect(id);recordBotStart(owner,'/start '+new URL(url).searchParams.get('start'));assert.equal(landingHeatmapReport(filters('heat-a')).visits,before);
+});
+test('my-recipes uses a separate map and the real Direct tags, without registering a new bot source',()=>{
+ const version=MY_RECIPES_VERSION, campaign='ya-my-recipes-202612';
+ const params=filters(campaign);params.set('version',version);
+ const direct=visit(campaign+'&campaign_id=717607138&utm_source=ya&utm_medium=cpc&utm_campaign=my_recipes_search_202612');
+ const other=visit(campaign+'&campaign_id=1'), organic=visit(),wrongSlug=visit('unrelated&campaign_id=717607138');
+ assert.equal(db.prepare('SELECT campaign FROM landing_visits WHERE id=?').get(direct).campaign,null);
+ const open={...click(direct),version,section:'recipes',target:'catalog'};
+ const choose={...click(direct),version,section:'picker',target:'recipe_max'};
+ const events=[event(direct,{version,depth:93}),open,choose];
+ recordLandingHeatmap({events},{internal:true}); recordLandingHeatmap({events},{userAgent:'YandexBot'});
+ assert.equal(landingHeatmapReport(params).since,null);
+ recordLandingHeatmap({events});recordLandingHeatmap({events});
+ recordLandingHeatmap({events:[event(other,{version}),event(organic,{version}),event(wrongSlug,{version}),event(direct,{version,layout:'desktop'}),event(direct),click(direct)]});
+ const report=landingHeatmapReport(params);
+ assert.ok(report.since);assert.equal(report.visits,1);assert.equal(report.clicks,2);
+ assert.equal(report.scroll[9].visits,1);assert.equal(report.sections.hero,'.hero');
+ assert.deepEqual(report.points.map(p=>p.target).sort(),['catalog','recipe_max']);
+ assert.equal(landingHeatmapReport(filters('all')).sections.hero,'.lp-hero');
+ params.set('campaign','all');assert.equal(landingHeatmapReport(params).visits,4);
+ params.set('campaign','heat-a');assert.throws(()=>landingHeatmapReport(params),{status:400});
+ params.set('version','unknown');assert.throws(()=>landingHeatmapReport(params),{status:400});
+ for(const bad of [{...open,section:'pricing'},{...open,target:'replay'},{...choose,version:HEATMAP_VERSION},{...open,version:'unknown'},{...choose,href:'secret'}])
+   assert.throws(()=>recordLandingHeatmap({events:[bad]}),{status:400});
 });
 test('public ingestion is origin checked; report and inert preview require dashboard authentication',async()=>{
  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;

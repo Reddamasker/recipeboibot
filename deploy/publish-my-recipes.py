@@ -11,6 +11,7 @@ from pathlib import Path
 site = importlib.import_module('publish-landing-nginx')
 PREFIX = '/my-recipes/'
 FILES = {'index.html', 'page.css', 'page.js', 'metrics.js', 'landing-metrika.js',
+         'landing-heatmap.js', 'heatmap-preview.html',
          'landing-metricool.js', 'collection.webp', 'list.webp', 'menu.webp',
          'display.woff2', 'semibold.woff2', 'notes.woff2', 'fonts-OFL.txt'}
 INCLUDE = r'^    include (/var/www/dishfinder-landing/[a-zA-Z0-9-]+)/locations\.conf;\n'
@@ -50,7 +51,7 @@ location = /my-recipes/index.html {{
 
 
 def verify_variant(port, files):
-    for query in ['', '?utm_source=ya&campaign=ya-product-landing-202611&yclid=123']:
+    for query in ['', '?utm_source=ya&campaign=ya-my-recipes-202612&campaign_id=717607138&yclid=123']:
         status, headers, body = site.request(port, PREFIX + query)
         assert status == 200 and body == files['index.html']
         assert 'noindex' in headers['x-robots-tag'] and headers['cache-control'] == 'no-store'
@@ -58,7 +59,7 @@ def verify_variant(port, files):
     for name in FILES - {'index.html'}:
         status, headers, body = site.request(port, PREFIX + name)
         assert status == 200 and body == files[name], name
-        mime = {'js': 'javascript', 'css': 'text/css', 'webp': 'image/webp',
+        mime = {'js': 'javascript', 'css': 'text/css', 'webp': 'image/webp', 'html': 'text/html',
                 'woff2': 'font/woff2', 'txt': 'text/plain'}[name.split('.')[-1]]
         assert mime in headers['content-type'], name
     for route in [PREFIX[:-1], PREFIX + 'index.html']:
@@ -98,6 +99,8 @@ def publish(package, release, apply):
     assert counter and counter[0] in files['index.html']
     assert files['index.html'] != document and b'noindex' in files['index.html']
     assert b'/my-recipes/page.js' in files['index.html']
+    assert b'/my-recipes/landing-heatmap.js' in files['metrics.js']
+    assert b'<script' not in files['heatmap-preview.html'] and b"script-src 'none'" in files['heatmap-preview.html']
     config = re.sub(EXTRA, '', config, flags=re.M)
     if PREFIX in config or PREFIX in (active / 'locations.conf').read_text():
         raise RuntimeError('Route ownership changed')
