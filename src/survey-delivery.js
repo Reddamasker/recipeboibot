@@ -5,6 +5,8 @@ import { surveyPanel } from './survey-flow.js';
 
 const max = config.botPlatform === 'max';
 export const surveysEnabled = !config.testContour && ['telegram', 'max'].includes(config.botPlatform);
+export const surveyRetired = () => Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='interview_rollout' AND type='table'").get()
+  && db.prepare('SELECT 1 FROM interview_rollout WHERE platform=?').get(config.botPlatform));
 export const availableRecipient = `${analyticsUserCondition} AND u.is_allowed=1
  AND ${max ? "EXISTS (SELECT 1 FROM max_chat_bindings b WHERE u.telegram_id='max:'||b.user_id)"
    : "u.telegram_id GLOB '[1-9]*' AND u.telegram_id NOT GLOB '*[^0-9]*'"}
@@ -42,6 +44,7 @@ function surveyStore(automatic) {
   return {
     table, notes,
     async send(slot, target, tg, now) {
+      if (surveyRetired()) throw Error('Survey retired');
       const state = JSON.parse(slot.state);
       try {
         state.mid = deliveryId(await tg('sendMessage', { chat_id:target, ...surveyPanel(state) }), target);

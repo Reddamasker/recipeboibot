@@ -12,8 +12,10 @@ import { assertMaxDeliveryAvailable } from './max-api-error.js';
 import { config } from './config.js';
 import { handleWebLoginUpdate } from './web-login-prototype.js';
 import { handleOwnerSurvey, inviteOwnerSurvey } from './owner-survey.js';
-import { handlePilot, pilotRun } from './survey-pilot.js';
-import { registerSurveyStart, startSurveyScheduler } from './survey-after-start.js';
+import { handlePilot } from './survey-pilot.js';
+import { handleInterview, startResearch } from './interviews.js';
+import { registerResearchStart, since as researchSince } from './interview-store.js';
+import { transcribeInterview } from './openai.js';
 import { activateTelegramGroup, aiUsageSummary, allowUser, archiveRecipe, clearPendingIntent, createSearchOffer, deactivateTelegramGroup, deleteUserData, getActiveTelegramGroup, getPendingIntent, getRecipeSuggestion, getSearchOffer, getUserById, GROUP_LIMIT, listRecipes, saveRecipeSuggestion, searchRecipes, setPendingIntent, resolvePrivateTelegramUser, upsertTelegramUser } from './db.js';
 import { importTextWithAccess as importText, importResolvedUrl, resolveSourceUrl } from './importer.js';
 import { extractDinnerIntake, transcribeAudio, interpretRecipeDialogue } from './openai.js';
@@ -568,6 +570,7 @@ export async function configureTelegramMenuButton() {
     { command: 'collection', description: 'Мои рецепты, меню и покупки' },
     { command: 'save', description: 'Сохранить рецепт' },
     { command: 'feedback', description: 'Обратная связь: вопрос, предложение или жалоба' },
+    ...(!config.testContour ? [{command:'interview',description:'Добровольное интервью об ужине'}] : []),
     { command: 'cancel', description: 'Отменить текущее действие' }, { command: 'help', description: 'Как пользоваться ботом' }
   ], scope: { type: 'all_private_chats' } });
 }
@@ -1396,8 +1399,8 @@ export async function handleMessage(message, updateId = null) {
   }
   const user = resolvePrivateTelegramUser(message.from);
   identifyProductUser(user.id);
-  try { registerSurveyStart(user, message); }
-  catch { log('warn','survey_start_registration_failed',{}); }
+  try { registerResearchStart(user, message); }
+  catch { log('warn','interview_start_registration_failed',{}); }
   let text = message.text?.trim() || message.caption?.trim() || '';
   const menuCommands = { 'Что на сегодня': '/dinner', 'Хочу конкретное блюдо': '/find', 'Что приготовить': '/dinner', 'Мои рецепты': '/collection', 'Сохранить рецепт': '/save', 'Мои предпочтения': '/preferences' };
   text = Object.hasOwn(menuCommands,text) ? menuCommands[text] : text;
@@ -1470,6 +1473,14 @@ export async function handleMessage(message, updateId = null) {
       ? 'Удалятся ваши рецепты, анкета, предпочтения, история ужинов, пробный и оплаченный доступ в MAX. После сброса можно заново пройти онбординг. Учёт AI-запросов сохранится.'
       : 'Удалятся рецепты, анкета, история ужинов и результат имитации оплаты в этом тестовом боте. Учёт AI-запросов сохранится.';
     await send(chatId, `<b>Сбросить тестового пользователя?</b>\n\n${explanation}`, { reply_markup: { inline_keyboard: [[{ text: 'Да, сбросить', callback_data: 'test:reset:confirm' }], [{ text: 'Отмена', callback_data: 'test:reset:cancel' }]] } });
+    return;
+  }
+  if (text==='/menu' && researchSince() && !config.testContour) {
+    const url=webAppUrl({view:'collection'});
+    await send(chatId,'Меню',{reply_markup:{inline_keyboard:[
+      ...(url?[[{text:'Открыть коллекцию',web_app:{url}}]]:[]),
+      [{text:'Интервью об ужине',callback_data:'interview'}]
+    ]}});
     return;
   }
   if (!config.legacyRecipeFlowsEnabled && /^\/(?:dinner|find|search|ingredients|preferences|menu)(?:\s|$)/i.test(text)) {
@@ -1801,15 +1812,20 @@ async function identifySurveyBot() {
   return telegram('getMe');
 }
 
-export function startNewUserSurveys() {
-  startSurveyScheduler(telegram, identifySurveyBot);
+export function startNewUserInterviews() {
+  startResearch(telegram, identifySurveyBot);
 }
 
-export async function runSurveyPilot(phase, wave = 1) {
-  return pilotRun(phase, telegram, identifySurveyBot, Date.now, wave);
+async function interviewVoice(message) {
+  const media=message.voice || message.audio;
+  const {buffer}=await downloadTelegramFile(media.file_id,2*1024*1024);
+  const inspection=config.botPlatform==='max'?await inspectMaxAudio(buffer):null;
+  if (inspection?.duration>90) throw Error('Interview voice too long');
+  return transcribeInterview({buffer,mime:inspection?.mime || media.mime_type || 'audio/ogg'});
 }
 
 export async function handleChatUpdate(update) {
+  if (await handleInterview(update,telegram,{voice:interviewVoice})) return;
   if (config.testContour && config.botPlatform === 'telegram'
       && await handleOwnerSurvey(update, telegram, webAppUrl({ view: 'collection' }))) return;
   if (!config.testContour && await handlePilot(update, telegram, webAppUrl({ view:'collection' }))) return;

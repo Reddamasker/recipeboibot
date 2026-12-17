@@ -2,7 +2,7 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { log } from './log.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
-import { automaticSurveys, availableRecipient, surveysEnabled, transaction, verifySurveyBot } from './survey-delivery.js';
+import { automaticSurveys, availableRecipient, surveyRetired, surveysEnabled, transaction, verifySurveyBot } from './survey-delivery.js';
 import { key } from './survey-flow.js';
 
 const day = 24 * 60 * 60 * 1000;
@@ -39,7 +39,7 @@ const outsidePilot = `NOT EXISTS (SELECT 1 FROM private_test_profiles t WHERE t.
 // Capture a real start before the chat handler grants access. App-only profiles
 // can already exist, and a subsequent deep link must never move the deadline.
 export function registerSurveyStart(user, message, now = Date.now()) {
-  if (!surveysEnabled || user.is_allowed || message.chat?.type !== 'private' || message.from?.is_bot ||
+  if (!surveysEnabled || surveyRetired() || user.is_allowed || message.chat?.type !== 'private' || message.from?.is_bot ||
       !privateTarget.test(user.telegram_id) || String(message.from?.id) !== user.telegram_id ||
       String(message.chat.id) !== user.telegram_id || !/^\/start(?:@[a-zA-Z0-9_]+)?(?:\s|$)/i.test(message.text?.trim() || '')) return;
   const since = surveySince();
@@ -76,7 +76,7 @@ function claim(id, at) {
 let running = null, timer = null, resumeAt = 0;
 async function dispatch(tg, identify, now) {
   const at = now();
-  if (!surveysEnabled || at < resumeAt || surveySince() === null) return;
+  if (!surveysEnabled || surveyRetired() || at < resumeAt || surveySince() === null) return;
   // If the process died after a claim the provider may already have the message.
   db.prepare("UPDATE survey_after_start SET status='unknown' WHERE status='sending' AND attempted<?").run(at-120000);
   const due = db.prepare(`SELECT user_id FROM survey_after_start WHERE status='queued'
@@ -104,7 +104,7 @@ export function runSurveyCycle(tg, identify, now = Date.now) {
 }
 
 export function startSurveyScheduler(tg, identify) {
-  if (!surveysEnabled || config.dashboardPreview || (!max && !config.telegramPolling)) return;
+  if (!surveysEnabled || surveyRetired() || config.dashboardPreview || (!max && !config.telegramPolling)) return;
   db.prepare('INSERT OR IGNORE INTO survey_after_start_rollout(platform,since) VALUES(?,?)').run(config.botPlatform,Date.now());
   const tick = () => runSurveyCycle(tg,identify).catch(() => log('warn','survey_cycle_failed',{}));
   clearInterval(timer);

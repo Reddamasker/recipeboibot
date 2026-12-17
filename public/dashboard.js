@@ -22,6 +22,33 @@ async function api(path, method = 'GET', body) {
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
 function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
+async function renderInterviews(data) {
+  const panel=$('#dinner-interviews');
+  if (!panel) return;
+  panel.hidden=true;
+  if (mapOnly || data.campaign?.slug && data.campaign.slug!=='all') return;
+  const result=await api('dinner-interviews').catch(()=>undefined);
+  if (data!==report || result===null || !$('#login').hidden) return;
+  const body=panel.querySelector('div');
+  body.replaceChildren();
+  panel.hidden=false;
+  const line=value=>body.append(node('p','',value));
+  if (!result) return line('Нет данных об интервью.');
+  const {slots}=result;
+  if (slots) line(`В общей выборке ${slots.done} из ${slots.limit}. Забронировано ${slots.held}. ${slots.done+slots.held>=slots.limit?'Набор приостановлен.':'Набор открыт.'}`);
+  else line('Состояние общего лимита недоступно.');
+  for (const [platform,label] of [['telegram','Telegram'],['max','MAX']]) {
+    const snapshot=result[platform], c=snapshot?.counts;
+    if (!c) { line(label+' — нет данных.'); continue; }
+    line(label+' с '+new Date(snapshot.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК');
+    line(`В очереди ${c.queued} · отправляются ${c.sending} · принято площадкой ${c.sent} · согласия ${c.consent} · первые ответы ${c.firstAnswer} · в диалоге ${c.active} · завершили ${c.completed} · подарки ${c.gifts} · прошли отбор по содержанию ${c.qualified}.`);
+    line(`Через сутки ${c.day} · после сохранения ${c.saved} · после открытия блюда ${c.opened} · после возврата ${c.returned} · из меню ${c.menu}.`);
+    line(`Отложили ${c.later} · отказались ${c.no} · запретили приглашения ${c.never} · вышли ${c.stopped} · истёк срок ${c.expired} · места закончились ${c.full}.`);
+    line(`Ответы ${c.answers}, голосом ${c.voices}. Среднее ожидание обработки ${c.calls?(c.waitMs/c.calls/1000).toFixed(1)+' с':'—'}. Средняя длительность интервью ${c.completed?Math.round(c.durationMs/c.completed/1000)+' с':'—'}.`);
+    line(`Ошибки ${c.failures} · отказы доставки ${c.failed} · неизвестная доставка ${c.unknown} · ожидают сверки ${c.pending}.`);
+  }
+  line('Подтверждение доставки не показывает прочтение. Содержательность предварительно оценивает ИИ. Поиск по продуктам и время фактического выбора проверяем отдельно по примерам.');
+}
 async function renderPilot(data, wave) {
   const automatic = wave === 'auto';
   const panel = $(automatic ? '#survey-after-start' : wave === 2 ? '#survey-wave-two' : '#survey-pilot');
@@ -99,6 +126,7 @@ async function renderCollectionStats(data) {
 }
 function render(data) {
   report = data;
+  void renderInterviews(data);
   void renderPilot(data,'auto');
   void renderPilot(data,1);
   void renderPilot(data,2);

@@ -3,6 +3,8 @@ import { productContext } from './product-context.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
+import { interviewReport, researchDashboard } from './interview-report.js';
+import { receiveSlot } from './interview-quota.js';
 import { isRetiredRecipeRoute } from './retired-flows.js';
 import { importErrorMessage } from './import-error-message.js';
 import http from 'node:http';
@@ -743,6 +745,15 @@ async function handleRequest(request, response) {
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
+      if (url.pathname === '/api/internal/interview-slots') {
+        const result=request.method==='POST' && config.botPlatform==='max' && receiveSlot(await bodyJson(request,512));
+        return result?json(response,200,result):json(response,404,{error:'Не найдено'});
+      }
+      if (url.pathname === '/api/internal/dinner-interviews') {
+        if (request.method!=='GET' || config.botPlatform!=='max' || !maxFunnelAuthorized(request.headers.authorization))
+          return json(response,404,{error:'Не найдено'});
+        return json(response,200,interviewReport());
+      }
       if (url.pathname === '/api/internal/survey-pilot') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         const wave = url.searchParams.get('wave');
@@ -855,6 +866,10 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         if (!dashboardSessionValid(cookie)) return json(response, 401, { error: 'Войдите в дашборд' });
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/dinner-interviews') {
+          if (url.searchParams.has('campaign') && url.searchParams.get('campaign')!=='all') return json(response,200,null);
+          return json(response,200,await researchDashboard());
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/survey-pilot') {
           const wave = url.searchParams.get('wave');
           return json(response,200,await pilotDashboard(fetch, wave === 'auto' ? wave : wave === '2' ? 2 : 1));

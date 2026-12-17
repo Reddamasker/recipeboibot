@@ -201,7 +201,7 @@ async function requestResponse({ userId, operation, input, schema = recipeSchema
     log('info', `${config.aiProvider}_response_completed`, { operation, model: payload.model || model, ...usage, requestId, clientRequestId });
     return result;
   } catch (error) {
-    const details = providerDetails(error, response, payload, clientRequestId);
+    const details = operation==='interview_turn' ? { clientRequestId, errorCode:'interview_ai_failed', providerStatus:response?.status } : providerDetails(error, response, payload, clientRequestId);
     const usage = usageDetails(payload);
     recordProviderRequest({ userId, operation, model: payload?.model || model, ...usage, status: 'error', ...details });
     log('error', `${config.aiProvider}_response_failed`, { operation, model: payload?.model || model, ...usage, ...details });
@@ -682,7 +682,17 @@ export async function rerankDinnerCandidates({ userId, profile, candidates, hist
   });
 }
 
-async function transcribeFile({ userId, buffer, mime, filename, maxBytes, language, prompt = null }) {
+export function classifyInterview(input, instructions, schema) {
+  return requestResponse({ userId:null, operation:'interview_turn', model:config.dinnerTextModel,
+    input:[{ role:'user', content:JSON.stringify(input) }], instructions, schema,
+    maxOutputTokens:850, timeoutMs:14000, reasoningEffort:'none', verbosity:'low' });
+}
+
+export function transcribeInterview({buffer,mime}) {
+  return transcribeFile({userId:null,buffer,mime,filename:'answer.ogg',maxBytes:2*1024*1024,language:'ru',interview:true});
+}
+
+async function transcribeFile({ userId, buffer, mime, filename, maxBytes, language, prompt = null, interview = false }) {
   if (!config.aiKey || !config.transcribeModel) throw Object.assign(new Error('ASR не настроен'), { status: 503 });
   if (buffer.length > maxBytes) throw Object.assign(new Error(`Медиафайл слишком большой: максимум ${Math.floor(maxBytes / 1024 / 1024)} МБ.`), { status: 413 });
   recordAiAttempt();
@@ -706,7 +716,7 @@ async function transcribeFile({ userId, buffer, mime, filename, maxBytes, langua
     log('info', `${config.aiProvider}_transcription_completed`, { model: config.transcribeModel, ...usage, requestId, clientRequestId });
     return payload.text;
   } catch (error) {
-    const details = providerDetails(error, response, payload, clientRequestId);
+    const details = interview ? {clientRequestId,errorCode:'interview_asr_failed',providerStatus:response?.status} : providerDetails(error, response, payload, clientRequestId);
     const usage = usageDetails(payload);
     recordProviderRequest({ userId, operation: 'transcription', model: config.transcribeModel, ...usage, status: 'error', ...details });
     log('warn', `${config.aiProvider}_transcription_failed`, { model: config.transcribeModel, mime, filename, bytes: buffer.length, ...usage, ...details });

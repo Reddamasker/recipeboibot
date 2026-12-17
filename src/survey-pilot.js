@@ -1,7 +1,7 @@
 import { db } from './db.js';
 import { config } from './config.js';
 import { analyticsExcludedIds } from './analytics-exclusions.js';
-import { automaticSurveys, manualSurveys, availableRecipient, surveysEnabled as enabled, transaction, verifySurveyBot, deliveryId } from './survey-delivery.js';
+import { automaticSurveys, manualSurveys, availableRecipient, surveyRetired, surveysEnabled as enabled, transaction, verifySurveyBot, deliveryId } from './survey-delivery.js';
 import './survey-after-start.js';
 import { surveyReplyTo, key, surveyPanel, surveyNext, replyTitle } from './survey-flow.js';
 import { grantSubscription, unlockFirstRecipe } from './subscriptions.js';
@@ -97,7 +97,7 @@ export function pilotStatus(wave = 1) {
 // Manual operator entrypoint only. Never called by startup, cron, HTTP or chat.
 // A committed claim is never retried, even when the network result is ambiguous.
 export async function pilotRun(phase, tg, identify, now = Date.now, wave = 1) {
-  if (!enabled || !['prepare','send'].includes(phase)) throw Error('Survey pilot unavailable');
+  if (!enabled || surveyRetired() || !['prepare','send'].includes(phase)) throw Error('Survey pilot unavailable');
   const quota = surveyQuota(wave);
   await verifySurveyBot(identify);
   if (phase === 'prepare') transaction(() => prepare(now(), wave, quota));

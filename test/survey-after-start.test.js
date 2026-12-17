@@ -25,7 +25,7 @@ async function exercise(platform, dbPath) {
     assert.ok(url.pathname.endsWith('/sendMessage'));
     return Response.json({ok:true,result:{ chat:{id:Number(body.chat_id),type:'private'},message_id:++mid }});
   };
-  const { handleChatUpdate } = await import('./src/telegram.js');
+  const { handleChatUpdate: currentChat } = await import('./src/telegram.js');
   const { db, upsertTelegramUser, getUserByTelegramId, allowUser, createRecipe } = await import('./src/db.js');
   const { registerSurveyStart, runSurveyCycle, startSurveyScheduler, stopSurveyScheduler, surveySince } = await import('./src/survey-after-start.js');
   const { handlePilot } = await import('./src/survey-pilot.js');
@@ -35,6 +35,12 @@ async function exercise(platform, dbPath) {
   const me = async () => ({is_bot:true,username:max?'id500912857935_bot':'Recipeboibot'});
   const target = n => max?'max:'+n:String(n);
   const user = n => getUserByTelegramId(target(n));
+  // Reconstruct a pre-migration start. The live chat no longer enrols anyone in this survey.
+  async function handleChatUpdate(update) {
+    const msg=update.message;
+    if (msg) registerSurveyStart(upsertTelegramUser(msg.from),msg);
+    return currentChat(update);
+  }
   const pending = n => db.prepare('SELECT * FROM survey_after_start WHERE user_id=?').get(user(n).id);
   const day = 86400000;
   async function send(method,body) {
