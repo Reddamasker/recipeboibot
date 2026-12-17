@@ -101,9 +101,13 @@ export async function handleDishText(message,user,text,pending,transport) {
     || /https?:\/\//i.test(text) || pending && pending.kind!=='recipe-save')return false;
   const previous=recent.get(user.id);
   clearDishContext(user.id);
+  // A standalone portion count with no active search or current onboarding
+  // may belong to a retired planner. Leave its persisted state untouched.
+  const active=previous && previous.until>Date.now();
+  if(!pending && !active && /^на (?:двоих|троих|четверых|\d+)$/iu.test(text))return false;
   const follow=isRefinement(text);
   if(follow && !pending?.ownRecipe && !pending?.explicitSave && (!pending||pending.collectionOnboarding)){
-    const query=previous && previous.until>Date.now()?previous.query+' '+text.trim().replace(/^(?:а|давай|хочу)\s+/iu,''):null;
+    const query=active?previous.query+' '+text.trim().replace(/^(?:а|давай|хочу)\s+/iu,''):null;
     if(!query || query.length>100){
       await deliver(user.id,message.chat.id,transport,'help',randomUUID(),Date.now(),'Какое блюдо ты хочешь приготовить? Например, «Простая пицца» или «Ужин на шестерых».');
     }else await sendDishResults(user.id,message.chat.id,query,transport,true);

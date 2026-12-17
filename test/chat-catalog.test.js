@@ -62,6 +62,11 @@ async function chatFixture() {
   await msg('Оливье');
   assert.ok(buttons(await msg('Попроще')).every(b=>/оливье/i.test(b.text)));
   await msg('/cancel');
+  await msg('Пицца');
+  const servings=await msg('на троих');
+  assert.match(servings.text,/От 3 порций/);
+  assert.ok(buttons(servings).some(b=>/пицц/i.test(b.text)));
+  await msg('/cancel');
   assert.match((await msg('Побыстрее')).text,/Какое блюдо/);
   await msg('/start');
   for(const name of ['Оливье','Хочу оливье','Как приготовить оливье?','оливе','найди рецепт оливье']){
