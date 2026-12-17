@@ -77,7 +77,7 @@ test('remote protocol is strict, missing/old/error MAX is unavailable, never zer
   const filters={campaign:'qa-bridge',from:'2026-11-10',to:'2026-11-10'};
   const valid={...campaignJourneySnapshot([f.visit],now),platform:'max'};
   assert.equal(validateCampaignJourney(valid,[f.visit],'max',now),valid);
-  for(const bad of [{...valid,version:2},{...valid,rows:[]},{...valid,generatedAt:at},{...valid,rows:[{...valid.rows[0],stage:5}]},{...valid,rows:[{...valid.rows[0],internal:true}]}]) assert.throws(()=>validateCampaignJourney(bad,[f.visit],'max',now));
+  for(const bad of [{...valid,version:1},{...valid,rows:[{...valid.rows[0],firstAt:undefined}]},{...valid,rows:[{...valid.rows[0],firstAt:'2026-11-09T01:00:00.000Z'}]},{...valid,rows:[]},{...valid,generatedAt:at},{...valid,rows:[{...valid.rows[0],stage:5}]},{...valid,rows:[{...valid.rows[0],internal:true}]}]) assert.throws(()=>validateCampaignJourney(bad,[f.visit],'max',now));
   const ready=await campaignJourneyReport(filters,{...opts,transport:async()=>Response.json(valid)});assert.equal(ready.platforms[1].counts[2],1);
   for(const transport of [async()=>Response.json({version:0}),async()=>{throw Error('offline');},async()=>new Response('error',{status:503})]) {
     const r=await campaignJourneyReport(filters,{...opts,transport});assert.deepEqual(r.platforms[1].counts,[1,1,null,null,null,null]);assert.equal(r.platforms[0].status,'ready');

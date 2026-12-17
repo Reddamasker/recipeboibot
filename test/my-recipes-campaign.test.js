@@ -56,13 +56,17 @@ test('real Direct tags, Moscow dates, generic MAX starts, card receipts and dedu
   const opts={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),
     transport:async(url,request)=>{
       const {visits}=JSON.parse(request.body);
-      assert.equal(visits.length,1);assert.deepEqual(Object.keys(visits[0]).sort(),['at','campaign','token']);
+      assert.ok(visits.length>=2);assert.deepEqual(Object.keys(visits[0]).sort(),['at','campaign','token']);
       assert.equal(visits[0].campaign,'site-landing');
-      return Response.json({version:1,platform:'max',trackingSince:at,generatedAt:now,
-        rows:[{token:visits[0].token,stage:1,internal:false,paidAfterStart:false}]});
+      return Response.json({version:2,platform:'max',trackingSince:at,generatedAt:now,
+        rows:visits.map(({token})=>{
+          const match=token===new URL(first.links.max).searchParams.get('start').slice(-24);
+          return {token,stage:match?1:0,firstAt:match?at:null,internal:false,paidAfterStart:false};
+        })});
     }};
   const result=await campaignJourneyReport(filters,opts);
   assert.equal(result.transitionVisits,2);
+  assert.deepEqual(result.platforms.map(p=>p.firstEntries),[1,1]);
   assert.deepEqual(result.platforms.map(p=>p.counts),[[2,1,1,1,0,0],[2,1,1,1,0,0]]);
   assert.equal(result.platforms[1].unlinkedCardSaves,1);
   assert.equal((await campaignJourneyReport({...filters,campaign:'site-landing'},{now})).platforms[0].counts[0],3);
@@ -86,6 +90,27 @@ test('a ready card without a start is a transition, a reservation in isolation i
   assert.equal(result.transitionVisits,1);
   assert.deepEqual(result.platforms[0].counts.slice(1),[1,0,0,0,0]);
   assert.deepEqual(result.platforms[1].counts.slice(1),[0,null,null,null,null]);
+});
+test('a server-confirmed MAX app entry recovers a missing beacon and later save, with no phantom reservations',async()=>{
+  const date='2026-12-18', now=date+'T09:00:00.000Z', at=date+'T07:30:00.000Z', firstAt=date+'T07:30:12.000Z';
+  const v=visit(tags,at), marker=new URL(v.links.max).searchParams.get('start').slice(-24);
+  visit(tags,at);
+  const options={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),
+    transport:async(_,init)=>{
+      const {visits}=JSON.parse(init.body);
+      assert.equal(visits.filter(v=>v.token===marker).length,1);
+      return Response.json({version:2,platform:'max',trackingSince:at,generatedAt:now,
+        rows:visits.map(({token})=>({token,stage:token===marker?2:0,firstAt:token===marker?firstAt:null,internal:false,paidAfterStart:false}))});
+    }};
+  const q={campaign,from:date,to:date};
+  const result=await campaignJourneyReport(q,options);
+  assert.equal(result.platforms[1].firstEntries,1);
+  assert.deepEqual(result.platforms[1].counts.slice(1),[1,1,1,0,0]);
+  assert.equal(result.transitionVisits,1);
+  assert.equal(JSON.stringify(result).includes(marker),false);
+  const stale=await campaignJourneyReport(q,{...options,transport:async()=>Response.json({version:1})});
+  assert.equal(stale.platforms[1].firstEntries,null);
+  assert.equal(stale.platforms[1].counts[1],0);
 });
 test('authenticated default and explicit campaign select the same journey, without changing the bot registry',async()=>{
   const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));

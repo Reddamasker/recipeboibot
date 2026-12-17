@@ -2,8 +2,6 @@ import { db } from './db.js';
 import { config } from './config.js';
 import { collectionAd } from './my-recipes-campaign.js';
 import { campaignJourneySnapshot, validateCampaignJourney } from './campaign-journey.js';
-import { taggedStartSnapshot } from './tagged-bot-starts.js';
-import { validateTaggedSnapshot } from './landing-start-outcomes.js';
 
 // IDs exceed Number.MAX_SAFE_INTEGER. Never parse AdId as a number.
 export const offers = [
@@ -106,20 +104,9 @@ async function facts(visits,platform,now,{transport,origin,token}){
   const byToken=new Map();
   for(let i=0;i<batch.length||i===0;i+=450){
     const part=batch.slice(i,i+450);
-    const tokens=part.map(c=>c.token);
-    const [starts,journey]=local ? [taggedStartSnapshot(tokens),campaignJourneySnapshot(part,now)] :
-      await Promise.all([remote('tagged-starts',{tokens}),remote('campaign-journey',{visits:part,now})]);
-    validateTaggedSnapshot(starts,tokens,platform);
+    const journey=local ? campaignJourneySnapshot(part,now) : await remote('campaign-journey',{visits:part,now});
     validateCampaignJourney(journey,part,platform,now);
-    const mapped=new Map(journey.rows.map(r=>[r.token,r]));
-    const tagged=new Map(starts.rows.map(r=>[r.token,r]));
-    for(const c of part){
-      const f=mapped.get(c.token),s=tagged.get(c.token);
-      if(!s||!f||(s.campaign&&s.campaign!==c.campaign))throw Error('Unmatched click token');
-      const first=s.newAt && s.newAt>=c.at && s.newAt<=now ? s.newAt : null;
-      if(first&&!f.stage)throw Error('Inconsistent snapshots');
-      byToken.set(c.token,{first,stage:f.stage,internal:f.internal});
-    }
+    for(const f of journey.rows)byToken.set(f.token,{first:f.firstAt,stage:f.stage,internal:f.internal});
   }
   return byToken;
 }

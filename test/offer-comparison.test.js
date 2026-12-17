@@ -55,10 +55,10 @@ test('offer tags, both bots, lost beacon, same click on two platforms, internal,
   db.prepare('INSERT INTO recipes(id,user_id,status,title,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(uuid(),u.id,'ready','QA',now,now);
   const hit=t=>[v.m,c.m].includes(t);
   const transport=async(_,init)=>{
-    const {visits,tokens}=JSON.parse(init.body);
-    const rows=tokens?tokens.map(token=>({token,campaign:hit(token)?'site-landing':null,launches:hit(token)?1:0,newAt:hit(token)?at:null,returningAt:null,internalAt:null})):
-      visits.map(({token})=>({token,stage:hit(token)?1:0,internal:false,paidAfterStart:false}));
-    return Response.json({version:1,trackingSince:at,platform:'max',generatedAt:now,rows});
+    const {visits}=JSON.parse(init.body);
+    const rows=
+      visits.map(({token})=>({token,firstAt:hit(token)?at:null,stage:hit(token)?1:0,internal:false,paidAfterStart:false}));
+    return Response.json({version:2,trackingSince:at,platform:'max',generatedAt:now,rows});
   };
   const report=await offerReport(filters,{...opts,transport});
   assert.deepEqual(report.unavailable,[]);
@@ -127,12 +127,12 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
   const part=[{token:v.t,campaign:'site-landing',at}];
   const snapshot=menuSnapshot(part,later(12));
   assert.equal(snapshot.rows[0].meal,true);assert.equal(snapshot.rows[0].list,true);assert.equal(snapshot.rows[0].d7,true);
-  assert.throws(()=>validateMenu({...snapshot,version:2},part,'telegram',later(12)));
+  assert.throws(()=>validateMenu({...snapshot,version:1},part,'telegram',later(12)));
   assert.throws(()=>menuSnapshot([...part,...part],now));
   const remote=async(_,init)=>{
     const {visits,now}=JSON.parse(init.body);
     const rows=visits.map(({token})=>({token,internal:false,start:[v.m,b.m].includes(token)?later(.03):null,meal:token===b.m,list:false,d7:false}));
-    return Response.json({version:1,platform:'max',since:later(-1),now,rows});
+    return Response.json({version:2,platform:'max',since:later(-1),now,rows});
   };
   const reader=()=>parseSpend(header+menuIntents[0].id+'\t40\t4\t65.02\n'+menuIntents[1].id+'\t20\t2\t30.10\n');
   const run=(n,transport=remote)=>menuReport(filters,{...opts,now:later(n),transport,reader});

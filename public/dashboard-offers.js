@@ -36,10 +36,10 @@
     section((data.placement==='search'?'Поиск':'Сети')+' · с '+date(data.from)+' по '+date(data.to)+' · МСК');
     count('Показы','impressions');count('Клики','clicks');line('Расход с НДС',r=>money(r.kopecks));
     line('Цена клика',r=>unit(r.kopecks,r.clicks));count('Визиты','visits');
-    count('Первые запуски','liveStarts');count('Первые меню','liveMeals');count('Первые списки','liveLists');
+    count('Первые входы','liveStarts');count('Первые меню','liveMeals');count('Первые списки','liveLists');
     section(data.closed?'Полные 24 часа · с '+date(data.from)+' по '+date(data.closed):'Полные 24 часа · ждём завершения первых суток');
-    line('Расход за эти дни',r=>money(r.cost));count('Первые запуски','starts');
-    line('Цена запуска',r=>unit(r.cost,r.starts));count('Первые меню','meals');
+    line('Расход за эти дни',r=>money(r.cost));count('Первые входы','starts');
+    line('Цена входа',r=>unit(r.cost,r.starts));count('Первые меню','meals');
     line('Цена первого меню',r=>unit(r.cost,r.meals),true);
     count('Списки из меню','lists');line('Цена первого списка',r=>unit(r.cost,r.lists));
     section(data.retained?'Возврат на 7-й день · с '+date(data.from)+' по '+date(data.retained):'Возврат на 7-й день · период ещё не завершён');
@@ -89,17 +89,17 @@
       add('Расход с НДС',money(sum('kopecks')));
       add('Визиты',integer(sum('visits')));
       add('Переходы в бот',integer(sum('transitions')));
-      add('Визиты с запуском',integer(sum('starts')));
+      add('Визиты со входом',integer(sum('starts')));
       add('Первые за 24 ч',integer(sum('first')));
-      add('Из клика в первый запуск',percent(sum('first'),sum('clicks')));
-      add('Цена первого запуска',unit(sum('kopecks'),sum('first')));
+      add('Из клика в первый вход',percent(sum('first'),sum('clicks')));
+      add('Цена первого входа',unit(sum('kopecks'),sum('first')));
       add('Визиты с сохранением',integer(sum('saves')));
       add('Цена сохранения',unit(sum('kopecks'),sum('saves')));
       card.append(list);
       const detail=el('details');detail.append(el('summary','По объявлениям'));
       for(const row of ads){
         const name=row.format==='responsive'?'Комбинаторное':'Баннер';
-        detail.append(el('b',name+' № '+row.id),el('p',money(row.kopecks)+' · кликов '+integer(row.clicks)+' · визитов '+row.visits+' · первых запусков '+integer(row.first)+' · с сохранением '+integer(row.saves)));
+        detail.append(el('b',name+' № '+row.id),el('p',money(row.kopecks)+' · кликов '+integer(row.clicks)+' · визитов '+row.visits+' · первых входов '+integer(row.first)+' · с сохранением '+integer(row.saves)));
       }
       card.append(detail);table.append(card);
     }

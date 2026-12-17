@@ -1,7 +1,7 @@
 import { collectionAd, collectionVisit } from './my-recipes-campaign.js';
 import { db } from './db.js';
 import { config } from './config.js';
-import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
+import { productEntryReader } from './product-entry.js';
 import { taggedStartsSince } from './tagged-bot-starts.js';
 
 const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -15,20 +15,18 @@ const exists = name => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='tab
 export function campaignJourneySnapshot(visits, now = new Date().toISOString()) {
   if (!Array.isArray(visits) || visits.length > 500 || visits.some(v => !validVisit(v)) || new Set(visits.map(v => v.token)).size !== visits.length || !iso(now)) throw fail();
   if (!exists('product_events') || !exists('payment_orders')) throw Error('Journey data unavailable');
-  const starts = db.prepare(`SELECT s.user_id,s.started_at,CASE WHEN ${analyticsUserCondition} THEN 0 ELSE 1 END AS internal FROM (
-    SELECT user_id,started_at FROM tagged_bot_starts WHERE click_token=? AND campaign=? AND started_at>=? AND started_at<=?
-    UNION SELECT user_id,started_at FROM acquisition_starts WHERE click_token=? AND campaign=? AND started_at>=? AND started_at<=?
-  ) s JOIN users u ON u.id=s.user_id ORDER BY s.started_at`);
+  const entries = productEntryReader();
   const saved = db.prepare("SELECT MIN(created_at) AS at FROM recipes WHERE user_id=? AND status IN ('ready','archived') AND created_at>=? AND created_at<=?");
   const views = db.prepare("SELECT created_at FROM product_events WHERE user_id=? AND event IN ('screen_view','workspace_view') AND created_at>? AND created_at<=? ORDER BY created_at");
   const payments = db.prepare("SELECT paid_at FROM payment_orders WHERE user_id=? AND status='paid' AND is_test=0 AND paid_at>=? AND paid_at<=? ORDER BY paid_at");
   const readers = exists('recipe_engagement') ? db.prepare("SELECT created_at FROM recipe_engagement WHERE user_id=? AND event='recipe_opened' AND created_at>? AND created_at<=? ORDER BY created_at") : null;
-  return { version: 1, platform: config.botPlatform, trackingSince: taggedStartsSince(), generatedAt: now, rows: visits.map(v => {
-    const facts = starts.all(...analyticsExcludedIds, v.token,v.campaign,v.at,now,v.token,v.campaign,v.at,now);
-    const row = { token:v.token, stage:0, internal:false, paidAfterStart:false };
+  return { version: 2, platform: config.botPlatform, trackingSince: taggedStartsSince(), generatedAt: now, rows: visits.map(v => {
+    const facts = entries(v,now);
+    const row = { token:v.token, stage:0, firstAt:null, internal:false, paidAfterStart:false };
     const seen = new Set();
     for (const s of facts) {
       if (s.internal || seen.has(s.user_id)) continue;
+      if (s.is_first && !row.firstAt) row.firstAt=s.started_at;
       seen.add(s.user_id);
       let stage = 1;
       const paid = payments.all(s.user_id,s.started_at,now);
@@ -48,9 +46,10 @@ export function campaignJourneySnapshot(visits, now = new Date().toISOString()) 
 }
 
 export function validateCampaignJourney(data, visits, platform, now) {
-  if (data?.version !== 1 || data.platform !== platform || !iso(data.trackingSince) || data.generatedAt !== now || !Array.isArray(data.rows) || data.rows.length !== visits.length) throw Error('Invalid journey snapshot');
-  const tokens = new Set(visits.map(v => v.token));
+  if (data?.version !== 2 || data.platform !== platform || !iso(data.trackingSince) || data.generatedAt !== now || !Array.isArray(data.rows) || data.rows.length !== visits.length) throw Error('Invalid journey snapshot');
+  const tokens = new Map(visits.map(v => [v.token,v.at]));
   for (const r of data.rows) {
+    if (r.firstAt!==null && (!r.stage || !iso(r.firstAt) || r.firstAt<tokens.get(r.token) || r.firstAt>now)) throw Error('Invalid first entry');
     if (!tokens.delete(r.token) || !Number.isInteger(r.stage) || r.stage < 0 || r.stage > 4 || typeof r.internal !== 'boolean' || typeof r.paidAfterStart !== 'boolean' || (r.internal && (r.stage || r.paidAfterStart)) || (r.paidAfterStart && !r.stage) || (r.stage === 4 && !r.paidAfterStart)) throw Error('Invalid journey row');
   }
   return data;
@@ -75,7 +74,11 @@ function journeyVisits({campaign,from,to},now) {
     new Date(Date.parse(to+'T00:00:00+03:00')+86400000).toISOString(),
     ...(ad||campaign==='all'||campaign==='site-landing'?[]:[campaign])];
   const visits=db.prepare(`SELECT v.id,v.campaign,v.opened_at,v.click_token,v.max_click_token,
+    CASE WHEN ${collectionVisit} THEN t.token END AS telegram_reserved,
+    CASE WHEN ${collectionVisit} THEN m.token END AS max_reserved,
     v.telegram_clicked_at,v.max_clicked_at FROM landing_visits v
+    LEFT JOIN landing_direct_links t ON t.visit_id=v.id AND t.platform='telegram'
+    LEFT JOIN landing_direct_links m ON m.visit_id=v.id AND m.platform='max'
     WHERE v.opened_at>=? AND v.opened_at<? ${scope}`).all(...args);
   if(!ad && campaign!=='all')return visits;
   const byId=new Map(visits.map(v=>[v.id,v]));
@@ -91,6 +94,7 @@ function journeyVisits({campaign,from,to},now) {
       AND e.step='catalog' AND e.event='catalog_handoff_ready' AND json_extract(e.detail_json,'$.platform')=t.platform
       AND e.created_at>=t.issued AND e.created_at<=?) AS ready,
     MIN(CASE WHEN o.event='catalog_bot_started' THEN o.created_at END) AS started,
+    MIN(CASE WHEN o.event='catalog_bot_started' AND o.is_returning=0 THEN o.created_at END) AS first_start,
     MIN(CASE WHEN o.event='catalog_recipe_saved' THEN o.created_at END) AS saved
   FROM transfers t LEFT JOIN catalog_journey_outcomes o ON o.flow_id=t.id AND o.platform=t.platform
     AND o.created_at>=t.issued AND o.created_at<=?
@@ -108,9 +112,11 @@ function visitTransitions(visits,platform) {
   const clicks=[];
   for(const v of visits) {
     const telegram=platform==='telegram', at=telegram?v.telegram_clicked_at:v.max_clicked_at;
-    if(at) clicks.push({id:v.id,token:telegram?v.click_token:v.max_click_token,campaign:v.campaign||'site-landing',at});
+    const reserved=telegram?v.telegram_reserved:v.max_reserved;
+    if(at || reserved) clicks.push({id:v.id,token:(telegram?v.click_token:v.max_click_token)||reserved,
+      campaign:v.campaign||'site-landing',at:reserved?v.opened_at:at,reservedOnly:!at});
     const card=v.cards?.[platform];
-    if(card) clicks.push({id:v.id,token:card.click_token,campaign:card.campaign,at:card.issued,
+    if(card) clicks.push({id:v.id,token:card.click_token,campaign:card.campaign,at:card.issued,firstCard:card.first_start,
       receipt:card.started ? (card.saved && card.saved>=card.started ? 2 : 1) : 0});
   }
   return clicks;
@@ -120,9 +126,11 @@ function mergeTransitions(clicks,byToken) {
   const visits=new Map();
   for(const click of clicks) {
     const fact=byToken.get(click.token);
+    if(click.reservedOnly && !fact?.stage && !fact?.internal)continue;
     if(!visits.has(click.id))visits.set(click.id,{stage:0,internal:false,paidAfterStart:false,paidInChain:false,unlinkedSave:false});
     const row=visits.get(click.id);
     row.internal ||= Boolean(fact?.internal);
+    row.first ||= Boolean(fact?.firstAt || (!fact?.stage && click.firstCard));
     row.stage=Math.max(row.stage,fact?.stage||0,click.receipt||0);
     row.paidAfterStart ||= Boolean(fact?.paidAfterStart);
     row.paidInChain ||= fact?.stage===4;
@@ -135,8 +143,9 @@ export async function campaignJourneyReport(filters, { transport=fetch, origin=c
   const visits=journeyVisits(filters,now), transitions=new Set();
   const platforms=await Promise.all(['telegram','max'].map(async platform=>{
     const clicks=visitTransitions(visits,platform);
-    const clicked=new Set(clicks.map(c=>c.id));
+    const clicked=new Set(clicks.filter(c=>!c.reservedOnly).map(c=>c.id));
     const result={platform,status:'unavailable',counts:[visits.length,clicked.size,null,null,null,null],excludedInternal:null,historicalUnknown:null,missingToken:new Set(clicks.filter(v=>!v.token).map(v=>v.id)).size,paidAfterStart:null,paidOutsideChain:null,trackingSince:null};
+    result.firstEntries=null;
     try {
       const tagged=clicks.filter(v=>v.token).map(({token,campaign,at})=>({token,campaign,at}));
       if(tagged.length>10000)throw Error('Too many visits');
@@ -157,12 +166,13 @@ export async function campaignJourneyReport(filters, { transport=fetch, origin=c
       if(snapshots.some(s=>s.trackingSince!==snapshots[0].trackingSince))throw Error('Inconsistent tracking boundary');
       const byToken=new Map(snapshots.flatMap(s=>s.rows).map(r=>[r.token,r]));
       const merged=mergeTransitions(clicks,byToken);
-      for(const [id,row] of merged)if(row.internal)clicked.delete(id);
+      for(const [id,row] of merged)if(row.internal)clicked.delete(id);else clicked.add(id);
       const rows=[...merged.values()].filter(r=>!r.internal);
       result.status='ready';result.trackingSince=snapshots[0].trackingSince;
+      result.firstEntries=rows.filter(r=>r.first).length;
       result.excludedInternal=merged.size-clicked.size;
       result.counts=[visits.length-result.excludedInternal,clicked.size,...[1,2,3,4].map(stage=>rows.filter(r=>r.stage>=stage).length)];
-      result.historicalUnknown=new Set(clicks.filter(v=>v.token && clicked.has(v.id) && !merged.get(v.id).stage && v.at<result.trackingSince).map(v=>v.id)).size;
+      result.historicalUnknown=new Set(clicks.filter(v=>!v.reservedOnly && v.token && clicked.has(v.id) && !merged.get(v.id).stage && v.at<result.trackingSince).map(v=>v.id)).size;
       result.unlinkedCardSaves=rows.filter(r=>r.unlinkedSave).length;
       result.paidAfterStart=rows.filter(r=>r.paidAfterStart).length;
       result.paidOutsideChain=rows.filter(r=>r.paidAfterStart && !r.paidInChain).length;
