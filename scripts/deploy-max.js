@@ -96,7 +96,7 @@ function main() {
   const temporary = mkdtempSync(path.join(tmpdir(), 'recipeboibot-max-release-'));
   try {
     const archive = path.join(temporary, 'release.tgz');
-    run('git', ['archive', '--format=tar.gz', '-o', archive, revision, 'src', 'public', 'Dockerfile', 'package.json', 'test', 'scripts', 'deploy']);
+    run('git', ['archive', '--format=tar.gz', '-o', archive, revision, 'src', 'public', 'Dockerfile', 'package.json', 'test', 'scripts', 'landing/offers', 'landing/my-recipes', 'deploy']);
     const checksum = createHash('sha256').update(readFileSync(archive)).digest('hex');
     // Git archive can use different text line endings than a clean Windows checkout.
     // Verify the exact bytes being shipped, including binary assets.

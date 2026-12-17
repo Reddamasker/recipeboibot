@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync} from 'node:fs';
+import {mkdtempSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buildOffers,names} from '../scripts/build-offers.js';
@@ -160,4 +160,14 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
   const week=buildOffers('114158743')['week.html'];
   assert.ok(week.includes('href="#price"') && week.includes('id="price"') && week.includes('id="groceries"'));
   assert.equal(week.match(/class="day"/g).length,7);assert.ok(week.indexOf('id="example"')<week.indexOf('id="how"'));
+});
+
+test('server test bundles supply both landing inputs read-only on Telegram test and MAX',()=>{
+  for(const name of ['test','max']){
+    const wrapper=readFileSync('scripts/deploy-'+name+'.js','utf8');
+    const remote=readFileSync('deploy/apply-'+name+'-release.sh','utf8');
+    for(const dir of ['landing/offers','landing/my-recipes'])assert.ok(wrapper.includes("'"+dir+"'"));
+    assert.ok(remote.includes("--transform='s,^landing/,deploy/landing/,'"));
+    assert.ok(remote.includes('$PWD/deploy/landing:/app/landing:ro'));
+  }
 });
