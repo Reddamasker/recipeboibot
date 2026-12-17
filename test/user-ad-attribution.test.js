@@ -42,6 +42,54 @@ test('MAX catalog entry binds a signed registered source without a fabricated ch
   assert.equal(attributionForUser(account(id+1).id),null);
 });
 
+test('signed MAX catalog entry, save and later chat count one first entry across reports', async () => {
+  const {campaignJourneySnapshot}=await import('../src/campaign-journey.js');
+  const {menuSnapshot}=await import('../src/menu-intents.js');
+  const marker=token(), second=token(), id=98061, at=new Date().toISOString();
+  const visit={at,campaign:'site-landing',token:marker};
+  const later={...visit,token:second};
+  const request=()=>fetch(base+'/api/me',{headers:headers(id,'catalog_lc_site-landing_'+marker)});
+  const result=await request();
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).chatStarted,false);
+  const u=account(id);
+  const snapshot=()=>campaignJourneySnapshot([visit,later]).rows;
+  const first=snapshot()[0].firstAt;
+  assert.ok(first>=at);
+  assert.equal(snapshot()[0].stage,1);
+  assert.equal(menuSnapshot([visit],new Date().toISOString()).rows[0].start,first);
+  const saved=new Date().toISOString();
+  db.prepare("INSERT INTO recipes(id,user_id,status,title,created_at,updated_at) VALUES('qa-app-only',?,'ready','QA',?,?)").run(u.id,saved,saved);
+  await request();
+  assert.equal(snapshot()[0].stage,2);
+  assert.equal(snapshot()[0].firstAt,first);
+  assert.equal(account(id).is_allowed,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM acquisition_starts WHERE user_id=?').get(u.id).n,0);
+  recordBotStart(u,'/start lc_site-landing_'+second);
+  assert.deepEqual(snapshot().map(r=>[r.stage,r.firstAt]),[[2,first],[1,null]]);
+  assert.equal(menuSnapshot([later],new Date().toISOString()).rows[0].start,null);
+});
+
+test('failed boot, unverified data, internal and pre-existing accounts never earn app credit',async()=>{
+  const {campaignJourneySnapshot}=await import('../src/campaign-journey.js');
+  const {bindAppAdvertising}=await import('../src/user-ad-attribution.js');
+  const marker=token(), payload='catalog_lc_site-landing_'+marker;
+  const visit={at:new Date().toISOString(),campaign:'site-landing',token:marker};
+  const u=resolvePrivateTelegramUser({id:'max:98062',first_name:'Fixture'});
+  bindAppAdvertising(u,payload);
+  const {recordProduct}=await import('../src/product-analytics.js');
+  recordProduct(u.id,'operation_finished',{step:'boot',detail:{status:403}});
+  const snapshot=()=>campaignJourneySnapshot([visit]).rows[0];
+  assert.equal(snapshot().stage,0);
+  assert.equal((await fetch(base+'/api/me',{headers:headers(98063,payload,false)})).status,401);
+  await fetch(base+'/api/me',{headers:headers(98064,payload)});
+  db.prepare("UPDATE users SET created_at='2025-01-01T00:00:00.000Z' WHERE id=?").run(account(98064).id);
+  assert.equal(snapshot().stage,0);
+  await fetch(base+'/api/me',{headers:headers(464796559,payload)});
+  assert.equal(snapshot().internal,true);
+  assert.equal(snapshot().firstAt,null);
+});
+
 test('signed MAX app-only entry binds source without creating chat starts; repeats and new source do not replace it', async () => {
   const firstToken = token(), payload = `lc_${campaign}_${firstToken}`;
   assert.equal((await fetch(base + '/api/me', { headers: headers(98001, payload) })).status, 200);

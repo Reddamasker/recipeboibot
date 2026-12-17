@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-search-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=menu-3" defer></script><script src="/dashboard-campaign-journey.js?v=offers-1" defer></script><script src="/dashboard.js?v=catalog-search-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-search-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=catalog-search-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -28,7 +28,7 @@
       <section id="survey-pilot" hidden><h2>Опрос · первые 15 аккаунтов</h2><div></div></section>
       <section id="survey-wave-two" hidden><h2>Опрос · вторая волна</h2><div></div></section>
       <section id="campaign-journey" class="panel campaign-journey" aria-labelledby="campaign-journey-title">
-        <div class="panel-heading"><div><p class="eyebrow">РЕКЛАМА → ЛЕНДИНГ → БОТ</p><h2 id="campaign-journey-title">От сайта до оплаты</h2></div></div>
+        <div class="panel-heading"><div><p class="eyebrow">РЕКЛАМА → ЛЕНДИНГ → ПРИЛОЖЕНИЕ ИЛИ ЧАТ</p><h2 id="campaign-journey-title">От сайта до оплаты</h2></div></div>
         <div id="journey-ad" hidden>
           <a class="report-back" href="/dashboard?view=heatmap">Карта кликов этой кампании</a>
           <p id="journey-direct" class="panel-note" role="status"></p>
@@ -39,8 +39,8 @@
           <p id="offer-status" class="panel-note" role="status"></p>
           <div id="offer-table"></div>
           <details class="methodology"><summary>Как сравнивать предложения</summary>
-            <p>Период выбирается выше по московскому времени. В таблице только шесть объявлений текущего теста с 17 декабря. Расход включает НДС. Переход означает выбор MAX или Telegram либо подтверждённый запуск по ссылке. Визиты с запуском и с сохранением считаются по обеим платформам без повторов внутри визита, включая вернувшихся пользователей. Сохранение учитывается после запуска тем же аккаунтом до момента расчёта.</p>
-            <p>Первый запуск за 24 часа — новый внешний аккаунт в течение суток от визита, один результат на числовой Yclid. Стоимость — весь расход, делённый на такие запуски. В Метрике окно может быть длиннее. Для сравнения выбери дни, с конца которых прошли полные сутки. Различия в трафике и аудитории тоже влияют на результат.</p>
+            <p>Период выбирается выше по московскому времени. В таблице только шесть объявлений текущего теста с 17 декабря. Расход включает НДС. Переход означает выбор MAX или Telegram либо подтверждённый вход по ссылке. Визиты со входом и с сохранением считаются по обеим платформам без повторов внутри визита, включая вернувшихся пользователей. Сохранение учитывается после входа тем же аккаунтом до момента расчёта.</p>
+            <p>Первый вход за 24 часа — новый внешний аккаунт в течение суток от визита, один результат на числовой Yclid. Стоимость — весь расход, делённый на такие входы. В Метрике окно может быть длиннее. Для сравнения выбери дни, с конца которых прошли полные сутки. Различия в трафике и аудитории тоже влияют на результат.</p>
           </details>
         </section>
         <section id="menu-intents" hidden aria-labelledby="menu-intents-title">
@@ -51,14 +51,14 @@
           <div id="intent-table"></div>
           <details class="methodology"><summary>Что считаем меню и возвращением</summary>
             <p>Даты визитов выбираются выше по Москве. В этом сравнении только две новые группы меню на выбранной площадке. По умолчанию показан поиск. Предыдущие объявления меню остаются в блоке «Три предложения в Директе». У групп разные поисковые запросы. Показы распределяет Директ.</p>
-            <p>Первый запуск нового внешнего аккаунта учитывается один раз на рекламный клик в Telegram и MAX вместе. Первое меню — сохранён хотя бы один рецепт на дату вручную или в составе плана. Заметки, просмотр примера и предварительный подбор исключены. Первый список — подтверждённое добавление продуктов из этого меню. Все три действия должны произойти за 24 часа от визита одним аккаунтом.</p>
-            <p>Расход с НДС для расчёта стоимости берётся только за дни с полным окном наблюдения. Возврат на 7-й день — видимый экран приложения или открытие рецепта через 168–192 часа от первого запуска. Учитываются только даты визитов, когда это окно завершилось у всей группы.</p>
+            <p>Первый вход нового внешнего аккаунта в Mini App или чат учитывается один раз на рекламный клик в Telegram и MAX вместе. Первое меню — сохранён хотя бы один рецепт на дату вручную или в составе плана. Заметки, просмотр примера и предварительный подбор исключены. Первый список — подтверждённое добавление продуктов из этого меню. Все три действия должны произойти за 24 часа от визита одним аккаунтом.</p>
+            <p>Расход с НДС для расчёта стоимости берётся только за дни с полным окном наблюдения. Возврат на 7-й день — видимый экран приложения или открытие рецепта через 168–192 часа от первого входа. Учитываются только даты визитов, когда это окно завершилось у всей группы.</p>
           </details>
         </section>
         <p id="campaign-journey-status" class="panel-note" role="status"></p>
         <table class="journey-table"><thead><tr><th scope="col">Этап</th><th scope="col">Telegram</th><th scope="col">MAX</th></tr></thead><tbody id="campaign-journey-body"></tbody></table>
         <p class="panel-note">Числа — посещения с подтверждённым этапом, не уникальные люди. Проценты — от предыдущего шага и от сайта. Один посетитель может выбрать оба мессенджера; колонки не складываются.</p>
-        <details class="methodology"><summary>Оплаты вне цепочки и точность данных</summary><div id="campaign-journey-extra"></div><p>Этапы проходят последовательно одним аккаунтом. Первый сохранённый рецепт — первый после этого запуска; черновики не учитываются. Возврат — видимый экран приложения или полный рецепт в более поздний день по Москве, чем сохранение. Доставка сообщения и фоновая загрузка не подтверждают возврат. Оплата — подтверждённый настоящий платёж после возврата; все оплаты после запуска приведены отдельно.</p><p>Даты отбирают начало посещения по Москве. Последующие действия учтены до времени обновления: у свежих посещений меньше времени на возврат и оплату. Это наблюдаемый путь, не сравнение эффективности платформ при равном сроке. Известные внутренние посещения исключены отдельно по платформам; анонимные проверки без запуска распознать нельзя. Старая история и удалённые рецепты могут быть неполными; неизвестность не означает отказ. Открытие чата без запуска не измеряется.</p></details>
+        <details class="methodology"><summary>Оплаты вне цепочки и точность данных</summary><div id="campaign-journey-extra"></div><p>Этапы проходят последовательно одним аккаунтом. Вход подтверждает успешная авторизация в Mini App или запуск чата. Учитываем первое сохранение после входа. Черновики исключаем. Возврат — видимый экран приложения или полный рецепт в более поздний день по Москве, чем сохранение. Доставка сообщения и фоновая загрузка не подтверждают возврат. Оплата — подтверждённый настоящий платёж после возврата; все оплаты после входа приведены отдельно.</p><p>Даты отбирают начало посещения по Москве. Последующие действия учтены до времени обновления: у свежих посещений меньше времени на возврат и оплату. Это наблюдаемый путь, не сравнение эффективности платформ при равном сроке. Известные внутренние посещения исключены отдельно по платформам; анонимные проверки без запуска распознать нельзя. Старая история и удалённые рецепты могут быть неполными; неизвестность не означает отказ. Открытие чата без запуска не измеряется.</p></details>
       </section>
       <a id="journey-all" class="report-back" href="/dashboard?campaign=all" hidden>Подробные отчёты по всем пользователям</a>
       <details class="dashboard-details"><summary>Подробные отчёты и прежняя воронка</summary>

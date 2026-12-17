@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { config } from './config.js';
-import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
+import { productEntryReader } from './product-entry.js';
 import { collectionAd } from './my-recipes-campaign.js';
 import { linkedVisits, menuIntents, spendReader } from './offer-comparison.js';
 
@@ -22,12 +22,7 @@ export function menuSnapshot(visits,now) {
     new Set(visits.map(v=>v.token)).size!==visits.length)fail();
   const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='menu_intent_since'").get()?.value;
   if(!iso(since))throw Error('Missing menu tracking');
-  const first=db.prepare(`SELECT a.user_id,a.started_at FROM acquisition_starts a JOIN users u ON u.id=a.user_id
-    WHERE a.click_token=? AND a.campaign=? AND a.is_returning=0 AND a.started_at BETWEEN ? AND ?
-    AND ${analyticsUserCondition} ORDER BY a.started_at,a.user_id LIMIT 1`);
-  const internal=db.prepare(`SELECT MIN(CASE WHEN ${analyticsUserCondition} THEN 0 ELSE 1 END) AS flag
-    FROM tagged_bot_starts t JOIN users u ON u.id=t.user_id
-    WHERE t.click_token=? AND t.campaign=? AND t.started_at BETWEEN ? AND ?`);
+  const entries=productEntryReader();
   const saved=db.prepare(`SELECT MIN(o.created_at) AS at FROM product_events e
     JOIN recipe_workspace_operations o ON o.user_id=e.user_id AND o.operation_id=e.flow_id
     WHERE e.user_id=? AND e.event='workspace_saved' AND e.created_at<=?
@@ -37,12 +32,13 @@ export function menuSnapshot(visits,now) {
     AND created_at>=:lo AND created_at<:hi AND created_at<=:now
     UNION ALL SELECT 1 FROM recipe_engagement WHERE user_id=:uid AND event='recipe_opened'
     AND created_at>=:lo AND created_at<:hi AND created_at<=:now LIMIT 1`);
-  return {version:1,platform:config.botPlatform,since,now,rows:visits.map(v=>{
+  return {version:2,platform:config.botPlatform,since,now,rows:visits.map(v=>{
     const end=min(now,plus(v.at,1));
-    const a=first.get(v.token,v.campaign,v.at,end,...analyticsExcludedIds);
+    const facts=entries(v,now);
+    const a=facts.find(f=>f.is_first && !f.internal && f.started_at<=end);
     const row={token:v.token,internal:false,start:null,meal:false,list:false,d7:false};
     if(!a){
-      row.internal=Boolean(internal.get(...analyticsExcludedIds,v.token,v.campaign,v.at,now).flag);
+      row.internal=facts.length>0 && facts.every(f=>f.internal);
       return row;
     }
     row.start=a.started_at;
@@ -57,7 +53,7 @@ export function menuSnapshot(visits,now) {
 }
 
 export function validateMenu(data,visits,platform,now) {
-  if(data?.version!==1||data.platform!==platform||!iso(data.since)||data.now!==now||
+  if(data?.version!==2||data.platform!==platform||!iso(data.since)||data.now!==now||
     !Array.isArray(data.rows)||data.rows.length!==visits.length)fail();
   const pending=new Map(visits.map(v=>[v.token,v.at]));
   for(const row of data.rows){
