@@ -168,6 +168,6 @@ test('server test bundles supply both landing inputs read-only on Telegram test 
     const remote=readFileSync('deploy/apply-'+name+'-release.sh','utf8');
     for(const dir of ['landing/offers','landing/my-recipes'])assert.ok(wrapper.includes("'"+dir+"'"));
     assert.ok(remote.includes("--transform='s,^landing/,deploy/landing/,'"));
-    assert.ok(remote.includes('$PWD/deploy/landing:/app/landing:ro'));
+    for(const dir of ['offers','my-recipes'])assert.ok(remote.includes('$PWD/deploy/landing/'+dir+':/app/landing/'+dir+':ro'));
   }
 });

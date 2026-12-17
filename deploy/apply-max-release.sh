@@ -211,6 +211,8 @@ if [[ "$existing" = true ]]; then
 fi
 # Site build inputs belong to the isolated tests only. Keep them under the
 # versioned deploy directory so the regular rollback replaces them too.
+# Under umask 077 tar may create the intermediate directory as root-only.
+# Mount each versioned public leaf separately without changing host permissions.
 tar -xzf "$archive" --transform='s,^landing/,deploy/landing/,'
 test -f deploy/landing/offers/preview.mjs
 test -f deploy/landing/my-recipes/metrika-frame.js
@@ -231,7 +233,7 @@ PY
 [[ "$tree_hash" = "$expected_tree" ]] || { echo 'Archived shared source differs from committed local source' >&2; false; }
 docker compose -f compose.max.yaml build app
 # No production secrets, data volumes or network are exposed to server tests.
-docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/deploy/landing:/app/landing:ro" "$image:latest" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
+docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/deploy/landing/offers:/app/landing/offers:ro" -v "$PWD/deploy/landing/my-recipes:/app/landing/my-recipes:ro" "$image:latest" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
 tail -n 10 "backups/tests-$stamp.log"
 
 # Read-only MAX identity probe, using verified extra trust only in this container.
