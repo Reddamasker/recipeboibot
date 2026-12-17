@@ -26,3 +26,5 @@
  #intent-table thead a,#intent-table .intent-primary>*{font-size:13px}
  #intent-table th:first-child{width:37%}
 }
+#intent-placement{font:inherit;font-size:14px;color:#234733;padding:8px 26px 8px 10px;background:white;border:1px solid #d5e0d4;border-radius:8px;max-width:100%;margin:4px 0 8px 8px}
+#menu-intents>label{font-size:13px;color:#526451}

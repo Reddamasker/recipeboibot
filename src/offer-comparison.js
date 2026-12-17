@@ -41,7 +41,8 @@ export function parseSpend(text) {
   return values;
 }
 
-export function spendReader({transport=fetch,token=config.yandexDirectToken,login=config.yandexDirectLogin}={}){
+export function spendReader({network=null,transport=fetch,token=config.yandexDirectToken,login=config.yandexDirectLogin}={}){
+  if(network!==null && !['SEARCH','AD_NETWORK'].includes(network))throw Error('Invalid placement');
   const pending=new Map();
   return function read(from,to){
     if(!token || !login)return null;
@@ -53,8 +54,9 @@ export function spendReader({transport=fetch,token=config.yandexDirectToken,logi
       const params={
         SelectionCriteria:{DateFrom:from,DateTo:to,Filter:[{Field:'CampaignId',Operator:'IN',Values:[String(collectionAd.id)]}]},
         FieldNames:['AdId','Impressions','Clicks','Cost'],ReportType:'CUSTOM_REPORT',DateRangeType:'CUSTOM_DATE',
-        ReportName:'dishfinder-offers-'+key,Format:'TSV',IncludeVAT:'YES'
+        ReportName:'dishfinder-offers-'+(network?network+'-':'')+key,Format:'TSV',IncludeVAT:'YES'
       };
+      if(network)params.SelectionCriteria.Filter.push({Field:'AdNetworkType',Operator:'EQUALS',Values:[network]});
       const response=await transport(directUrl,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10500),
         headers:{Authorization:'Bearer '+token,'Client-Login':login,'Accept-Language':'ru','Content-Type':'application/json',
           processingMode:'auto',skipReportHeader:'true',skipReportSummary:'true',returnMoneyInMicros:'false'},
@@ -82,7 +84,7 @@ export function linkedVisits(from,to,now,menuOnly=false){
     AND json_extract(v.tags_json,'$.campaign_id')=? AND json_extract(v.tags_json,'$.campaign')=?
     AND json_extract(v.tags_json,'$.utm_source')='ya' AND json_extract(v.tags_json,'$.utm_medium')='cpc'
     AND json_extract(v.tags_json,'$.utm_campaign')='my_recipes_search_202612'
-    AND json_extract(v.tags_json,'$.utm_term') IN (${menuOnly?"'menu-ready','menu-planner'":"'offer-video','offer-collection','offer-menu'"})
+    AND json_extract(v.tags_json,'$.utm_term') IN (${menuOnly?"'menu-ready-search','menu-planner-search','menu-ready-context','menu-planner-context'":"'offer-video','offer-collection','offer-menu'"})
     ORDER BY v.opened_at,v.id`).all(new Date(start(from)).toISOString(),new Date(start(to)+dayMs).toISOString(),now,String(collectionAd.id),collectionAd.slug);
 }
 

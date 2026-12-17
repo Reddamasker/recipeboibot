@@ -33,7 +33,7 @@
       body.append(tr);
     }
     const count=(label,k)=>line(label,r=>integer(r[k]));
-    section('Все визиты с '+date(data.from)+' по '+date(data.to)+' · МСК');
+    section((data.placement==='search'?'Поиск':'Сети')+' · с '+date(data.from)+' по '+date(data.to)+' · МСК');
     count('Показы','impressions');count('Клики','clicks');line('Расход с НДС',r=>money(r.kopecks));
     line('Цена клика',r=>unit(r.kopecks,r.clicks));count('Визиты','visits');
     count('Первые запуски','liveStarts');count('Первые меню','liveMeals');count('Первые списки','liveLists');
@@ -47,17 +47,22 @@
     line('Доля вернувшихся',r=>percent(r.returns,r.base));
     box.replaceChildren(grid);
   }
+  const placement=document.getElementById('intent-placement');
+  placement?.addEventListener('change',()=>document.getElementById('journey-filters').requestSubmit());
   async function loadIntent(params,current,onAuth){
     if(!intent)return;
     intent.hidden=false;note.textContent='Получаем результаты двух групп меню…';
     try{
-      const answer=await fetch('/api/dashboard/menu-intents?'+params,{credentials:'same-origin',cache:'no-store'});
+      const selected=new URLSearchParams(params);
+      selected.set('placement',placement?.value||'search');
+      const answer=await fetch('/api/dashboard/menu-intents?'+selected,{credentials:'same-origin',cache:'no-store'});
       if(current!==revision)return;
       if(answer.status===401&&onAuth)return onAuth();
       if(!answer.ok)throw Error();
       const data=await answer.json();
       if(current!==revision)return;
       if(data.outside){note.textContent='Выбери даты с 17 декабря 2026 года.';return;}
+      if(data.placement!==selected.get('placement'))throw Error();
       drawIntent(data);
       const notes=['За свежие дни результаты предварительные. Для сравнения цен используются завершённые сутки.'];
       if(data.unavailable.length)notes.push('Нет подтверждения от '+data.unavailable.join(', ')+'. Результаты ботов скрыты.');

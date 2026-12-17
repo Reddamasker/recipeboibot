@@ -101,7 +101,7 @@ def publish(package, release, apply):
                 assert 'video/mp4' in headers['content-type']
         for name in pages:
             path = '/my-recipes/'+name
-            term = {'week':'menu-ready','menu':'menu-planner'}.get(name,'offer-'+name)
+            term = {'week':'menu-ready-search','menu':'menu-planner-search'}.get(name,'offer-'+name)
             query = '?campaign=ya-my-recipes-202612&utm_term='+term+'&campaign_id=717607138'
             status, hdr, _ = site.request(port,path+query)
             assert status == 307 and hdr['location'] == path+'/'+query

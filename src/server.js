@@ -891,7 +891,7 @@ async function handleRequest(request, response) {
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
         if (request.method === 'GET' && url.pathname === '/api/dashboard/menu-intents' && mainSite) {
-          return json(response,200,await menuReport(campaignJourneyFilters(url.searchParams)));
+          return json(response,200,await menuReport(campaignJourneyFilters(url.searchParams),{placement:url.searchParams.get('placement')||'search'}));
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/offer-comparison' && mainSite) {
           return json(response,200,await offerReport(campaignJourneyFilters(url.searchParams)));

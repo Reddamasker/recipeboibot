@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-2"><script src="/dashboard-offers.js?v=menu-2" defer></script><script src="/dashboard-campaign-journey.js?v=offers-1" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2-collection-2-cover-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=menu-3" defer></script><script src="/dashboard-campaign-journey.js?v=offers-1" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2-collection-2-cover-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -45,10 +45,12 @@
         </section>
         <section id="menu-intents" hidden aria-labelledby="menu-intents-title">
           <h3 id="menu-intents-title">Меню на неделю · готовый план или приложение</h3>
+          <label for="intent-placement">Площадка</label>
+          <select id="intent-placement"><option value="search">Поиск Яндекса</option><option value="context">Рекламные сети</option></select>
           <p id="intent-status" class="panel-note" role="status"></p>
           <div id="intent-table"></div>
           <details class="methodology"><summary>Что считаем меню и возвращением</summary>
-            <p>Даты визитов выбираются выше по Москве. В этом сравнении только две новые группы меню. Предыдущие объявления меню остаются в блоке «Три предложения в Директе». У групп разные поисковые запросы. Показы распределяет Директ.</p>
+            <p>Даты визитов выбираются выше по Москве. В этом сравнении только две новые группы меню на выбранной площадке. По умолчанию показан поиск. Предыдущие объявления меню остаются в блоке «Три предложения в Директе». У групп разные поисковые запросы. Показы распределяет Директ.</p>
             <p>Первый запуск нового внешнего аккаунта учитывается один раз на рекламный клик в Telegram и MAX вместе. Первое меню — сохранён хотя бы один рецепт на дату вручную или в составе плана. Заметки, просмотр примера и предварительный подбор исключены. Первый список — подтверждённое добавление продуктов из этого меню. Все три действия должны произойти за 24 часа от визита одним аккаунтом.</p>
             <p>Расход с НДС для расчёта стоимости берётся только за дни с полным окном наблюдения. Возврат на 7-й день — видимый экран приложения или открытие рецепта через 168–192 часа от первого запуска. Учитываются только даты визитов, когда это окно завершилось у всей группы.</p>
           </details>

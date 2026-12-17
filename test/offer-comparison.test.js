@@ -105,10 +105,11 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
   db.prepare("UPDATE product_analytics_metadata SET value=? WHERE key='menu_intent_since'").run(later(-1));
   function arrive(i,yc,extras={}){
     const a=menuIntents[i];
-    return visit(0,yc,{utm_content:a.id,adgroup_id:a.group,utm_term:a.term,...extras});
+    return visit(0,yc,{utm_content:a.id,adgroup_id:a.group,utm_term:a.term+'-search',...extras});
   }
   const v=arrive(0,'6001'),b=arrive(1,'6002'),copy=arrive(0,'6001'),internal=arrive(0,'6003'),ret=arrive(1,'6004');
   arrive(0,'6005',{adgroup_id:'5844159959'});arrive(1,'6006',{utm_medium:'other'});
+  arrive(0,'6007',{utm_term:'menu-ready-context'});
   const u=upsertTelegramUser({id:9817041,first_name:'QA'});
   for(const [who,t] of [[u,v.t],[u,copy.t],[upsertTelegramUser({id:6971956699,first_name:'Owner'}),internal.t],
       [{...upsertTelegramUser({id:9817043,first_name:'QA'}),is_allowed:1},ret.t]])
@@ -141,6 +142,18 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
   const result=await run(12);
   assert.deepEqual(result.unavailable,[]);assert.equal(result.unmatched,1);
   assert.deepEqual(result.rows.map(r=>[r.visits,r.starts,r.meals,r.lists,r.base,r.returns]),[[2,1,1,1,1,1],[2,1,1,0,1,0]]);
+  const nets=await menuReport(filters,{...opts,now:later(12),transport:remote,reader,placement:'context'});
+  assert.deepEqual(nets.rows.map(r=>r.visits),[1,0]);
+  assert.equal(nets.rows[0].starts,0);
+  await assert.rejects(menuReport(filters,{...opts,placement:'untrusted'}));
+  for (const network of ['SEARCH','AD_NETWORK']) {
+    const read=spendReader({network,token:'dummy',login:'test',transport:async(_,init)=>{
+      const filter=JSON.parse(init.body).params.SelectionCriteria.Filter;
+      assert.deepEqual(filter[1],{Field:'AdNetworkType',Operator:'EQUALS',Values:[network]});
+      return new Response(header);
+    }});
+    assert.ok(await read(filters.from,filters.to));
+  }
   const error=await run(12,async()=>Response.json({}));assert.deepEqual(error.unavailable,['max']);assert.equal(error.rows[0].meals,null);
   assert.equal((await menuReport({...filters,campaign:'all'},opts)).outside,true);
   assert.ok(!JSON.stringify(result).includes(v.t));

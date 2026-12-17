@@ -2,8 +2,9 @@ import { db } from './db.js';
 import { config } from './config.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { collectionAd } from './my-recipes-campaign.js';
-import { linkedVisits, menuIntents, spend } from './offer-comparison.js';
+import { linkedVisits, menuIntents, spendReader } from './offer-comparison.js';
 
+const readers={search:spendReader({network:'SEARCH'}),context:spendReader({network:'AD_NETWORK'})};
 const DAY=86400000;
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
 const iso=x=>typeof x==='string' && Number.isFinite(Date.parse(x)) && new Date(x).toISOString()===x;
@@ -95,15 +96,16 @@ async function outcomes(platform,visits,now,{origin,token,transport}){
   return result;
 }
 
-export async function menuReport(filters,{now=new Date().toISOString(),reader=spend,transport=fetch,
+export async function menuReport(filters,{now=new Date().toISOString(),placement="search",reader=readers[placement],transport=fetch,
   origin=config.maxFunnelOrigin,token=config.maxFunnelToken}={}){
+  if(!['search','context'].includes(placement))fail();
   const today=day(Date.parse(now));
   const from=filters.from<'2026-12-17'?'2026-12-17':filters.from,to=min(filters.to,today);
   if(filters.campaign!==collectionAd.slug || from>to)return {outside:true};
   // Complete MSK days only. A start can occur up to 24h after arrival.
   const closed=min(to,day(Date.parse(now)-2*DAY)),retained=min(to,day(Date.parse(now)-10*DAY));
-  const all=linkedVisits(from,to,now,true);
-  const visits=all.filter(v=>menuIntents.some(a=>a.id===v.ad && a.group===v.grp && a.term===v.term));
+  const all=linkedVisits(from,to,now,true).filter(v=>v.term.endsWith('-'+placement));
+  const visits=all.filter(v=>menuIntents.some(a=>a.id===v.ad && a.group===v.grp && a.term+'-'+placement===v.term));
   const platforms=['telegram','max'];
   const [live,mature,...sources]=await Promise.all([reader(from,to),closed>=from&&closed!==to?reader(from,closed):null,
     ...platforms.map(p=>outcomes(p,visits,now,{origin,token,transport}).catch(()=>null))]);
@@ -132,7 +134,7 @@ export async function menuReport(filters,{now=new Date().toISOString(),reader=sp
     if(date<=closed){row.starts++;row.meals+=Number(hit.meal);row.lists+=Number(hit.list);}
     if(date<=retained){row.base++;row.returns+=Number(hit.d7);}
   }
-  return {from,to,generatedAt:now,closed:closed>=from?closed:null,retained:retained>=from?retained:null,
+  return {from,to,placement,generatedAt:now,closed:closed>=from?closed:null,retained:retained>=from?retained:null,
     directReady:!!live && (closed<from||closed===to||!!mature),unmatched:all.length-visits.length,
     unavailable:platforms.filter((_,i)=>!sources[i]),rows};
 }
