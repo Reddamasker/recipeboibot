@@ -22,3 +22,9 @@
 
 .campaign-dashboard .topbar{height:60px}.campaign-dashboard main{padding-top:20px}.campaign-dashboard .heading .eyebrow,.campaign-dashboard .subtitle{display:none}.campaign-dashboard .heading h1{font-size:28px}.campaign-dashboard .toolbar{margin:16px 0}.campaign-journey{padding:18px 22px}.journey-filters input,.journey-filters label{margin-bottom:0}.journey-table td small{margin-top:0}.journey-table th,.journey-table td{padding:7px 12px}.journey-table strong{font-size:23px}.journey-progress{margin:3px 0}.campaign-journey .methodology{margin-top:12px}.journey-table tbody th{font-size:13px}.campaign-journey .panel-heading .eyebrow{display:none}
 @media(max-width:600px){.campaign-dashboard .topbar{height:56px}.campaign-dashboard main{padding-top:16px}.campaign-dashboard .heading h1{font-size:24px}.campaign-dashboard .heading{gap:10px}.campaign-journey{padding:16px 12px}.journey-table th,.journey-table td{padding:8px 4px}.journey-table tbody th{font-size:11px}.journey-table strong{font-size:20px}.journey-filters label{width:calc(50% - 4px)}.journey-filters button{padding:8px}.campaign-dashboard .toolbar{margin:12px 0}.campaign-dashboard #add-campaign{display:none}}
+@media(max-width:720px){
+  .catalog-search-report table{min-width:0;table-layout:fixed}
+  .catalog-search-report :is(th,td){padding:11px 3px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+  .catalog-search-report :is(th,td):first-child{width:48%}
+  .catalog-search-report :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+}

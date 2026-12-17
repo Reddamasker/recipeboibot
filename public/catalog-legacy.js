@@ -154,6 +154,19 @@
       if (!result.total && !filters && !p.has('favorites') && query?.length<=100 && /^[\p{L}][\p{L}\p{M}\d '’-]+$/u.test(query)) {
         window.CatalogHandoff?.mountEmpty($('#cards .empty'),query,()=>{$('#search').focus();$('#search').select();});
       }
+      if(result.interpretation?.length)$('#result-count').textContent+=' · '+result.interpretation.join(' · ');
+      if(!result.total && result.alternative){
+        const {query,total}=result.alternative;
+        const action=document.createElement('button');
+        action.type='button'; action.className='primary';
+        action.textContent='Показать другие '+result.alternative.label+' ('+total+')';
+        action.onclick=()=>{
+          const next=new URLSearchParams(p);
+          next.set('q',query);next.delete('page');
+          navigate(searchUrl(next),{navigation:'search'});
+        };
+        $('#cards .empty h3').after(action);
+      }
       const hint=result.suggestion;
       if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){
         const n=hint.total,unit=n%100>=11&&n%100<=14?'рецептов':n%10===1?'рецепт':n%10>=2&&n%10<=4?'рецепта':'рецептов';

@@ -371,8 +371,8 @@ function renderProductAnalytics(data) {
     $('#product-status').textContent='Новый сбор с '+new Date(a.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Аккаунты — по выбранному размещению. Исторические данные отмечены отдельно. '+(data.remoteFunnel?.error||'');
     const labels={welcome_collection:'Из приветствия в коллекцию',welcome_discover:'Из приветствия в подбор',import_sources:'Выбор источника рецепта',boot:'Вход в приложение',home:'Главная',request:'Запрос / подбор',onboarding:'Сохранение анкеты',household:'Для кого готовим',time:'Время приготовления',exclusions:'Исключения продуктов',taste:'Вкусы: выбор и сохранение блюд',intake:'Пожелания в чате',confirmation:'Подтверждение в чате',notifications:'Напоминания',collection:'Коллекция',benefits:'Возможности',trial:'Пробный доступ',offer:'Тарифы',checkout:'Оформление оплаты',payment_result:'Возврат с оплаты',recipe:'Рецепт',import:'Импорт',other:'Прочее'};
     const seconds=n=>n===null?'Нет данных':(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' с';
-    function table(title, headers, rows, note, open=false) {
-      const box=node('details','methodology');box.open=open;box.append(node('summary','',title));
+    function table(title, headers, rows, note, open=false, className='') {
+      const box=node('details',('methodology '+className).trim());box.open=open;box.append(node('summary','',title));
       const scroll=node('div','table-scroll'),t=node('table'),head=node('thead'),tr=node('tr');headers.forEach(h=>tr.append(node('th','',h)));head.append(tr);t.append(head);
       const body=node('tbody');for(const row of rows){const tr=node('tr');row.forEach(v=>tr.append(node('td','',v)));body.append(tr);}t.append(body);scroll.append(t);box.append(scroll,node('p','panel-note',note));container.append(box);
     }
@@ -424,6 +424,21 @@ function renderProductAnalytics(data) {
       ['Запросы обложек / ошибки',ai.covers?ai.covers.calls+' / '+ai.covers.failed:'Нет данных'],
       ['Обложки без сведений о расходе',ai.covers?ai.covers.unmetered:'Нет данных']
     ]:[],ai?'Сбор с '+new Date(ai.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый этап учитывается один раз на предложение. Расход включает несохранённые рецепты и неудачные попытки.'+(ai.covers?' Запросы обложек учитываются отдельно с '+new Date(ai.covers.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.':'')+' Сумма в рублях зависит от модели и тарифа провайдера.':'Сбор для этой версии недоступен.',true);
+    const search=a.catalogSearch;
+    const searchRows=s=>[
+      s.started,s.answered,s.empty,s.answered?(100*s.empty/s.answered).toFixed(1)+'%':'Нет данных',
+      s.offered,s.followups,s.opened,s.alternativeOpened,s.errors,s.p95==null?'Нет данных':s.p95<1000?s.p95+' мс':seconds(s.p95)
+    ];
+    const searchLabels=['Запросы','Ответы','Без точного совпадения','Доля пустых ответов',
+      'Предложены другие варианты','Уточнения / переходы к другим вариантам','Открыли карточку',
+      'Открыли другой вариант','Ошибки','95% ответов за'];
+    const chatValues=search&&searchRows(search.chat),appValues=search&&searchRows(search.app);
+    table('Результаты поиска блюд',['Показатель','Чат','Приложение'],
+      search?searchLabels.map((s,i)=>[s,chatValues[i],appValues[i]]):[],
+      search?'Сбор с '+new Date(search.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
+        ' МСК. В чате считаем доставленные ответы, в приложении — видимую выдачу. Каждый поиск считаем один раз. В чате учитываем короткие уточнения, в приложении — выбор других вариантов. За полные сутки после первого поиска '+
+        (search.mature?'из '+search.mature+' пользователей впервые сохранили рецепт '+search.firstSaved+', начали пробный период '+search.trial+'.':'данных пока нет.'):
+        'Сбор для этой версии недоступен.',true,'catalog-search-report');
     const chat=a.chatCatalog;
     table('Поиск блюда в чате',['Показатель','Количество'],chat?[
       ['Поиски по названию',chat.search],['Доставлены кнопки с блюдами',chat.matched],['Доставлена кнопка уточнения',chat.missing],

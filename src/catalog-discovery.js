@@ -17,16 +17,22 @@ function classifications(r) {
   if(cache.has(r))return cache.get(r);
   const title=r.title.toLocaleLowerCase('ru'), tags=(r.tags||[]).join(' '), steps=r.steps.join(' '), names=r.ingredients.map(i=>i.name).join(' ');
   const salad=r.categories.includes('salad'), soup=r.categories.includes('soup');
-  const breakfast=/омлет|яичниц|сырник|каша|олад|блин|завтрак/iu.test(title+' '+tags);
-  const dessert=/десерт|торт(?!иль)|пирожн|печень[еяю]|кекс|сладк|шарлот|запеканка.*творо|творожная запеканка/iu.test(title+' '+tags)&&!/с капуст|закусочн/iu.test(title);
+  const breakfast=/омлет|яичниц|сырник|каша|овсянк|олад|блин|завтрак/iu.test(title+' '+tags);
+  const dessert=/десерт|мороженое|сорбет|фруктовая композиция|торт(?!иль)|пирожн|печень[еяю]|кекс|сладк|шарлот|запеканка.*творо|творожн[а-яё-]* запеканка/iu.test(title+' '+tags)&&!/с капуст|закусочн/iu.test(title);
   const baking=r.categories.includes('baking')||/выпечк|пирог|булоч|лепеш|лепёш/iu.test(title+' '+tags);
   const side=/гарнир/iu.test(tags)||/^(рис|гречка|картофельное пюре|булгур|овощи)/iu.test(title)&&!meat.test(names)&&!fish.test(names);
   const snack=/закуск|хумус|паштет|бутерброд|брускет|намазк/iu.test(title+' '+tags);
   const noMeat=!meat.test(names)&&!fish.test(names)&&!/(?:^|\s)бульон/iu.test(names.replace(/овощной бульон/giu,''));
   const noDairy=!dairy.test(names);
   const heated=/жар|вари|варит|варк|кип|туш|запек|выпек|духов|грей|грев|грет|огне|огонь|готовьте|томите|сковород|грил|мангал|микроволн|мультиварк|на пару/iu.test(steps);
+  // A hot main needs positive evidence. Unclassified desserts, preserves
+  // and ingredients for another recipe should not become mains by default.
+  const coldOrPrep=/морожен|сорбет|фруктов(?:ая|ое|ый) (?:композици|ассорти|нарезк)|пхали|холодец|заливное|для заморозки|на зиму|заготовк|квашен|маринованные (?:огурцы|помидоры)|(?:^| )тесто(?: |$)|овсянк|смузи|лимонад|компот|настойк|коктейл|варенье|джем|^(?:соус|заправка|маринад|крем|бульон|масло|приправа|глазурь|начинка)(?: |$)/iu.test(title);
+  const hotDish=/горячее|второе блюдо|основное блюдо|котлет|тефтел|фрикадел|отбивн|жаркое|гуляш|рагу|запекан|стейк|шашлык|шницел|плов|пицц|ризотто|драник|голубц|пельмен|вареник|паста |лапш|макарон|спагетти|лазан|шакшук|кефтедес|карри|фалафел|картофел|картошк|баклажан|кабач|цветная капуста|нут |чечевиц|фасол|соба |удон|гречк|рис с /iu.test(title+' '+tags);
+  const main=heated&&!soup&&!salad&&!dessert&&!snack&&!side&&!breakfast&&!coldOrPrep&&
+    (hotDish || (!baking&&(meat.test(names)||fish.test(names))));
   const result = {
-    meal:{breakfast,soup,main:!soup&&!salad&&!dessert&&!snack&&!side&&!breakfast, salad,side,snack,baking,dessert},
+    meal:{breakfast,soup,main, salad,side,snack,baking,dessert},
     diet:{vegetarian:noMeat,plant:noMeat&&noDairy&&!/яйц|яич|мед|мёд|майонез/iu.test(names),dairy_free:noDairy},
     occasion:{quick:r.minutes<=30&&!dessert,batch:r.minutes<=90&&(soup||/рагу|туш|плов|котлет/iu.test(title)),guests:r.servings>=4,picnic:!soup&&(baking||snack),tea:dessert||baking&&/яблок|ягод|сахар|творог/iu.test(names)},
     method:{pan:/сковород/iu.test(steps),oven:/духов|духовом|запекайте|запеките|выпекайте/iu.test(steps),pot:/кастрюл/iu.test(steps),multicooker:/мультиварк/iu.test(steps),grill:/мангал|грил/iu.test(steps),steam:/на пару|паровар/iu.test(steps),no_cook:!heated},
