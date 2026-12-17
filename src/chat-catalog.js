@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
+import { catalogIntent, isRefinement } from './catalog-intent.js';
 import { offerForMissingDish, generationEvent, generationView, generationAccessText, generateMissingDish, saveGeneratedDish } from './catalog-generation.js';
 import { createSearchOffer, getPendingIntent, resolvePrivateTelegramUser, setPendingIntent } from './db.js';
 import { catalogSearch } from './web-catalog.js';
@@ -32,8 +33,25 @@ export function dishInput(text) {
   return {kind:'title',query:title,manual:manual.test(clean)};
 }
 
-function track(userId, phase, flowId, started) {
-  recordProduct(userId,'chat_catalog',{step:'other',flowId,detail:{phase},
+// Ephemeral private-chat context. No raw messages in analytics or new DB tables.
+const recent = new Map();
+const ttl = 10*60*1000;
+export function clearDishContext(userId){
+  clearTimeout(recent.get(userId)?.timer);
+  recent.delete(userId);
+}
+function rememberDish(userId,query){
+  const now=Date.now();
+  clearDishContext(userId);
+  if(recent.size>=1000)clearDishContext(recent.keys().next().value);
+  if(query.length<=100){
+    const timer=setTimeout(()=>recent.delete(userId),ttl);
+    timer.unref();
+    recent.set(userId,{query,until:now+ttl,timer});
+  }
+}
+function track(userId, phase, flowId, started, fields={}) {
+  recordProduct(userId,'chat_catalog',{step:'other',flowId,detail:{phase,...fields},
     durationMs:started==null?null:Math.max(0,Date.now()-started)});
 }
 export function cancelDishChoice(userId,pending) {
@@ -52,16 +70,25 @@ async function deliver(userId,chatId,transport,phase,flowId,started,text,buttons
     throw error;
   }
 }
-export async function sendDishResults(userId,chatId,query,transport) {
+export async function sendDishResults(userId,chatId,query,transport,refined=false) {
   const started=Date.now();
-  const found=catalogSearch(new URLSearchParams({q:query})).recipes.slice(0,3);
+  const result=catalogSearch(new URLSearchParams({q:query}));
+  const found=result.recipes.slice(0,3);
+  const alternative=result.alternative;
+  const nearby=alternative?catalogSearch(new URLSearchParams({q:alternative.query})).recipes.slice(0,3):[];
+  rememberDish(userId,query);
   const ref=found.length?randomUUID():createSearchOffer(userId,query);
   const offerRef=found.length?null:offerForMissingDish(userId,query);
-  track(userId,'search',ref);
+  track(userId,'search',ref,undefined,{refined,interpreted:!!result.interpretation,alternative:!!nearby.length});
   const url=dish=>transport.webAppUrl({view:'discover',chatRef:ref,dish});
   const rows=found.length?found.map(r=>[link(r.title.slice(0,64),url(r.id))]):[[link('Уточнить поиск',url())],[{text:'Создать рецепт с ИИ',callback_data:'dish:ai:0:'+offerRef}]];
-  const text=found.length?(found.length===1?'Нашёл рецепт. Открой карточку, чтобы посмотреть ингредиенты и шаги.':'Нашёл несколько рецептов. Выбери, какой открыть.')
+  let text=found.length?(found.length===1?'Нашёл рецепт. Открой карточку, чтобы посмотреть ингредиенты и шаги.':'Нашёл несколько рецептов. Выбери, какой открыть.')
     :'Такого блюда пока нет в каталоге. '+generationAccessText(userId);
+  if(found.length && result.interpretation)text=result.interpretation.join(' · ')+'. '+text;
+  if(nearby.length){
+    text='Точного совпадения нет. Вот другие '+alternative.label+'. По исходному запросу можно создать рецепт с ИИ. '+generationAccessText(userId);
+    rows.unshift(...nearby.map(r=>[link(r.title.slice(0,64),url(r.id))]));
+  }
   const available=rows.every(row=>row[0].callback_data || row[0].web_app.url);
   await deliver(userId,chatId,transport,available?(found.length?'matched':'missing'):'error',ref,started,
     available?text:'Не удалось открыть «Подобрать». Попробуй ещё раз позже.',available?rows:[]);
@@ -72,10 +99,26 @@ export async function handleDishText(message,user,text,pending,transport) {
   if(config.legacyRecipeFlowsEnabled || !user.is_allowed || !text || text.startsWith('/') || message.photo?.length
     || message.audio || message.voice || message.document || message.video || message.sticker || forwardedRecipe(message)
     || /https?:\/\//i.test(text) || pending && pending.kind!=='recipe-save')return false;
+  const previous=recent.get(user.id);
+  clearDishContext(user.id);
+  // A standalone portion count with no active search or current onboarding
+  // may belong to a retired planner. Leave its persisted state untouched.
+  const active=previous && previous.until>Date.now();
+  if(!pending && !active && /^на (?:двоих|троих|четверых|\d+)$/iu.test(text))return false;
+  const follow=isRefinement(text);
+  if(follow && !pending?.ownRecipe && !pending?.explicitSave && (!pending||pending.collectionOnboarding)){
+    const query=active?previous.query+' '+text.trim().replace(/^(?:а|давай|хочу)\s+/iu,''):null;
+    if(!query || query.length>100){
+      await deliver(user.id,message.chat.id,transport,'help',randomUUID(),Date.now(),'Какое блюдо ты хочешь приготовить? Например, «Простая пицца» или «Ужин на шестерых».');
+    }else await sendDishResults(user.id,message.chat.id,query,transport,true);
+    return true;
+  }
   const input=dishInput(text);
+  if(input.kind==='help' && /^(?:что приготовить|что можно приготовить) /iu.test(text) &&
+    text.length<=100 && catalogIntent(text)?.rules.length){
+    input.kind='title';input.query=text.replace(/[?!.,]+$/u,'');
+  }
   if(input.kind==='recipe')return false;
-  // Old meal plan follow-ups still belong to the disabled planner.
-  if(!pending && /^на (?:двоих|троих|четверых|\d+)$/iu.test(text))return false;
   const id=randomUUID(),started=Date.now(),chatId=message.chat.id;
   identifyProductStep('other');
   cancelDishChoice(user.id,pending);

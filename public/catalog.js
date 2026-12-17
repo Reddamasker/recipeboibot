@@ -127,7 +127,7 @@
   }
   function card(recipe) {
     const media=recipe.image?`<img src="${escape(recipe.image)}" alt="${escape(recipe.title)}" loading="lazy" width="400" height="308">`:`<img src="/assets/catalog-photo-pending.svg" alt="Фотография блюда пока не добавлена" loading="lazy" width="400" height="308">`;
-    return `<article class="card"><button class="card-save" data-save="${escape(recipe.id)}" aria-pressed="${favorites.has(recipe.id)}" aria-label="Избранное: ${escape(recipe.title)}">${favoriteText(recipe.id)}</button><a class="card-link" data-route href="${routeBase}/${escape(recipe.id)}${location.search}"><div class="card-media">${media}</div><h3>${escape(recipe.title)}</h3><div class="card-meta">${recipe.cuisineLabel?`<span class="card-cuisine">${escape(recipe.cuisineLabel)}</span>`:""}<span>${recipe.minutes} мин</span><span>${recipe.ingredientCount} ингредиентов</span></div><p class="card-description">${escape(recipe.description)}</p></a></article>`;
+    return `<article class="card"><button class="card-save" data-save="${escape(recipe.id)}" aria-pressed="${favorites.has(recipe.id)}" aria-label="Избранное: ${escape(recipe.title)}">${favoriteText(recipe.id)}</button><a class="card-link" data-route href="${routeBase}/${escape(recipe.id)}${location.search}"><div class="card-media">${media}</div><h3>${escape(recipe.title)}</h3><div class="card-meta">${recipe.cuisineLabel?`<span class="card-cuisine">${escape(recipe.cuisineLabel)}</span>`:""}<span>${recipe.minutes} мин · ${recipe.servings} порц.</span><span>${recipe.ingredientCount} ингредиентов</span></div><p class="card-description">${escape(recipe.description)}</p></a></article>`;
   }
   function activeFilters(p, result) {
     const labels={q:'Поиск',cuisine:'Кухня',category:'Блюдо',time:'До, минут',include:'С продуктами',exclude:'Без продуктов',favorites:'Избранное'};
@@ -207,6 +207,19 @@
       const query = p.get('q')?.trim();
       if (!result.total && !filters && !p.has('favorites') && query?.length<=100 && /^[\p{L}][\p{L}\p{M}\d '’-]+$/u.test(query)) {
         window.CatalogHandoff?.mountEmpty($('#cards .empty'),query,()=>{$('#search').focus();$('#search').select();});
+      }
+      if(result.interpretation?.length)$('#result-count').textContent+=' · '+result.interpretation.join(' · ');
+      if(!result.total && result.alternative){
+        const {query,total}=result.alternative;
+        const action=document.createElement('button');
+        action.type='button'; action.className='primary';
+        action.textContent='Показать другие '+result.alternative.label+' ('+total+')';
+        action.onclick=()=>{
+          const next=new URLSearchParams(p);
+          next.set('q',query);next.delete('page');
+          navigate(searchUrl(next),{navigation:'search'});
+        };
+        $('#cards .empty h3').after(action);
       }
       const hint=result.suggestion;
       if(!result.total && hint && filterNames.includes(hint.group) && hint.group!=='exclude'){

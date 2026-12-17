@@ -1,6 +1,7 @@
 import { productContext as context, markProductError } from './product-context.js';
 import { randomUUID } from 'node:crypto';
 import { catalogGenerationReport, validCatalogGenerationReport } from './catalog-generation-report.js';
+import { searchReport, validSearchReport } from './catalog-search-report.js';
 import { chatCatalogReport, validChatCatalogReport } from './chat-catalog-analytics.js';
 import { validPickAction, pickReport, validPickReport } from './recipe-pick-analytics.js';
 import { picksEnabled } from './recipe-picks.js';
@@ -41,6 +42,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('app_entry_s
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_filters_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_generation_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_cover_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_search_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('chat_catalog_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('welcome_goals_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_entry_since',?)").run(new Date().toISOString());
@@ -75,6 +77,17 @@ export function acceptProductEvents(userId, input) {
     if (benefitsEvents.includes(row.event) && (row.step !== 'catalog' || !idPattern.test(row.flowId || '')
       || row.event !== 'benefits_view' && row.durationMs == null)) return invalid();
     const detail = { ...catalogDetailEventFields(row), ...workspaceEventFields(row) };
+    if(row.search!==undefined){
+      if(!userId||row.step!=='other'||!idPattern.test(row.flowId||'')||
+        !(row.event==='step_submit'&&['query','alternative'].includes(row.search)||
+          row.event==='screen_view'&&row.results===0&&row.search==='offered'))return invalid();
+      detail.search=row.search;
+    }
+    if(row.searchRef!==undefined){
+      if(!userId||row.event!=='screen_view'||row.step!=='recipe'||typeof row.searchRef!=='string'||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.searchRef))return invalid();
+      detail.searchRef=row.searchRef;
+    }
     if(row.event==='welcome_path'){
       if(!userId || !validWelcomeEvent(row))return invalid();
       detail.goal=row.goal; detail.phase=row.phase;
@@ -192,6 +205,7 @@ export function validProductReport(value, { legacy = false } = {}) {
   if (value.forwardGuide != null && (!Number.isFinite(Date.parse(value.forwardGuide.trackingSince)) || !['opened','visible','errors'].every(key=>Number.isSafeInteger(value.forwardGuide[key]) && value.forwardGuide[key]>=0) || !numeric(value.forwardGuide.p95))) return false;
   if (value.latency != null && !validLatencyReport(value.latency)) return false;
   if (value.catalogGeneration != null && !validCatalogGenerationReport(value.catalogGeneration)) return false;
+  if (value.catalogSearch != null && !validSearchReport(value.catalogSearch)) return false;
   if (value.chatCatalog != null && !validChatCatalogReport(value.chatCatalog)) return false;
   if (value.recipePicks != null && !validPickReport(value.recipePicks))return false;
   if (value.catalogFilters != null && !validFilterReport(value.catalogFilters)) return false;
@@ -480,6 +494,13 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     const code=d.code || 'http_'+d.status, version=d.version || 'server-product-1', key=[r.step,code,version].join(':');
     if(!errorGroups.has(key))errorGroups.set(key,{step:r.step,code,version,count:0});errorGroups.get(key).count++;
   }
+  const catalogSearch=(()=>{
+    if(!exists('user_trials')||!exists('recipes'))return null;
+    const saved=db.prepare("SELECT MIN(created_at) AS at FROM recipes WHERE user_id=? AND status IN ('ready','archived')");
+    const trial=db.prepare("SELECT starts_at FROM user_trials WHERE user_id=?");
+    return searchReport(events,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_search_since'").get()?.value,
+      at,detail,id=>({saved:saved.get(id)?.at,trial:trial.get(id)?.starts_at}));
+  })();
   const chatCatalog=chatCatalogReport(events,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='chat_catalog_since'").get()?.value,at,detail);
   const recipePicks=picksEnabled?pickReport(eventsByStep.get('other')||[],db.prepare("SELECT value FROM product_analytics_metadata WHERE key='picks_since'").get()?.value,at,detail):null;
   const catalogFilters=filterReport(eventsByStep.get('other')||[],db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_filters_since'").get()?.value,at,detail);
@@ -503,7 +524,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     p95:percentile(guideEvents.filter(r=>r.event==='screen_view' && Number.isInteger(r.duration_ms)).map(r=>r.duration_ms),.95)};
   return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
-    imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,...(recipePicks?{recipePicks}:{}),
+    imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,catalogSearch,...(recipePicks?{recipePicks}:{}),
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail,
       db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_cover_since'").get()?.value),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
