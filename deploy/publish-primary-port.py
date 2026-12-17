@@ -29,7 +29,8 @@ PORTS = {80: 80, 443: 443, 8443: 8443}
 def build_candidate(current):
     template = Path(__file__).with_name('dishfinder-local.conf').read_text()
     maps = MAPS.search(template)[0]
-    edited = MAPS.sub('', current).lstrip('\n').replace(OLD_REDIRECT, '')
+    edited = MAPS.sub(lambda m: maps, current) if MAPS.search(current) else maps + '\n' + current.lstrip('\n')
+    edited = edited.replace(OLD_REDIRECT, '')
     edited = edited.replace(TARIFF_REDIRECT, '').replace(HOST_REDIRECT, '')
     # Keep the application, static landing, certificate and callback configuration in place.
     server_names = re.findall(r'^    server_name (.+?);$', edited, re.M)
@@ -48,7 +49,26 @@ def build_candidate(current):
     # The static landing's analytics endpoint validates the complete browser Origin.
     edited = edited.replace('POST:https://dishfinder[.]ru:(?:view|telegram|max)',
                             'POST:https://dishfinder[.]ru(?::8443)?:(?:view|telegram|max)')
-    return maps + '\n' + edited
+    # The apex may use separate TLS servers for 443 and 8443, or one for both.
+    def enable_h2(match):
+        block = match[0]
+        if not re.search(r'^    listen (?:443|8443) ssl;$', block, re.M):
+            return block
+        if re.search(r'^\s*http2 on;', block, re.M):
+            return block
+        return block.replace('server {\n', 'server {\n    http2 on;\n', 1)
+    return re.sub(r'^server \{\n.*?^\}', enable_h2, edited, flags=re.S | re.M)
+
+
+def verify_h2(ports):
+    context = ssl.create_default_context()
+    context.set_alpn_protocols(['h2', 'http/1.1'])
+    for port in (443, 8443):
+        for host in (HOST, 'www.' + HOST):
+            with socket.create_connection(('127.0.0.1', ports[port]), timeout=6) as sock:
+                with context.wrap_socket(sock, server_hostname=host) as tls:
+                    if tls.selected_alpn_protocol() != 'h2':
+                        raise RuntimeError(f'{host}:{port}: HTTP/2 was not negotiated')
 
 
 def exchange(ports, port, path, *, host=HOST, method='GET', authority=None, headers=None, body=None):
@@ -157,18 +177,23 @@ def reload_nginx():
     subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
 
 
+def verify_public_site(ports):
+    verify_h2(ports)
+    verify(ports)
+
+
 def run(apply):
     before = SITE.read_bytes()
     config = build_candidate(before.decode())
     with tempfile.TemporaryDirectory(prefix='dishfinder-port-') as name:
-        stage(config, Path(name))
+        stage(config, Path(name), verify_public_site)
     print('Isolated Nginx checks passed for HTTP, TLS, www, callbacks and Mini App entries.', flush=True)
     if not apply:
         return
     if before != SITE.read_bytes():
         raise RuntimeError('Public configuration changed during verification')
     if config.encode() == before:
-        verify(PORTS)
+        verify_public_site(PORTS)
         print('Public site already uses the verified configuration.')
         return
     backup_dir = Path(tempfile.mkdtemp(prefix='dishfinder-primary-8443-', dir='/root'))
@@ -181,7 +206,7 @@ def run(apply):
         # A reload does not wait for new workers to accept the first connection.
         for attempt in range(20):
             try:
-                verify(PORTS)
+                verify_public_site(PORTS)
                 break
             except (RuntimeError, OSError):
                 if attempt == 19:
