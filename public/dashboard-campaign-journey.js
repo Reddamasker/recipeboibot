@@ -22,6 +22,7 @@
     $('campaign-journey-extra').textContent='';
     $('campaign-journey-status').textContent='Загружаем воронку…';
     const params=new URLSearchParams({campaign,from:$('journey-from').value,to:$('journey-to').value});
+    window.OfferDashboard?.refresh(params,onAuth);
     try {
       const response=await fetch('/api/dashboard/campaign-journey?'+params,{credentials:'same-origin'});
       if(current===revision && response.status===401 && onAuth)return onAuth();
@@ -61,5 +62,5 @@
   $('journey-from').value='2026-11-10';
   $('journey-to').value=new Date(Date.now()+10800000).toISOString().slice(0,10);
   $('journey-filters').addEventListener('submit',event=>{event.preventDefault();void refresh();});
-  window.CampaignJourneyDashboard={refresh,clear(){revision++;campaign=null;$('campaign-journey-body').replaceChildren();}};
+  window.CampaignJourneyDashboard={refresh,clear(){window.OfferDashboard?.clear();revision++;campaign=null;$('campaign-journey-body').replaceChildren();}};
 })();

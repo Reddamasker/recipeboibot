@@ -58,6 +58,7 @@ import { recordDirectLandingClick } from './landing-direct-links.js';
 import { taggedStartSnapshot } from './tagged-bot-starts.js';
 import { landingStartOutcomes } from './landing-start-outcomes.js';
 import { collectionAd, collectionStats } from './my-recipes-campaign.js';
+import { offerReport } from './offer-comparison.js';
 import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters } from './campaign-journey.js';
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
 import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrames } from './landing-metrika.js';
@@ -883,6 +884,9 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/offer-comparison' && mainSite) {
+          return json(response,200,await offerReport(campaignJourneyFilters(url.searchParams)));
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/collection-ad' && mainSite) {
           return json(response,200,{stats:await collectionStats()});
         }

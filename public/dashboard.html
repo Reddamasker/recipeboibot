@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><script src="/dashboard-campaign-journey.js?v=collection-2" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2-collection-2-cover-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-filter-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=1"><script src="/dashboard-offers.js?v=1" defer></script><script src="/dashboard-campaign-journey.js?v=offers-1" defer></script><script src="/dashboard.js?v=survey-after-start-1-map-direct-2-collection-2-cover-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -34,6 +34,15 @@
           <p id="journey-direct" class="panel-note" role="status"></p>
         </div>
         <form id="journey-filters" class="journey-filters"><label>Посещения с<input id="journey-from" type="date" required></label><label>По дату<input id="journey-to" type="date" required></label><button class="secondary" type="submit">Показать</button></form>
+        <section id="offer-comparison" hidden aria-labelledby="offer-title">
+          <h3 id="offer-title">Три предложения в Директе</h3>
+          <p id="offer-status" class="panel-note" role="status"></p>
+          <div id="offer-table"></div>
+          <details class="methodology"><summary>Как сравнивать предложения</summary>
+            <p>Период выбирается выше по московскому времени. В таблице только шесть объявлений текущего теста с 17 декабря. Расход включает НДС. Переход означает выбор MAX или Telegram либо подтверждённый запуск по ссылке. Визиты с запуском и с сохранением считаются по обеим платформам без повторов внутри визита, включая вернувшихся пользователей. Сохранение учитывается после запуска тем же аккаунтом до момента расчёта.</p>
+            <p>Первый запуск за 24 часа — новый внешний аккаунт в течение суток от визита, один результат на числовой Yclid. Стоимость — весь расход, делённый на такие запуски. В Метрике окно может быть длиннее. Для сравнения выбери дни, с конца которых прошли полные сутки. Различия в трафике и аудитории тоже влияют на результат.</p>
+          </details>
+        </section>
         <p id="campaign-journey-status" class="panel-note" role="status"></p>
         <table class="journey-table"><thead><tr><th scope="col">Этап</th><th scope="col">Telegram</th><th scope="col">MAX</th></tr></thead><tbody id="campaign-journey-body"></tbody></table>
         <p class="panel-note">Числа — посещения с подтверждённым этапом, не уникальные люди. Проценты — от предыдущего шага и от сайта. Один посетитель может выбрать оба мессенджера; колонки не складываются.</p>

@@ -1,0 +1,12 @@
+#offer-comparison{margin:22px 0 30px;padding:20px 0;border-block:1px solid #ded7e6;scroll-margin-top:16px}
+#offer-comparison h3{margin:0 0 10px;font-size:21px}
+#offer-table{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:12px;margin:15px 0}
+#offer-table article{min-width:0;padding:16px;border:1px solid #e5dfeb;border-radius:16px;background:#fcf9fe;color:#302537}
+#offer-table article>a{font-size:18px;font-weight:650;color:#933651;text-decoration:none}
+#offer-table dl{display:grid;grid-template-columns:1fr auto;gap:8px;font-size:14px;line-height:1.35;margin:16px 0;font-variant-numeric:tabular-nums}
+#offer-table dd{margin:0;font-weight:600;text-align:right}
+#offer-table dt:nth-of-type(9),#offer-table dd:nth-of-type(9){color:#933651;font-weight:700}
+#offer-table details{font-size:13px;border-top:1px solid #ded7e6;padding-top:10px}
+#offer-table summary{cursor:pointer;font-weight:600}
+#offer-table b{display:block;overflow-wrap:anywhere;margin-top:12px}
+#offer-table p{margin:5px 0;line-height:1.5}

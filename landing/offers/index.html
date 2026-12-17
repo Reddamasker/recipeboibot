@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Три предложения — Твои рецепты</title>
+<link rel="icon" href="assets/recipe-bot-avatar-v3.webp"><link rel="stylesheet" href="page.css">
+<style>
+body{background:#eee9ee;padding:25px 24px 32px}
+main{width:min(1350px,100%);margin:0 auto}
+header,section>a{display:flex;justify-content:space-between;align-items:center;gap:14px}
+header{margin-bottom:20px}
+h1{font-size:30px}
+main p{font-size:14px;color:#625866;margin:4px 0}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+section>a{font-weight:600;letter-spacing:-.02em;color:#752641;padding:12px 4px;font-size:17px}
+section>a:hover{text-decoration:underline}
+iframe{display:block;width:100%;height:clamp(675px,calc(100dvh - 180px),860px);border:0;border-radius:20px;background:white;box-shadow:0 3px 20px #3721360c}
+.switch{display:none}
+@media(max-width:1030px){
+ body{padding:12px 10px}main{max-width:540px}
+ .grid{grid-template-columns:1fr}
+ iframe{height:clamp(470px,calc(100dvh - 174px),1000px);border-radius:16px}
+ h1{font-size:25px}header{margin-bottom:13px}header p{display:none}
+ .switch{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:4px;padding:4px;border-radius:20px;background:#fff9}
+ .switch button{padding:9px 4px;font-size:14px;border-radius:20px}
+ .switch button[aria-pressed=true]{background:var(--berry);color:white}
+ section>a{font-size:15px}
+ .grid>section:not(.active){display:none}
+}
+</style></head>
+<body><main><header><div><h1>Три страницы для Директа</h1><p>Прокрути каждый макет или нажми на его название, чтобы открыть страницу во всю ширину.</p></div></header>
+<div class="switch" aria-label="Выбор страницы"><button aria-pressed="true">Видео</button><button aria-pressed="false">Коллекция</button><button aria-pressed="false">Меню</button></div>
+<div class="grid">
+<section class="active"><a href="video.html">01 &nbsp; Рецепт из видео <svg class="icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a><iframe title="Рецепт из видео" src="video.html"></iframe></section>
+<section><a href="collection.html">02 &nbsp; Книга рецептов <svg class="icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a><iframe title="Книга рецептов" src="collection.html"></iframe></section>
+<section><a href="menu.html">03 &nbsp; Меню и покупки <svg class="icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a><iframe title="Меню и покупки" src="menu.html"></iframe></section>
+</div><p style="margin-top:22px">Локальный предпросмотр без статистики. Кнопки MAX и Telegram открывают настоящего бота.</p></main><script>
+const tabs=[...document.querySelectorAll('.switch button')];
+const screens=[...document.querySelectorAll('section')];
+tabs.forEach((tab,i)=>tab.addEventListener('click',()=>{
+  tabs.forEach((btn,k)=>btn.setAttribute('aria-pressed',String(i===k)));
+  screens.forEach((screen,k)=>screen.classList.toggle('active',i===k));
+}));
+</script></body></html>
