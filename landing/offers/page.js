@@ -14,7 +14,7 @@ for (const dialog of $$('dialog')) {
       event.clientY < rect.top || event.clientY > rect.bottom)) dialog.close();
   });
 }
-$('a[href="#price"]').addEventListener('click', () => { $('#price').open = true; });
+$('a[href="#price"]')?.addEventListener('click', () => { $('#price').open = true; });
 if (location.hash === '#price') $('#price').open = true;
 const number = n => n.toLocaleString('ru-RU', {maximumFractionDigits:2});
 

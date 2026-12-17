@@ -188,6 +188,6 @@ ${slug==='collection'?'<dialog id="reader" aria-labelledby="recipe-title">'+clos
      .replace(/<meta name="description"[^>]+>/,'<meta name="description" content="Выбери ужины на неделю и сразу получи общий список продуктов на двоих. Своё меню можно составить в MAX и Telegram.">')
      .replace('href="#example">Пример меню','href="#shopping">Список покупок');
    writeFileSync(join(dir,'week.html'),head+'<main><section class="example" id="example"><div class="wrap">'+example+
-     '<div class="example-action">'+btn('Составить своё меню')+'</div><p>Это пример на сайте. В MAX или Telegram ты соберёшь своё меню с нуля.</p></div></section>'+how+rest);
+     '<div class="example-action">'+btn('Составить своё меню')+'</div><p>Это пример на сайте. В MAX или Telegram ты соберёшь своё меню с нуля. <a href="#price">Условия доступа</a></p></div></section>'+how+rest);
  }
 }

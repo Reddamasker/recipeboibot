@@ -145,5 +145,6 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
   assert.equal((await menuReport({...filters,campaign:'all'},opts)).outside,true);
   assert.ok(!JSON.stringify(result).includes(v.t));
   const week=buildOffers('114158743')['week.html'];
+  assert.ok(week.includes('href="#price"') && week.includes('id="price"') && week.includes('id="groceries"'));
   assert.equal(week.match(/class="day"/g).length,7);assert.ok(week.indexOf('id="example"')<week.indexOf('id="how"'));
 });
