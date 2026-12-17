@@ -12,8 +12,23 @@ test -f "$root/backups/backup.key"
 [[ $(docker inspect --format '{{.State.Health.Status}}' "$name") = healthy ]]
 python3 -c 'import sqlite3,gzip,hashlib; assert sqlite3.sqlite_version_info >= (3,22,0)'
 openssl version >/dev/null
+kind=${5:-storage}
+case "$kind" in storage|monitor|video) ;; *) exit 2;; esac
+check_video() {
+  # No image build. Only the media sidecar of this exact running image is replaced.
+  python3 "$root/deploy/storage.py" space "$scope"
+  [[ -f "$root/deploy/video-worker.py" && ! -L "$root/deploy/video-worker.py" ]]
+  [[ $(docker inspect --format '{{ index .Config.Labels "recipe.import-worker" }}' "$name-media") = "$name" ]]
+  [[ $(docker inspect --format '{{.Image}}' "$name-media") = "$(docker inspect --format '{{.Image}}' "$name")" ]]
+  docker exec "$name" node --input-type=module -e '
+    import {DatabaseSync} from "node:sqlite";
+    const db = new DatabaseSync(process.env.DATABASE_PATH, {readOnly:true});
+    if (db.prepare("SELECT 1 FROM import_queue WHERE running=1 LIMIT 1").get()) throw Error("Import active, retry later");
+    db.close();'
+}
 if [[ "$mode" = --check ]]; then
- printf 'Storage target ready: %s\n' "$name"
+ if [[ "$kind" = video ]]; then check_video; fi
+ printf '%s target ready: %s\n' "$kind" "$name"
  df -h "$root"
  exit 0
 fi
@@ -26,7 +41,33 @@ flock -n 8 || { echo 'Another release or backup is running' >&2; exit 1; }
 cd "$root"
 before=$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$name")
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-if [[ ${5:-storage} = monitor ]]; then
+if [[ "$kind" = video ]]; then
+  file=deploy/video-worker.py
+  tmp=$(mktemp deploy/.video-worker.XXXXXXXX)
+  trap 'rm -f -- "$tmp"' EXIT
+  tar -xOzf "$archive" "$file" > "$tmp"
+  test -s "$tmp"
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$tmp"
+  check_video
+  cp -p -- "$file" "backups/video-worker-before-$stamp.py"
+  chmod 644 "$tmp"
+  # Keep the previous launcher in place until the new worker passes its health check.
+  rollback_video() {
+    trap - ERR HUP INT TERM
+    python3 "$file" "$name"
+    exit 1
+  }
+  trap rollback_video ERR HUP INT TERM
+  python3 "$tmp" "$name"
+  [[ $(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$name") = "$before" ]]
+  [[ $(docker inspect --format '{{.State.Health.Status}}' "$name") = healthy ]]
+  mv -f -- "$tmp" "$file"
+  trap - ERR HUP INT TERM
+  rm -- "$archive"
+  printf 'Video worker installed: %s %s\n' "$name" "$revision"
+  exit 0
+fi
+if [[ "$kind" = monitor ]]; then
   file=deploy/ops-monitor.sh
   [[ -f "$file" && ! -L "$file" ]]
   tmp=$(mktemp deploy/.ops-monitor.XXXXXXXX)

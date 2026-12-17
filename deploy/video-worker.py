@@ -15,22 +15,34 @@ ENV_KEYS = {"DATABASE_PATH", "BOT_PLATFORM", "AI_PROVIDER", "YANDEX_FOLDER_ID", 
 def docker(*args, **kwargs):
     return subprocess.run(["docker", *args], check=True, **kwargs)
 
+def prepare_lock(lock_dir):
+    # Deployments may run with umask 077 or inherit an existing root-only directory.
+    # Keep the same inode so workers already holding the lock stay synchronized.
+    lock_dir.mkdir(mode=0o755, exist_ok=True)
+    lock = lock_dir / "slot"
+    if lock_dir.is_symlink() or lock.is_symlink() or (lock.exists() and not lock.is_file()):
+        raise RuntimeError("Unexpected video lock path")
+    if not lock.exists():
+        lock.touch(exist_ok=False)
+    lock.chmod(0o644)
+    lock_dir.chmod(0o755)
+
+# Run as the worker user. A busy slot is healthy, a missing or inaccessible one is not.
+LOCK_PROBE = """flock -n -E 75 /var/lock/recipe-import/slot true || [ "$?" = 75 ] || exit 1"""
+
 def ensure(name):
     if name not in CONTOURS:
         raise ValueError("Unknown contour")
     info = json.loads(docker("inspect", name, capture_output=True).stdout)[0]
     worker = name + "-media"
+    lock_dir = Path("/var/lib/recipe-import-worker")
+    prepare_lock(lock_dir)
     old = subprocess.run(["docker", "inspect", worker], capture_output=True)
     if old.returncode == 0:
         attrs = json.loads(old.stdout)[0]
         if attrs["Config"]["Labels"].get("recipe.import-worker") != name:
             raise RuntimeError("Unexpected container at worker name")
         docker("rm", "-f", worker, stdout=subprocess.DEVNULL)
-    lock_dir = Path("/var/lib/recipe-import-worker")
-    lock_dir.mkdir(mode=0o755, exist_ok=True)
-    lock = lock_dir / "slot"
-    lock.touch(exist_ok=True)
-    lock.chmod(0o644)
     env = os.environ.copy()
     opts = []
     for item in info["Config"]["Env"]:
@@ -39,7 +51,7 @@ def ensure(name):
             opts.extend(["-e", key])
             env[key] = value
     network = next(iter(info["NetworkSettings"]["Networks"]))
-    health = """node --input-type=module -e "import http from 'node:http';http.get({socketPath:process.env.DATABASE_PATH+'.video.sock',path:'/healthz',agent:false},r=>{r.resume();r.on('end',()=>process.exit(r.statusCode===200?0:1))}).on('error',()=>process.exit(1))" """
+    health = LOCK_PROBE + """; exec node --input-type=module -e "import http from 'node:http';http.get({socketPath:process.env.DATABASE_PATH+'.video.sock',path:'/healthz',agent:false},r=>{r.resume();r.on('end',()=>process.exit(r.statusCode===200?0:1))}).on('error',()=>process.exit(1))" """
     docker("run", "-d", "--restart", "unless-stopped", "--name", worker, "--label", "recipe.import-worker="+name,
            "--network", network, "--volumes-from", name, "--mount", "type=bind,src="+str(lock_dir)+",dst=/var/lock/recipe-import,readonly",
            "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--health-cmd", health,
