@@ -169,9 +169,14 @@ def record(out, tag, status):
     if remote <= 0 or (previous and previous != remote) or status.get("comment") != tag:
         raise ValueError("wrong receipt")
     state = status["status"]
-    if state == "PROCESSED" and (status.get("source_quantity") != count
-            or status.get("line_quantity") != count or status.get("client_id_type") != "YCLID"):
-        state = "REVIEW"
+    # The per-upload BASIC receipt may omit client_id_type. Verify the
+    # actual link count, not just parsing. Never resubmit the same click.
+    if state == "PROCESSED":
+        complete = all(type(status.get(key)) is int and status[key] == count
+                       for key in ("source_quantity", "line_quantity", "linked_quantity"))
+        identifier = status.get("client_id_type", "YCLID" if status.get("type") == "BASIC" else None)
+        if not complete or identifier != "YCLID" or status.get("type", "BASIC") != "BASIC":
+            state = "REVIEW"
     with out:
         out.execute("UPDATE batches SET state=?,remote_id=? WHERE tag=?", (state, remote, tag))
 
@@ -180,7 +185,9 @@ def deliver(out, client, candidates, now):
     # Commit a receipt key BEFORE POST. On timeout/crash reconcile by unique
     # comment. Never blindly repeat a POST that could already have succeeded.
     pending = out.execute("""SELECT tag,remote_id FROM batches
-        WHERE state IN ('SENDING','PREPARED','UPLOADED') ORDER BY created DESC LIMIT 10""").fetchall()
+        WHERE state IN ('SENDING','PREPARED','UPLOADED')
+           OR (state='REVIEW' AND remote_id IS NOT NULL AND created>=?)
+        ORDER BY state='REVIEW',created DESC LIMIT 10""", (now - 3*DAY,)).fetchall()
     for tag, remote in pending:
         status = client.find(tag, remote)
         if status:

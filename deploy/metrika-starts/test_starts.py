@@ -113,7 +113,7 @@ class Fake:
         if self.reject == 'auth':
             raise urllib.error.HTTPError('not-used',403,'forbidden',{},None)
         r = dict(comment=tag,id=self.posts,status='UPLOADED',source_quantity=len(rows),
-                 line_quantity=len(rows),client_id_type="YCLID")
+                 line_quantity=len(rows),linked_quantity=len(rows),client_id_type="YCLID")
         self.receipts[tag] = r
         if self.reject == 'timeout':
             raise TimeoutError()
@@ -204,6 +204,30 @@ class Delivery(unittest.TestCase):
         self.api.reject=None
         self.assertEqual(self.send(),{'UPLOADED':1})
         self.assertEqual(self.api.posts,2)
+
+    def test_real_basic_receipt_and_recheck_without_reposting(self):
+        self.send()
+        receipt = next(iter(self.api.receipts.values()))
+        del receipt["client_id_type"]
+        receipt.update(status="PROCESSED", type="BASIC", linked_quantity=0)
+        self.assertEqual(self.send(), {"REVIEW": 1})
+        receipt["linked_quantity"] = 1
+        self.assertEqual(self.send(), {"PROCESSED": 1})
+        self.assertEqual(self.send(), {"PROCESSED": 1})
+        self.assertEqual(self.api.posts, 1)
+
+    def test_receipt_must_confirm_all_links_and_the_expected_type(self):
+        self.send()
+        receipt = next(iter(self.api.receipts.values()))
+        receipt.update(status="PROCESSED", type="BASIC", client_id_type="CLIENT_ID")
+        self.assertEqual(self.send(), {"REVIEW": 1})
+        del receipt["linked_quantity"]
+        receipt["client_id_type"] = "YCLID"
+        self.assertEqual(self.send(), {"REVIEW": 1})
+        receipt["linked_quantity"] = 1
+        receipt["type"] = "OTHER"
+        self.assertEqual(self.send(), {"REVIEW": 1})
+        self.assertEqual(self.api.posts, 1)
 
     def test_partial_and_unlinked_are_not_success(self):
         self.send()
