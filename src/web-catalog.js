@@ -1,6 +1,7 @@
 import { SEED_RECIPES, recipeCategories, hasExcludedIngredient } from './dinner.js';
 import { discoveryGroups, discoveryConditions } from './catalog-discovery.js';
 import { publicCatalogRecipes } from './public-catalog.js';
+import { interpretSearch } from './catalog-intent.js';
 import { createCatalogSearchIndex } from './catalog-search.js';
 
 export const cuisines = [['everyday','Домашняя'],['italian','Итальянская'],['georgian','Грузинская'],['russian','Русская'],['ukrainian','Украинская'],['belarusian','Белорусская'],['greek','Греческая'],['indian','Индийская'],['hungarian','Венгерская'],['japanese','Японская'],['chinese','Китайская'],['uzbek','Узбекская'],['eastern','Восточная'],['asian','Азиатская'],['european','Европейская'],['caucasian','Кавказская']];
@@ -100,7 +101,7 @@ export function catalogDaily(now = new Date()) {
     recipe: selected ? {...summary,ingredientCount:ingredients.length} : null,
   };
 }
-function selectCatalog(params) {
+function selectCatalog(params, allowAlternative=true) {
   refreshCatalog();
   const query = params.get('q')?.trim();
   const split = key => String(params.get(key)||'').slice(0,250).split(',').map(s=>s.trim()).filter(Boolean).slice(0,12);
@@ -125,7 +126,9 @@ function selectCatalog(params) {
   // Count each recipe once. A single removable mismatch tells us exactly
   // which change would make this recipe appear, with all other criteria intact.
   const recipes=[], alternatives=new Map();
-  next: for(const recipe of searchIndex(query)){
+  const {items,labels,alternative}=interpretSearch(query,searchIndex,(group,id)=>
+    discoveryConditions(new URLSearchParams({[group]:id}))[0].matches);
+  next: for(const recipe of items){
     if(saved&&!saved.has(recipe.id))continue;
     let failed=null;
     for(const condition of conditions){
@@ -144,14 +147,20 @@ function selectCatalog(params) {
       if(candidate)return {recipes,query,suggestion:{group,...candidate.choice,total:alternatives.get(candidate)}};
     }
   }
-  return {recipes,query};
+  if(!recipes.length && allowAlternative && alternative){
+    const broader=new URLSearchParams(params);
+    broader.set('q',alternative.query);
+    const matches=selectCatalog(broader,false).recipes;
+    if(matches.length)return {recipes,query,alternative:{...alternative,total:matches.length}};
+  }
+  return {recipes,query,...(labels?.length && recipes.length?{interpretation:labels}: {})};
 }
 export function catalogPreview(params = new URLSearchParams()) {
   const {recipes,suggestion}=selectCatalog(params);
   return {total:recipes.length,...(suggestion?{suggestion}:{})};
 }
 export function catalogSearch(params = new URLSearchParams(), picks = null) {
-  const {recipes:all,query,suggestion}=selectCatalog(params);
+  const {recipes:all,query,suggestion,alternative,interpretation}=selectCatalog(params);
   const recipes=picks?all.filter(r=>!picks.items.some(item=>r.id===item.id||r.sourceUrl===item.url)):all;
   if (params.get('sort') === 'fast') recipes.sort((a,b)=>a.minutes-b.minutes);
   else if (params.get('sort') === 'name') recipes.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
@@ -159,7 +168,7 @@ export function catalogSearch(params = new URLSearchParams(), picks = null) {
   const total = recipes.length, pages = Math.max(1,Math.ceil(total/24));
   const page = Math.min(pages,Math.max(1,Math.floor(Number(params.get('page')))||1));
   const facets = list => list.map(([id,label])=>({id,label,count:entries.filter(r=>r.categories.includes(id)).length})).filter(f=>f.count);
-  return { discoveryGroups:availableDiscoveryGroups, total, page, pages, ...(suggestion?{suggestion}:{}), catalogTotal: entries.length, cuisines: facets(cuisines), categories: facets(categories),
+  return { discoveryGroups:availableDiscoveryGroups, total, page, pages, ...(alternative?{alternative}:{}), ...(interpretation?{interpretation}:{}), ...(suggestion?{suggestion}:{}), catalogTotal: entries.length, cuisines: facets(cuisines), categories: facets(categories),
     cuisineChoices: cuisineChoices.map(([id,label])=>({id,label,count:entries.filter(r=>r.cuisineId===id).length})).filter(c=>c.count),
     recipes: recipes.slice((page-1)*24,page*24).map(({ingredients,steps,nutrition,...recipe})=>({...recipe,ingredientCount:ingredients.length})) };
 }

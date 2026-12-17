@@ -43,7 +43,7 @@ import { maxApiCall, maxChatCall } from './max-client.js';
 import { safeFetchBuffer } from './security.js';
 import { inspectMaxAudio } from './max-media.js';
 import { createHash } from 'node:crypto';
-import { handleDishText, handleDishCallback, cancelDishChoice, forwardedRecipe, dishInput, sendDishResults } from './chat-catalog.js';
+import { clearDishContext, handleDishText, handleDishCallback, cancelDishChoice, forwardedRecipe, dishInput, sendDishResults } from './chat-catalog.js';
 import { queueTrialWelcome, markTrialWelcomeReady, deliverTrialWelcome } from './trial-welcome.js';
 import { trialReminderAction } from './trial-reminders.js';
 import { digestMember, stopTrialDigest } from './trial-digest-store.js';
@@ -1401,6 +1401,8 @@ export async function handleMessage(message, updateId = null) {
   let text = message.text?.trim() || message.caption?.trim() || '';
   const menuCommands = { 'Что на сегодня': '/dinner', 'Хочу конкретное блюдо': '/find', 'Что приготовить': '/dinner', 'Мои рецепты': '/collection', 'Сохранить рецепт': '/save', 'Мои предпочтения': '/preferences' };
   text = Object.hasOwn(menuCommands,text) ? menuCommands[text] : text;
+  if(text.startsWith('/') || message.photo || message.document || message.audio || message.voice ||
+    forwardedRecipe(message) || /https?:\/\//i.test(text))clearDishContext(user.id);
   const analyticsCommand = text.split(/\s/)[0];
   if (['/start','/menu'].includes(analyticsCommand)) identifyProductStep('home');
   else if (analyticsCommand === '/save') identifyProductStep('import');

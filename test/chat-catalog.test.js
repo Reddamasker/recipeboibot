@@ -45,6 +45,30 @@ async function chatFixture() {
   await msg('/start');
   const user=resolvePrivateTelegramUser(from);
   assert.equal(getPendingIntent(user.id).explicitSave,false);
+  const pizzas=buttons(await msg('рецепты пиццы на доставку что то новое'));
+  assert.ok(pizzas.length && pizzas.every(b=>/пицц/i.test(b.text)&&!/тесто для/i.test(b.text)));
+  for(const follow of ['Простое','А попроще']){
+    const found=buttons(await msg(follow));assert.ok(found.length&&found.every(b=>/пицц/i.test(b.text)));
+  }
+  await msg('/start');
+  assert.match((await msg('Простое')).text,/Какое блюдо/);
+  const offer=await msg('пицца с морепродуктами');
+  assert.match(offer.text,/Точного совпадения нет/);
+  assert.ok(buttons(offer).some(b=>/пицц/i.test(b.text)));
+  assert.ok(buttons(offer).some(b=>/Создать рецепт с ИИ/.test(b.text)));
+  const refined=await msg('Простое');
+  assert.match(refined.text,/Точного совпадения нет/);
+  assert.ok(db.prepare("SELECT 1 FROM search_offers WHERE user_id=? AND query=?").get(user.id,'пицца с морепродуктами Простое'));
+  await msg('Оливье');
+  assert.ok(buttons(await msg('Попроще')).every(b=>/оливье/i.test(b.text)));
+  await msg('/cancel');
+  await msg('Пицца');
+  const servings=await msg('на троих');
+  assert.match(servings.text,/От 3 порций/);
+  assert.ok(buttons(servings).some(b=>/пицц/i.test(b.text)));
+  await msg('/cancel');
+  assert.match((await msg('Побыстрее')).text,/Какое блюдо/);
+  await msg('/start');
   for(const name of ['Оливье','Хочу оливье','Как приготовить оливье?','оливе','найди рецепт оливье']){
     const b=buttons(await msg(name))[0],p=route(b);
     assert.equal(p.dish,'ru-olivier',name);assert.equal(p.view,'discover');assert.ok(p.chatRef);

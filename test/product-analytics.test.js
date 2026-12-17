@@ -19,6 +19,34 @@ const user=()=>{const u=upsertTelegramUser({id:++next});allowUser(u.id);return u
 const batch=(event='screen_view',step='home')=>({visitor:randomUUID(),events:[{id:randomUUID(),event,step,version:'product-1',session:randomUUID()}]});
 test.after(()=>{db.close();for(const suffix of ['','-wal','-shm'])fs.rmSync(file+suffix,{force:true});});
 
+test('private searches use actual visible results, separate chat, protect queries and survive bridge upgrades',()=>{
+ const u=user(),other=user(),flowId=randomUUID(),ref=randomUUID();
+ const session=randomUUID(),event=(name,step,data)=>({id:randomUUID(),event:name,step,session,...data});
+ const start=event('step_submit','other',{flowId,search:'alternative'});
+ const base=()=>report([u]);
+ accept(u.id,{events:[start,start]});
+ assert.equal(base().catalogSearch.app.started,1);
+ assert.equal(base().catalogSearch.app.answered,0);
+ const visible=event('request_visible','other',{flowId,presentation:'selection',durationMs:430});
+ const open=event('screen_view','recipe',{searchRef:flowId});
+ accept(other.id,{events:[open]});accept(u.id,{events:[visible,open]});accept(u.id,{events:[visible,open]});
+ const chat=(phase,extra={})=>record(u.id,'chat_catalog',{step:'other',flowId:ref,durationMs:160,detail:{phase,...extra}});
+ chat('search',{refined:true,alternative:true});chat('missing');chat('missing');
+ record(u.id,'screen_view',{step:'recipe',flowId:ref});
+ const s=base().catalogSearch,value={...maxFunnelSnapshot().all.productAnalytics.platforms[0],catalogSearch:s};
+ assert.equal(s.app.p95,430);assert.equal(s.app.opened,1);assert.equal(s.app.alternativeOpened,1);
+ assert.equal(s.chat.followups,1);assert.equal(s.chat.offered,1);assert.equal(s.chat.alternativeOpened,1);
+ assert.equal(s.mature,0);assert.equal(report([u],false,new Date(Date.now()+86401000).toISOString()).catalogSearch.mature,1);
+ assert.equal(report([{...u,started_at:'2099-01-01'}],true).catalogSearch.chat.started,0);
+ assert.equal(report([]).catalogSearch.app.started,0);
+ assert.ok(validProductReport(value));
+ const {catalogSearch,...old}=value;assert.ok(validProductReport(old));
+ for(const bad of [{query:'private'},{mature:-1},{chat:{...s.chat,opened:2}},{app:{...s.app,empty:2}}])
+   assert.equal(validProductReport({...value,catalogSearch:{...s,...bad}}),false);
+ for(const invalid of [{...start,search:'private'},{...open,searchRef:'text'},{...start,step:'recipe'}])
+   assert.throws(()=>accept(u.id,{events:[invalid]}),{status:400});
+});
+
 test('chat dish offers, visible recipe, confirmed save and mature empty-result recovery stay separate',()=>{
  const u=user(),other=user(),ref=randomUUID(),op=randomUUID(),time=Date.now()+1000,at=ms=>new Date(time+ms).toISOString();
  const emit=(phase,ms)=>record(u.id,'chat_catalog',{step:'other',flowId:ref,at:at(ms),durationMs:120,detail:{phase}});
