@@ -39,13 +39,16 @@ export function buildOffers(counter) {
     execFileSync(process.execPath,[join(root,'landing/offers/preview.mjs'),staging],{cwd:root});
     const files=analytics();
     for(const name of names){
-      let html=readFileSync(join(staging,name+'.html'),'utf8').replaceAll('src="assets/','src="'+shared).replaceAll('href="assets/','href="'+shared);
+      let html=readFileSync(join(staging,name+'.html'),'utf8')
+        .replace(/\b(src|href|poster)="assets\//g, '$1="'+shared);
       html=replace(html,'<link rel="stylesheet" href="page.css">','<meta name="yandex-metrika-counter" content="'+counter+'"><link rel="stylesheet" href="'+shared+'page.css">');
       html=replace(html,'<script defer src="page.js"></script>','<script defer src="'+shared+'page.js"></script><script defer src="'+shared+'metrics.js"></script>');
       files[name+'.html']=html;
     }
     for(const name of readdirSync(join(staging,'assets')))files[name]=readFileSync(join(staging,'assets',name));
-    for(const name of ['page.js','page.css'])files[name]=readFileSync(join(staging,name));
+    files['page.js']=readFileSync(join(staging,'page.js'));
+    // The local preview keeps fonts in assets/. The published CSS sits beside them.
+    files['page.css']=Buffer.from(readFileSync(join(staging,'page.css'),'utf8').replaceAll('url(assets/','url('));
     return files;
   }finally{rmSync(staging,{recursive:true,force:true})}
 }

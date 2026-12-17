@@ -47,10 +47,22 @@ class NginxProbeTest(unittest.TestCase):
             site.write_text('server {\n' + beget.LISTEN + '    return 307 https://other.invalid;\n}\n')
             with patch.object(ports, 'SITE', site), patch.object(Path, 'resolve', return_value=site), \
                     patch.object(ports, 'install') as install, patch.object(ports, 'stage') as stage:
-                with self.assertRaisesRegex(RuntimeError, 'reviewed Beget proxy'):
+                with self.assertRaisesRegex(RuntimeError, 'reviewed public proxy'):
                     beget.run(True)
                 install.assert_not_called()
                 stage.assert_not_called()
+
+    def test_proxy_upgrade_preserves_https_and_rejects_unrelated_edits(self):
+        import hashlib
+        original = 'server {\n' + beget.OLD_HTTP + '}\nserver {\n' + beget.LISTEN + '}\n'
+        with patch.object(beget, 'ORIGINAL', hashlib.sha256(original.encode()).hexdigest()):
+            after = beget.build_candidate(original.encode())
+            self.assertIn(beget.LANDING_HTTP, after)
+            self.assertEqual(after.count('http2 on;'), 1)
+            self.assertEqual(beget.build_candidate(after.encode()), after)
+            self.assertEqual(beget.build_candidate(after.replace(beget.LANDING_HTTP, beget.OLD_HTTP).encode()), after)
+            with self.assertRaises(RuntimeError):
+                beget.build_candidate((after + '# unexpected').encode())
 
     def test_http2_on_both_shared_and_split_tls_servers(self):
         template = Path(ports.__file__).with_name('dishfinder-local.conf').read_text()

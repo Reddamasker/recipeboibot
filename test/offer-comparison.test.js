@@ -75,13 +75,18 @@ test('offer tags, both bots, lost beacon, same click on two platforms, internal,
 });
 test('public package isolates the three offers, dialogs, tracker, assets and maps',()=>{
   const files=buildOffers('114158743');
+  const cssUrls=[...files['page.css'].toString().matchAll(/url\(([^)]+)\)/g)].map(([,path])=>path);
+  assert.equal(cssUrls.filter(path=>path.endsWith('.woff2')).length,5);
+  for(const path of cssUrls)assert.ok(files[path], 'Missing published stylesheet asset: '+path);
   for(const name of names){
     const html=files[name+'.html'];
     assert.ok(html.includes('id="landing"')&&html.includes('id="lp-messenger-picker"'));
     assert.equal(html.match(/offer-assets\/metrics.js/g).length,1);
     assert.ok(html.includes('data-offer="'+name+'"'));
     assert.equal(html.match(/data-landing-platform=/g).length,2);
-    for(const [,path] of html.matchAll(/(?:src|href)="\/my-recipes\/offer-assets\/([^"]+)"/g))assert.ok(files[path],path);
+    assert.doesNotMatch(html, /(?:src|href|poster)="assets\//);
+    if(name==='video')assert.match(html, /poster="\/my-recipes\/offer-assets\/it-lasagna-mince\.jpg"/);
+    for(const [,path] of html.matchAll(/(?:src|href|poster)="\/my-recipes\/offer-assets\/([^"]+)"/g))assert.ok(files[path],path);
     for(const k of ['metrics.js','landing-metrika.js','landing-metricool.js'])assert.ok(files[k].includes('/my-recipes/'+name+'/'));
   }
   assert.ok(!files['index.html']);

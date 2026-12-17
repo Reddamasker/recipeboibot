@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { httpOutcome, measurementOptions, measureFullPage, routeTargets, telegramReceipt } from '../scripts/operator-route-monitor.mjs';
+import { checkLanding, landings } from '../scripts/check-landing-routes.mjs';
+
+test('all six landing checks require the right document and every requested operator', async () => {
+  assert.deepEqual(landings.map(([path]) => path), ['/', '/my-recipes/', '/my-recipes/video/',
+    '/my-recipes/collection/', '/my-recipes/menu/', '/my-recipes/week/']);
+  assert.equal(new Set(landings.map(([, marker]) => marker)).size, landings.length);
+  const full = async () => ({ outcome: 'up' });
+  const remote = async (_, networks) => ({ probes: networks.map(n => ({ ...n, outcome: 'up' })) });
+  const args = ['https://dishfinder.ru/', landings[0][1], true];
+  assert.equal((await checkLanding(...args, full, remote)).ok, true);
+  assert.equal((await checkLanding(...args, async () => ({ outcome: 'down' }), remote)).ok, false);
+  assert.equal((await checkLanding(...args, full, (u, nets) => remote(u, nets.slice(1)))).ok, false);
+  assert.equal((await checkLanding(...args, full, async () => { throw Error('Globalping HTTP 429'); })).ok, false);
+});
 
 test('both site ports are probed directly and the Telegram query is distinct from its path', () => {
   const [site, menu, standard] = routeTargets(0);
