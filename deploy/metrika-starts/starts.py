@@ -1,4 +1,4 @@
-"""First bot starts for the December search campaign. No bot DB writes."""
+"""First product entries from December search. Keep the existing goal and click ledger."""
 import csv
 import datetime as dt
 import hashlib
@@ -48,6 +48,26 @@ def select_starts(db, excluded, since, now):
     paths = []
     args = [iso(max(since, now - WINDOW)), iso(now - 60), CAMPAIGN, UTM, SLUG]
     for schema, platform, field in (("tg", "telegram", "click_token"), ("mx", "max", "max_click_token")):
+        # A signed app attribution can precede a failed request. Only the server
+        # outcome of /api/me proves entry. Never look for the first boot just
+        # within the ad window: an organic user could otherwise become "new".
+        boot = f"""SELECT MIN(e.created_at) FROM {schema}.product_events e
+                   WHERE e.user_id=u.id AND e.event='operation_finished' AND e.step='boot'
+                     AND json_extract(e.detail_json,'$.status') BETWEEN 200 AND 299"""
+        paths.append(f"""
+            SELECT v.id, v.yclid, ({boot}) AS started_at, '{platform}' AS platform, 'app' AS route
+            FROM visits v
+            LEFT JOIN tg.landing_direct_links d ON d.visit_id=v.id AND d.platform='{platform}'
+            JOIN {schema}.user_ad_attributions a ON a.click_token=COALESCE(v.{field}, d.token)
+                AND a.campaign=COALESCE(v.campaign,'site-landing')
+                AND a.platform='{platform}' AND a.entry_kind='app_entry'
+            JOIN {schema}.users u ON u.id=a.user_id
+            WHERE u.created_at BETWEEN v.opened_at AND a.bound_at AND a.bound_at<=({boot})
+              AND NOT EXISTS (SELECT 1 FROM {schema}.acquisition_starts s
+                              WHERE s.user_id=u.id AND s.started_at<=({boot}))
+              AND u.telegram_id NOT IN ({placeholders}) AND u.telegram_id NOT LIKE 'private-test:%'
+        """)
+        args.extend(excluded)
         paths.append(f"""
             SELECT v.id, v.yclid, s.started_at, '{platform}' AS platform, 'link' AS route
             FROM visits v
@@ -56,17 +76,29 @@ def select_starts(db, excluded, since, now):
                 AND s.campaign=COALESCE(v.campaign,'site-landing')
             JOIN {schema}.users u ON u.id=s.user_id
             WHERE s.is_returning=0 AND s.started_at>=v.opened_at
+              AND COALESCE(({boot}),s.started_at)>=s.started_at
               AND u.telegram_id NOT IN ({placeholders}) AND u.telegram_id NOT LIKE 'private-test:%'
         """)
         args.extend(excluded)
-    paths.append("""
-        SELECT v.id, v.yclid, o.created_at, o.platform, 'card'
-        FROM visits v
-        JOIN tg.catalog_journey_visits j ON j.flow_id=v.id AND j.local_origin=1 AND j.internal=0
-        JOIN tg.catalog_journey_outcomes o ON o.flow_id=j.flow_id
-        WHERE o.event='catalog_bot_started' AND o.is_returning=0
-          AND o.platform IN ('telegram','max') AND o.created_at>=v.opened_at
-    """)
+        # A first chat start via a recipe card may follow an app entry on a
+        # different click. Resolve its local account without exporting identity.
+        target = 'm' if platform == 'telegram' else 'x'
+        paths.append(f"""
+            SELECT v.id, v.yclid, o.created_at, o.platform, 'card'
+            FROM visits v
+            JOIN tg.catalog_journey_visits j ON j.flow_id=v.id AND j.local_origin=1 AND j.internal=0
+            JOIN tg.catalog_journey_outcomes o ON o.flow_id=j.flow_id
+            WHERE o.event='catalog_bot_started' AND o.is_returning=0
+              AND o.platform='{platform}' AND o.created_at>=v.opened_at
+              AND NOT EXISTS (
+                SELECT 1 FROM {schema}.users u WHERE u.id IN (
+                  SELECT s.user_id FROM tg.catalog_transfers t
+                  JOIN {schema}.acquisition_starts s ON s.click_token=t.click_token AND s.campaign=t.campaign
+                  WHERE t.flow_id=v.id AND t.target='{target}' AND s.started_at<=o.created_at
+                  UNION SELECT g.user_id FROM {schema}.catalog_recipe_grants g WHERE g.flow_id=v.id
+                ) AND ({boot})<o.created_at
+              )
+        """)
     # The current public landing preserves raw approved tags even before the
     # internal acquisition registry has a dedicated slug for this campaign.
     query = """
@@ -229,7 +261,8 @@ def run():
     client = Metrika(credentials)
     with closing(reader(Path("/run/df-metrika-tg/recipes.sqlite"), Path("/run/df-metrika-max/recipes.sqlite"))) as db:
         events, missing = select_starts(db, config["excluded"], config["since"], now)
-    summary = {"eligible": len(events), "no_yclid": missing, "campaign": CAMPAIGN,
+    summary = {"eligible": len(events), "app_entries": sum(row[3] == 'app' for row in events.values()),
+               "no_yclid": missing, "campaign": CAMPAIGN,
                "goal": GOAL, "mode": sys.argv[1], "since": iso(config["since"])}
     if sys.argv[1] == "--check":
         client.verify()

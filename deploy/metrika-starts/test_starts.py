@@ -28,14 +28,19 @@ class Attribution(unittest.TestCase):
             db.executescript("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE tagged_bot_starts (click_token, campaign, started_at, is_returning, user_id);
-                CREATE TABLE users(id,telegram_id);
-                INSERT INTO users VALUES (1,'external'),(2,'owner'),(3,'private-test:1');
+                CREATE TABLE users(id PRIMARY KEY,telegram_id,created_at);
+                INSERT INTO users(id,telegram_id) VALUES (1,'external'),(2,'owner'),(3,'private-test:1');
+                CREATE TABLE user_ad_attributions(user_id PRIMARY KEY,campaign,click_token,platform,bound_at,entry_kind);
+                CREATE TABLE product_events(user_id,event,step,detail_json,created_at);
+                CREATE TABLE acquisition_starts(user_id PRIMARY KEY,click_token,campaign,started_at);
+                CREATE TABLE catalog_recipe_grants(user_id,flow_id);
             """)
         self.tg.executescript("""
             CREATE TABLE landing_visits(id,opened_at,campaign,click_token,max_click_token,tags_json);
             CREATE TABLE landing_direct_links(visit_id,platform,token);
             CREATE TABLE catalog_journey_visits(flow_id,local_origin,internal);
             CREATE TABLE catalog_journey_outcomes(flow_id,event,created_at,platform,is_returning);
+            CREATE TABLE catalog_transfers(flow_id,target,click_token,campaign);
         """)
 
     def visit(self, n=1, **change):
@@ -51,6 +56,78 @@ class Attribution(unittest.TestCase):
     def card(self,n,platform,internal=0,returning=0,event='catalog_bot_started',local=1):
         self.tg.execute("INSERT INTO catalog_journey_visits VALUES(?,?,?)",(n,local,internal))
         self.tg.execute('INSERT INTO catalog_journey_outcomes VALUES(?,?,?,?,?)',(n,event,START,platform,returning))
+
+    def app(self, n=1, user=1, platform='max', created=OPEN, campaign='site-landing', bound=START):
+        db = self.mx if platform == 'max' else self.tg
+        db.execute('UPDATE users SET created_at=? WHERE id=?',(created,user))
+        db.execute('INSERT INTO user_ad_attributions VALUES(?,?,?,?,?,?)',
+                   (user,campaign,platform+str(n),platform,bound,'app_entry'))
+
+    def boot(self, user=1, platform='max', status=200, at=START, event='operation_finished'):
+        db = self.mx if platform == 'max' else self.tg
+        db.execute("INSERT INTO product_events VALUES(?,?,'boot',?,?)",
+                   (user,event,json.dumps(dict(status=status)),at))
+
+    def test_signed_app_entry_needs_success_and_uses_first_success_time(self):
+        self.visit()
+        self.app()
+        self.boot(status=403)
+        self.boot(event='screen_view')
+        self.boot(at=s.iso(NOW-59))
+        self.assertEqual(self.read(),({},0))
+        self.boot(at=s.iso(NOW-175))
+        self.boot(at=s.iso(NOW-160))
+        self.assertEqual(list(self.read()[0].values()),[(TAGS['yclid'],NOW-175,'max','app')])
+        self.start(at=s.iso(NOW-100))
+        self.assertEqual(list(self.read()[0].values()),[(TAGS['yclid'],NOW-175,'max','app')])
+
+    def test_first_boot_cannot_be_credited_again_to_later_chat_or_card_click(self):
+        self.visit()
+        self.app()
+        self.boot(at=s.iso(NOW-181))
+        self.mx.execute('UPDATE user_ad_attributions SET bound_at=?',(s.iso(NOW-182),))
+        self.visit(2,yclid='222')
+        self.start(2)
+        self.visit(3,yclid='333')
+        self.card(3,'max')
+        self.tg.execute("INSERT INTO catalog_transfers VALUES(3,'x','card','site-landing')")
+        self.mx.execute("INSERT INTO acquisition_starts VALUES(1,'card','site-landing',?)",(START,))
+        self.assertEqual(list(self.read()[0].values()),[(TAGS['yclid'],NOW-181,'max','app')])
+        self.mx.execute('DELETE FROM acquisition_starts')
+        self.mx.execute('INSERT INTO catalog_recipe_grants VALUES(1,3)')
+        self.assertEqual(len(self.read()[0]),1)
+
+    def test_app_filters_and_click_ledger_survive_a_route_change(self):
+        self.visit()
+        for user in (1,2,3):
+            self.app(user=user,created=s.iso(NOW-201) if user==1 else OPEN)
+            self.boot(user=user)
+        self.assertEqual(self.read(),({},0))
+        self.mx.execute('UPDATE users SET created_at=? WHERE id=1',(OPEN,))
+        self.mx.execute("UPDATE user_ad_attributions SET platform='telegram' WHERE user_id=1")
+        self.assertEqual(self.read(),({},0))
+        self.mx.execute("UPDATE user_ad_attributions SET platform='max',campaign='other' WHERE user_id=1")
+        self.assertEqual(self.read(),({},0))
+        self.start(platform='telegram',at=s.iso(NOW-100))
+        before=self.read()[0]
+        self.mx.execute("UPDATE user_ad_attributions SET campaign='site-landing' WHERE user_id=1")
+        after=self.read()[0]
+        self.assertEqual(list(after.values()),[(TAGS['yclid'],NOW-180,'max','app')])
+        with closing(s.ledger(':memory:')) as out:
+            api=Fake()
+            s.deliver(out,api,before,NOW)
+            s.deliver(out,api,after,NOW)
+            self.assertEqual(api.posts,1)
+
+    def test_earlier_organic_boot_or_chat_cannot_be_reassigned(self):
+        self.visit()
+        self.app()
+        self.boot()
+        self.boot(at=s.iso(NOW-190))
+        self.app(platform='telegram')
+        self.boot(platform='telegram')
+        self.tg.execute("INSERT INTO acquisition_starts VALUES(1,NULL,NULL,?)",(OPEN,))
+        self.assertEqual(self.read(),({},0))
 
     def read(self,since=NOW-300):
         for db in self.tg,self.mx:
