@@ -92,7 +92,7 @@ export async function pilotDashboard(transport = fetch, wave = 1) {
   if (!telegram) return null;
   const { maxFunnelOrigin:origin, maxFunnelToken:token } = config;
   let max = null;
-  if (origin === 'https://recipeboibot-max.195-58-34-184.sslip.io' && /^[A-Za-z0-9_-]{43,128}$/.test(token)) {
+  if (origin === 'https://recipeboibot-max.89-223-123-75.sslip.io' && /^[A-Za-z0-9_-]{43,128}$/.test(token)) {
     try {
       const query = wave === 'auto' ? '?wave=auto' : wave === 2 ? '?wave=2' : '';
       const response = await transport(origin+'/api/internal/survey-pilot'+query, { redirect:'error', signal:AbortSignal.timeout(4500),

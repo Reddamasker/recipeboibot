@@ -13,7 +13,7 @@ services:
       PORT: 3087
       DATABASE_PATH: /app/data/recipes.sqlite
       TRUST_PROXY: "true"
-      APP_URL: https://recipeboibot-max.195-58-34-184.sslip.io
+      APP_URL: https://recipeboibot-max.89-223-123-75.sslip.io
       BOT_PLATFORM: max
       MAX_BOT_USERNAME: id500912857935_bot
       MAX_API_ORIGIN: https://platform-api2.max.ru

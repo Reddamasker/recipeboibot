@@ -9,9 +9,9 @@ import time
 web = import_module('publish-primary-port')
 SITES = {
     'dishfinder-test': ('test.dishfinder.ru', 'dishfinder-test.conf'),
-    'recipeboibot-test': ('recipeboibot-test.195-58-34-184.sslip.io', 'recipeboibot-test-timeweb-https.conf'),
-    'recipeboibot-stage': ('recipeboibot.195-58-34-184.sslip.io', 'timeweb-stage-local.conf'),
-    'recipeboibot-max': ('recipeboibot-max.195-58-34-184.sslip.io', 'nginx-max.conf'),
+    'recipeboibot-test': ('recipeboibot-test.89-223-123-75.sslip.io', 'recipeboibot-test-timeweb-https.conf'),
+    'recipeboibot-stage': ('recipeboibot.89-223-123-75.sslip.io', 'timeweb-stage-local.conf'),
+    'recipeboibot-max': ('recipeboibot-max.89-223-123-75.sslip.io', 'nginx-max.conf'),
 }
 HEADER = '    add_header X-Robots-Tag noindex always;\n'
 

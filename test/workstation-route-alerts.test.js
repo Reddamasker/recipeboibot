@@ -35,12 +35,12 @@ test('two timeouts persist a Moscow-time incident, verify a cache-safe link and 
       assert.match(text, /13:00:00 МСК/);
       assert.ok(text.includes(fresh));
       assert.ok(saves[0].pending.includes(text));
-      return transport === 'Beget' ? { error: 'transport' } : fakeReceipt;
+      return transport === 'Timeweb' ? { error: 'transport' } : fakeReceipt;
     }, event => events.push(event)),
     diagnose: url => { steps.push('diagnose'); assert.equal(url, targets[1].url); assert.equal(state.pending.length, 0); },
   });
   assert.deepEqual(result, [true, false, true]);
-  assert.deepEqual(steps, ['Beget', 'NL', 'diagnose']);
+  assert.deepEqual(steps, ['Timeweb', 'NL', 'diagnose']);
   assert.deepEqual(attempts.filter(([url]) => url === targets[1].url).map(([, attempt]) => attempt), [1, 2]);
   assert.ok(attempts.some(([url]) => url === fresh));
   assert.equal(state.retainedKey, 10);
@@ -62,14 +62,14 @@ test('a failed delivery by both transports leaves both new and pre-existing even
     notify: message => notifyOwner(message, transport => { calls.push(transport); return { error: 'transport' }; }, () => {}),
   };
   await assert.rejects(runMonitor(state, options), /pending/);
-  assert.deepEqual(calls, ['Beget', 'NL', 'diagnosis']);
+  assert.deepEqual(calls, ['Timeweb', 'NL', 'diagnosis']);
   const restarted = saved.at(-1);
   assert.equal(restarted.pending[0], 'older incident');
   assert.ok(restarted.pending[1].includes(targets[1].url));
   const retried = [];
   await runMonitor(restarted, { ...options, notify: async message => {
     retried.push(message);
-    return { ...fakeReceipt, message_id: fakeReceipt.message_id + retried.length, transport: 'Beget' };
+    return { ...fakeReceipt, message_id: fakeReceipt.message_id + retried.length, transport: 'Timeweb' };
   } });
   assert.deepEqual(retried, state.pending);
   assert.equal(restarted.pending.length, 0);
@@ -81,7 +81,7 @@ test('the legacy link is included only after it returns the correct full landing
     const seen = [], messages = [];
     await runMonitor({ down: {}, pending: [] }, { now, delay: wait, save() {}, log() {}, diagnose: wait,
       probe: async ({ url }) => { seen.push(url); return url === legacy && works; },
-      notify: async text => { messages.push(text); return { ...fakeReceipt, transport: 'Beget' }; },
+      notify: async text => { messages.push(text); return { ...fakeReceipt, transport: 'Timeweb' }; },
     });
     assert.equal(seen.filter(x => x === legacy).length, 1);
     assert.ok(messages.every(text => text.includes(legacy) === works));
@@ -103,6 +103,6 @@ test('the remote sender validates the Telegram addressee and timestamp before co
     const calls = [];
     const result = await notifyOwner('simulated', transport => { calls.push(transport); return { error }; }, () => {});
     assert.equal(result, null);
-    assert.deepEqual(calls, ['Beget']);
+    assert.deepEqual(calls, ['Timeweb']);
   }
 });

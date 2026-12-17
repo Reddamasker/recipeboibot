@@ -24,7 +24,7 @@ export function deployMetrika(mode) {
   const archive=run('git',['archive','--format=tar.gz',revision,'deploy/metrika-starts']);
   const digest=createHash('sha256').update(archive).digest('hex');
   const install=run('git',['show',revision+':deploy/metrika-starts/install.sh']).toString('base64');
-  const ssh=['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=4','-i',path.join(os.homedir(),'.ssh','recipeboibot_ed25519'),'root@45.130.43.174'];
+  const ssh=['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=4','-i',path.join(os.homedir(),'.ssh','recipeboibot_ed25519'),'root@89.223.123.75'];
   const invoke=flag=>process.stdout.write(run('ssh',[...ssh,`bash -c "$(printf '%s' '${install}' | base64 -d)" -- ${flag} ${revision} ${digest}`],archive));
   invoke('--check');
   if(mode==='--apply')invoke('--apply');

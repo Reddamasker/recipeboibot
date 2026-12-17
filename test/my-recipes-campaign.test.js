@@ -53,7 +53,7 @@ test('real Direct tags, Moscow dates, generic MAX starts, card receipts and dedu
   landingRedirect(first.id,{platform:'max'});
   db.prepare('UPDATE landing_visits SET max_clicked_at=? WHERE id=?').run(at,first.id);
   card(first.id,'max');card(second.id,'telegram');card(hidden.id,'max',true);
-  const opts={now,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43),
+  const opts={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),
     transport:async(url,request)=>{
       const {visits}=JSON.parse(request.body);
       assert.equal(visits.length,1);assert.deepEqual(Object.keys(visits[0]).sort(),['at','campaign','token']);

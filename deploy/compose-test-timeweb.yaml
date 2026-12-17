@@ -11,7 +11,7 @@ services:
       PORT: 3087
       DATABASE_PATH: /app/data/recipes.sqlite
       TRUST_PROXY: "true"
-      APP_URL: https://recipeboibot-test.195-58-34-184.sslip.io
+      APP_URL: https://recipeboibot-test.89-223-123-75.sslip.io
       TELEGRAM_API_ORIGIN: https://api.telegram.org
       TELEGRAM_MINI_APP_ORIGIN: https://test.dishfinder.ru
       AI_PROVIDER: yandex

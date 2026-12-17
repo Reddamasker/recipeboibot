@@ -11,7 +11,7 @@ const iso=x=>typeof x==='string' && Number.isFinite(Date.parse(x)) && new Date(x
 const plus=(at,n)=>new Date(Date.parse(at)+DAY*n).toISOString();
 const min=(a,b)=>a<b?a:b;
 const fail=()=>{throw Object.assign(Error('Invalid menu cohort'),{status:400});};
-const originMax='https://recipeboibot-max.195-58-34-184.sslip.io';
+const originMax='https://recipeboibot-max.89-223-123-75.sslip.io';
 
 // Only an immutable new-account acquisition can earn credit. The MAX bridge receives
 // random visit tokens and times, never Yclid, ad IDs or account identifiers.

@@ -77,8 +77,8 @@ export async function sendTelegram(message, env = process.env, request = fetch) 
 function remoteSend(transport, message) {
   const ssh = path.join(process.env.SystemRoot, 'System32/OpenSSH/ssh.exe');
   const args = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5'];
-  if (transport === 'Beget') {
-    args.push('-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@45.130.43.174',
+  if (transport === 'Timeweb') {
+    args.push('-i', path.join(homedir(), '.ssh/recipeboibot_ed25519'), 'root@89.223.123.75',
       'docker exec -i recipeboibot node --input-type=module -');
   } else {
     args.push('72.56.97.79', 'sudo -n systemd-run --quiet --pipe --wait --collect -p DynamicUser=yes '
@@ -100,7 +100,7 @@ function remoteSend(transport, message) {
 }
 
 export async function notifyOwner(message, send = remoteSend, log = record) {
-  for (const transport of ['Beget', 'NL']) {
+  for (const transport of ['Timeweb', 'NL']) {
     const result = await send(transport, message);
     if (!result.error) return { ...result, transport };
     log({ kind: 'telegram_delivery_failed', transport, reason: result.error });

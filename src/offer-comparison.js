@@ -91,7 +91,7 @@ export function linkedVisits(from,to,now,menuOnly=false){
 async function facts(visits,platform,now,{transport,origin,token}){
   const local=platform==='telegram';
   if(!local && (config.testContour || config.botPlatform!=='telegram' ||
-      origin!=='https://recipeboibot-max.195-58-34-184.sslip.io'||!/^[A-Za-z0-9_-]{43,128}$/.test(token)))throw Error('Missing MAX');
+      origin!=='https://recipeboibot-max.89-223-123-75.sslip.io'||!/^[A-Za-z0-9_-]{43,128}$/.test(token)))throw Error('Missing MAX');
   const batch=visits.filter(v=>v[platform+'Token']).map(v=>({token:v[platform+'Token'],at:v.opened_at,campaign:v.source}));
   if(batch.length>10000||batch.length!==visits.length)throw Error('Incomplete tracking');
   const signal=AbortSignal.timeout(8500);

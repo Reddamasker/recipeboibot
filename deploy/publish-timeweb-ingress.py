@@ -41,6 +41,8 @@ def check_ingress(ports, challenge):
 
 
 def publish(args):
+    if Path('/etc/nginx/sites-enabled/dishfinder-test').exists():
+        raise RuntimeError('Timeweb now hosts the applications. Do not route the local site back to Beget.')
     addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show']))
     if not any(a.get('local') == EDGE for i in addresses for a in i['addr_info']):
         raise RuntimeError('This deployment is only for the existing Timeweb ingress')

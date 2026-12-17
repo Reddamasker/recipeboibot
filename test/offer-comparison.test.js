@@ -14,7 +14,7 @@ const {recordTaggedStart}=await import('../src/tagged-bot-starts.js');
 const {offers,offerReport,parseSpend,spendReader}=await import('../src/offer-comparison.js');
 const at='2026-12-17T11:00:00.000Z',now='2026-12-20T11:00:00.000Z';
 const filters={from:'2026-12-16',to:'2026-12-17',campaign:'ya-my-recipes-202612'};
-const opts={now,origin:'https://recipeboibot-max.195-58-34-184.sslip.io',token:'a'.repeat(43),reader:()=>null};
+const opts={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),reader:()=>null};
 const header='AdId\tImpressions\tClicks\tCost\n';
 const tsv=header+offers[0].id+'\t150\t5\t8.46\n'+offers[2].id+'\t17\t2\t0.98\n1929960028882678109\t9\t3\t12.00\n';
 test('exact Direct IDs, VAT, cache, failure and empty report',async()=>{

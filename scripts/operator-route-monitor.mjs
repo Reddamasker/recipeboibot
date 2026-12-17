@@ -8,10 +8,10 @@ const operatorNetworks = [
   { asn: 25513, name: 'МГТС' },
 ];
 const publicSite = 'https://dishfinder.ru:8443/';
-const landingTitle = '<title>Твои Рецепты — все рецепты в одном месте</title>';
+const landingTitle = '<title>Твои Рецепты —';
 const menuEntry = 'id="telegram-entry"';
 const menuUrl = new URL('/app?view=collection&v=production-1', publicSite).href;
-// The standalone systemd service provides StateDirectory. Beget runs this
+// The standalone systemd service provides StateDirectory. Timeweb runs this
 // module inside the bot container and keeps its two-network probe budget.
 const standalone = Boolean(process.env.STATE_DIRECTORY);
 const networks = standalone ? operatorNetworks : operatorNetworks.slice(0, 2);
@@ -75,7 +75,7 @@ export async function measureOperators(targetUrl, selectedNetworks, marker) {
 // Globalping returns at most a prefix of each HTML document. Each monitoring
 // server also downloads the entire response and checks the end of the document.
 export async function measureFullPage(url, marker) {
-  const probe = { key: 'full-page', name: standalone ? 'независимого сервера' : 'сервера Beget' };
+  const probe = { key: 'full-page', name: standalone ? 'независимого сервера' : 'сервера Timeweb' };
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'manual',
       headers: { accept: 'text/html', 'user-agent': 'DishfinderMonitorBot/1.0' } });
