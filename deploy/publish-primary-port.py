@@ -141,13 +141,13 @@ def stage(config, directory, verify_routes=verify):
         proc.wait(timeout=10)
 
 
-def install(content):
-    with tempfile.NamedTemporaryFile(dir=SITE.parent, delete=False) as handle:
+def install(content, site=SITE):
+    with tempfile.NamedTemporaryFile(dir=site.parent, delete=False) as handle:
         handle.write(content)
         tmp = Path(handle.name)
     try:
-        shutil.copymode(SITE, tmp)
-        os.replace(tmp, SITE)
+        shutil.copymode(site, tmp)
+        os.replace(tmp, site)
     finally:
         tmp.unlink(missing_ok=True)
 

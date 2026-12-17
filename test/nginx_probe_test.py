@@ -17,6 +17,7 @@ if sys.platform == 'win32':
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'deploy'))
 ports = importlib.import_module('publish-primary-port')
 landing = importlib.import_module('publish-landing-nginx')
+technical = importlib.import_module('publish-technical-noindex')
 
 
 class ProbeConfigured(Exception):
@@ -24,6 +25,32 @@ class ProbeConfigured(Exception):
 
 
 class NginxProbeTest(unittest.TestCase):
+    def test_technical_vhosts_only_add_noindex_and_reject_unrelated_changes(self):
+        self.assertEqual(len(technical.SITES), 4)
+        for host, filename in technical.SITES.values():
+            with self.subTest(host=host):
+                self.assertNotIn(host, ('dishfinder.ru', 'www.dishfinder.ru'))
+                template = Path(technical.__file__).with_name(filename).read_text()
+                before = template.replace(technical.HEADER, '').encode()
+                after = technical.candidate(host, template, before)
+                self.assertEqual(after.count(b'add_header X-Robots-Tag noindex always;'), 2)
+                self.assertEqual(technical.candidate(host, template, after), after)
+                with self.assertRaises(ValueError):
+                    technical.candidate(host, template, before.replace(b'127.0.0.1:', b'127.0.0.2:'))
+                with self.assertRaises(ValueError):
+                    technical.candidate('dishfinder.ru', template, before)
+
+    def test_noindex_verification_distinguishes_public_and_campaign_pages(self):
+        def exchange(ports, port, path):
+            return 200, {'X-Robots-Tag': 'noindex, nofollow'} if path == '/my-recipes/' else {}, b'html'
+
+        with patch.object(technical, 'verify'), patch.object(ports, 'exchange', side_effect=exchange):
+            technical.verify_live()
+        for headers in ({}, {'X-Robots-Tag': 'noindex'}):
+            with patch.object(technical, 'verify'), patch.object(ports, 'exchange', return_value=(200, headers, b'html')):
+                with self.assertRaises(RuntimeError):
+                    technical.verify_live()
+
     def check_config(self, invoke):
         def capture(argv, *, check):
             self.assertEqual(list(argv[:3]), ['nginx', '-t', '-c'])
