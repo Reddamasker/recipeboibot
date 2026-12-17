@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../',import.meta.url));
-export const names = ['video','collection','menu'];
+export const names = ['video','collection','menu','week'];
 const routes = JSON.stringify(names.map(name => '/my-recipes/'+name+'/'));
 const shared = '/my-recipes/offer-assets/';
 const read = f => readFileSync(join(root,f),'utf8').replaceAll('\r\n','\n');

@@ -10,3 +10,19 @@
 #offer-table summary{cursor:pointer;font-weight:600}
 #offer-table b{display:block;overflow-wrap:anywhere;margin-top:12px}
 #offer-table p{margin:5px 0;line-height:1.5}
+
+#menu-intents{margin:0 0 32px;padding:0 0 22px;border-bottom:1px solid #ded7e6;scroll-margin-top:16px}
+#menu-intents h3{margin:0 0 8px;font-size:21px}
+#intent-table{margin:16px 0;max-width:920px;border:1px solid #dfe7df;border-radius:16px;overflow:hidden}
+#intent-table table{table-layout:fixed;border-collapse:collapse;min-width:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#intent-table th,#intent-table td{white-space:normal;overflow-wrap:anywhere;line-height:1.35;padding:9px 16px;text-align:right;border-bottom:1px solid #edf0ec}
+#intent-table th:first-child{text-align:left;width:42%}
+#intent-table th{font-weight:500;letter-spacing:normal;text-transform:none}
+#intent-table thead th,#intent-table thead a{font-size:15px;color:#24563f;font-weight:650}
+#intent-table .intent-period th{background:#f3f6f1;color:#405c4c;font-size:13px;font-weight:600}
+#intent-table .intent-primary>*{background:#e2f1e4;color:#165437;font-size:16px;font-weight:700}
+@media(max-width:600px){
+ #intent-table th,#intent-table td{padding:9px 5px;font-size:12px}
+ #intent-table thead a,#intent-table .intent-primary>*{font-size:13px}
+ #intent-table th:first-child{width:37%}
+}

@@ -10,7 +10,7 @@ import time
 
 base = importlib.import_module('publish-my-recipes')
 site = base.site
-pages = ('video', 'collection', 'menu')
+pages = ('video', 'collection', 'menu', 'week')
 html = {name+'.html' for name in pages}
 assets = set('''apple-charlotte-kefir.jpg baked-syrniki.jpg beef-peppers.jpg buckwheat-mushroom.jpg
 chicken-rice.jpg cinnamon-rolls.jpg demo.mp4 display.woff2 egg-salad.jpg fonts-OFL.txt inter-OFL.txt
@@ -101,14 +101,15 @@ def publish(package, release, apply):
                 assert 'video/mp4' in headers['content-type']
         for name in pages:
             path = '/my-recipes/'+name
-            query = '?campaign=ya-my-recipes-202612&utm_term=offer-'+name+'&campaign_id=717607138'
+            term = {'week':'menu-ready','menu':'menu-planner'}.get(name,'offer-'+name)
+            query = '?campaign=ya-my-recipes-202612&utm_term='+term+'&campaign_id=717607138'
             status, hdr, _ = site.request(port,path+query)
             assert status == 307 and hdr['location'] == path+'/'+query
             assert site.request(port,path+'/'+query)[2] == files[name+'.html']
             assert site.request(port,'/_dishfinder_offer_'+name+'.html')[0] == 404
         assert site.request(port,shared+'previous-site.conf')[0] == 404
     site.verify_staging(measurement,tail,home,verify)
-    print('Staging verified: homepage, Mini App, original page, three offers and all assets',flush=True)
+    print('Staging verified: homepage, Mini App, original page, all offers and all assets',flush=True)
     if not apply:
         return
     if site.SITE.read_bytes() != previous:

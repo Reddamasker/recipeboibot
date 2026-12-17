@@ -56,11 +56,25 @@ export function workspaceEventFields(row) {
   return { feature: row.feature, action: row.action, outcome: row.outcome, ...(row.chatRef?{chatRef:row.chatRef}:{}) };
 }
 
+// Classify a committed change only. Never copy a recipe, note or date into telemetry.
+export function menuMilestone(input, response) {
+  const operation=response?.operation;
+  if (!operation || operation.replayed || !operation.result?.changed || !(operation.result.count>0)) return null;
+  if (input.action==='plan.add' && input.kind!=='note' && input.recipeId) return 'meal';
+  if (input.action==='plan.apply' && input.entries?.some(e=>e.kind!=='note' && (e.recipeId || e.catalogId))) return 'meal';
+  if (input.action==='plan.update' && input.recipeId && response.plan?.some(e=>e.id===input.entryId && e.kind==='recipe' && e.recipeId===input.recipeId)) return 'meal';
+  if (input.action==='groceries.fromPlan' && response.groceries?.items?.some(item=>
+    item.provenance?.some(source=>source.kind==='plan' && (!input.entryIds || input.entryIds.includes(source.planEntryId))))) return 'list';
+  return null;
+}
+
 export function workspaceSavedFields({ step, flowId, durationMs, detail }) {
   if (!detail || !workspaceFeatures.includes(detail.feature) || workspaceFeature(detail.action) !== detail.feature || step !== stepFor(detail.feature)
     || typeof flowId !== 'string' || !uuid.test(flowId) || !duration(durationMs)) return invalid();
   // Never copy arbitrary detail fields into analytics, even from a server caller.
-  return { feature: detail.feature, action: detail.action };
+  const milestone = detail.milestone==='meal' && ['plan.add','plan.apply','plan.update'].includes(detail.action) ? 'meal'
+    : detail.milestone==='list' && detail.action==='groceries.fromPlan' ? 'list' : null;
+  return { feature: detail.feature, action: detail.action, ...(milestone ? {milestone} : {}) };
 }
 
 const actionCounters = ['started', 'cancelled', 'errors', 'clientSucceeded', 'serverConfirmed', 'visibleConfirmed'];

@@ -175,4 +175,19 @@ ${slug==='video'?'<dialog id="film" aria-label="Как сохранить рец
 ${slug==='collection'?'<dialog id="reader" aria-labelledby="recipe-title">'+close+'<div class="recipe-inside"></div></dialog>':''}
 </body></html>`;
  writeFileSync(join(dir,slug+'.html'),content);
+ if(slug==='menu'){
+   // Keep the exact same shopping calculator, data and bot handoff as the planner.
+   const example=offer.example.replace(/<span class="hand">[\s\S]*?<div class="planner">/,
+    '<h1>Меню на неделю <em>на двоих</em></h1><p>Семь ужинов со списком продуктов. Сними галочку с блюда, и список обновится.</p>'+
+    '<a class="week-jump" href="#shopping">К списку покупок '+icon('arrow')+'</a><div class="planner">');
+   const start=content.indexOf('<main>');
+   const how=content.slice(content.indexOf('<section class="wrap how"'),content.indexOf('<section class="example"'));
+   const rest=content.slice(content.indexOf('<section class="wrap faq"'));
+   const head=content.slice(0,start).replace('data-offer="menu"','data-offer="week"')
+     .replace(/<title>.*?<\/title>/,'<title>Меню на неделю со списком продуктов — семь ужинов на двоих</title>')
+     .replace(/<meta name="description"[^>]+>/,'<meta name="description" content="Выбери ужины на неделю и сразу получи общий список продуктов на двоих. Своё меню можно составить в MAX и Telegram.">')
+     .replace('href="#example">Пример меню','href="#shopping">Список покупок');
+   writeFileSync(join(dir,'week.html'),head+'<main><section class="example" id="example"><div class="wrap">'+example+
+     '<div class="example-action">'+btn('Составить своё меню')+'</div><p>Это пример на сайте. В MAX или Telegram ты соберёшь своё меню с нуля.</p></div></section>'+how+rest);
+ }
 }

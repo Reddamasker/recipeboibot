@@ -94,3 +94,56 @@ test('comparison endpoint requires the owner session',async()=>{
   try{const r=await fetch('http://127.0.0.1:'+app.address().port+'/api/dashboard/offer-comparison');assert.equal(r.status,401);}
   finally{app.close();}
 });
+
+test('menu intent cohorts: attribution, one paid click, first effects, closed days and D7 on both platforms',async()=>{
+  const {menuSnapshot,menuReport,validateMenu}=await import('../src/menu-intents.js');
+  const {menuIntents}=await import('../src/offer-comparison.js');
+  const {recordBotStart}=await import('../src/funnel.js');
+  const {recordProduct}=await import('../src/product-analytics.js');
+  const {createRecipeWorkspace}=await import('../src/recipe-workspace.js');
+  const day=86400000, later=days=>new Date(Date.parse(at)+days*day).toISOString();
+  db.prepare("UPDATE product_analytics_metadata SET value=? WHERE key='menu_intent_since'").run(later(-1));
+  function arrive(i,yc,extras={}){
+    const a=menuIntents[i];
+    return visit(0,yc,{utm_content:a.id,adgroup_id:a.group,utm_term:a.term,...extras});
+  }
+  const v=arrive(0,'6001'),b=arrive(1,'6002'),copy=arrive(0,'6001'),internal=arrive(0,'6003'),ret=arrive(1,'6004');
+  arrive(0,'6005',{adgroup_id:'5844159959'});arrive(1,'6006',{utm_medium:'other'});
+  const u=upsertTelegramUser({id:9817041,first_name:'QA'});
+  for(const [who,t] of [[u,v.t],[u,copy.t],[upsertTelegramUser({id:6971956699,first_name:'Owner'}),internal.t],
+      [{...upsertTelegramUser({id:9817043,first_name:'QA'}),is_allowed:1},ret.t]])
+    recordBotStart(who,'/start lp_'+t,new Date(later(.01)),t);
+  const store=createRecipeWorkspace(db,{now:()=>later(.2)});
+  const id=randomUUID();
+  db.prepare("INSERT INTO recipes(id,user_id,status,title,servings,ingredients_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+    .run(id,u.id,'ready','Dinner',2,'[{"name":"Rice","quantity":100,"unit":"g"}]',at,at);
+  for(const [v,action,milestone] of [[0,'plan.add','meal'],[1,'groceries.fromPlan','list'],[2,'plan.add','meal']]){
+    const flowId=randomUUID();
+    store.mutate(u.id,{action,operationId:flowId,expectedVersion:v,...(v===1?{}:{date:'2026-12-20',recipeId:id})});
+    assert.ok(recordProduct(u.id,'workspace_saved',{flowId,durationMs:3,detail:{feature:v===1?'groceries':'meal_plan',action,milestone},at:later(.21)}));
+  }
+  recordProduct(u.id,'screen_view',{at:later(7.5)});
+  const part=[{token:v.t,campaign:'site-landing',at}];
+  const snapshot=menuSnapshot(part,later(12));
+  assert.equal(snapshot.rows[0].meal,true);assert.equal(snapshot.rows[0].list,true);assert.equal(snapshot.rows[0].d7,true);
+  assert.throws(()=>validateMenu({...snapshot,version:2},part,'telegram',later(12)));
+  assert.throws(()=>menuSnapshot([...part,...part],now));
+  const remote=async(_,init)=>{
+    const {visits,now}=JSON.parse(init.body);
+    const rows=visits.map(({token})=>({token,internal:false,start:[v.m,b.m].includes(token)?later(.03):null,meal:token===b.m,list:false,d7:false}));
+    return Response.json({version:1,platform:'max',since:later(-1),now,rows});
+  };
+  const reader=()=>parseSpend(header+menuIntents[0].id+'\t40\t4\t65.02\n'+menuIntents[1].id+'\t20\t2\t30.10\n');
+  const run=(n,transport=remote)=>menuReport(filters,{...opts,now:later(n),transport,reader});
+  const early=await run(.5);assert.equal(early.rows[0].meals,null);assert.equal(early.rows[0].liveMeals,1);
+  assert.equal(early.rows[0].cost,null);assert.equal(early.rows[0].base,null);
+  const closed=await run(3);assert.equal(closed.rows[0].cost,6502);assert.equal(closed.rows[0].returns,null);
+  const result=await run(12);
+  assert.deepEqual(result.unavailable,[]);assert.equal(result.unmatched,1);
+  assert.deepEqual(result.rows.map(r=>[r.visits,r.starts,r.meals,r.lists,r.base,r.returns]),[[2,1,1,1,1,1],[2,1,1,0,1,0]]);
+  const error=await run(12,async()=>Response.json({}));assert.deepEqual(error.unavailable,['max']);assert.equal(error.rows[0].meals,null);
+  assert.equal((await menuReport({...filters,campaign:'all'},opts)).outside,true);
+  assert.ok(!JSON.stringify(result).includes(v.t));
+  const week=buildOffers('114158743')['week.html'];
+  assert.equal(week.match(/class="day"/g).length,7);assert.ok(week.indexOf('id="example"')<week.indexOf('id="how"'));
+});

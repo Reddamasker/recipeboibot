@@ -10,7 +10,65 @@
   const unit=(cost,n)=>cost===null||!n?'—':money(cost/n);
   const el=(tag,text)=>{const a=document.createElement(tag);if(text!=null)a.textContent=text;return a;};
   let revision=0;
-  function clear(){revision++;panel.hidden=true;table.replaceChildren();status.textContent='';}
+  const intent=document.getElementById('menu-intents');
+  const box=document.getElementById('intent-table'),note=document.getElementById('intent-status');
+  const date=d=>d.split('-').reverse().join('.');
+  function drawIntent(data){
+    const labels={ready:'Готовое меню',planner:'Приложение'};
+    const rows=data.rows;
+    if(rows.length!==2||rows[0].name!=='ready'||rows[1].name!=='planner')throw Error();
+    const grid=el('table'),body=el('tbody'),head=el('thead'),titles=el('tr');
+    const corner=el('th','Показатель');corner.scope='col';titles.append(corner);
+    for(const r of rows){
+      const cell=el('th'),link=el('a',labels[r.name]+' ↗');cell.scope='col';
+      link.href='/my-recipes/'+(r.name==='ready'?'week':'menu')+'/';link.target='_blank';link.rel='noopener';
+      cell.append(link);titles.append(cell);
+    }
+    head.append(titles);grid.append(head,body);
+    function section(text){const tr=el('tr'),th=el('th',text);th.colSpan=3;tr.className='intent-period';tr.append(th);body.append(tr);}
+    function line(title,get,strong=false){
+      const tr=el('tr'),th=el('th',title);th.scope='row';tr.append(th);
+      if(strong)tr.className='intent-primary';
+      for(const row of rows)tr.append(el('td',get(row)));
+      body.append(tr);
+    }
+    const count=(label,k)=>line(label,r=>integer(r[k]));
+    section('Все визиты с '+date(data.from)+' по '+date(data.to)+' · МСК');
+    count('Показы','impressions');count('Клики','clicks');line('Расход с НДС',r=>money(r.kopecks));
+    line('Цена клика',r=>unit(r.kopecks,r.clicks));count('Визиты','visits');
+    count('Первые запуски','liveStarts');count('Первые меню','liveMeals');count('Первые списки','liveLists');
+    section(data.closed?'Полные 24 часа · с '+date(data.from)+' по '+date(data.closed):'Полные 24 часа · ждём завершения первых суток');
+    line('Расход за эти дни',r=>money(r.cost));count('Первые запуски','starts');
+    line('Цена запуска',r=>unit(r.cost,r.starts));count('Первые меню','meals');
+    line('Цена первого меню',r=>unit(r.cost,r.meals),true);
+    count('Списки из меню','lists');line('Цена первого списка',r=>unit(r.cost,r.lists));
+    section(data.retained?'Возврат на 7-й день · с '+date(data.from)+' по '+date(data.retained):'Возврат на 7-й день · период ещё не завершён');
+    count('Новые аккаунты','base');count('Вернулись','returns');
+    line('Доля вернувшихся',r=>percent(r.returns,r.base));
+    box.replaceChildren(grid);
+  }
+  async function loadIntent(params,current,onAuth){
+    if(!intent)return;
+    intent.hidden=false;note.textContent='Получаем результаты двух групп меню…';
+    try{
+      const answer=await fetch('/api/dashboard/menu-intents?'+params,{credentials:'same-origin',cache:'no-store'});
+      if(current!==revision)return;
+      if(answer.status===401&&onAuth)return onAuth();
+      if(!answer.ok)throw Error();
+      const data=await answer.json();
+      if(current!==revision)return;
+      if(data.outside){note.textContent='Выбери даты с 17 декабря 2026 года.';return;}
+      drawIntent(data);
+      const notes=['За свежие дни результаты предварительные. Для сравнения цен используются завершённые сутки.'];
+      if(data.unavailable.length)notes.push('Нет подтверждения от '+data.unavailable.join(', ')+'. Результаты ботов скрыты.');
+      if(!data.directReady)notes.push('Директ пока не вернул все расходы.');
+      if(data.unmatched)notes.push('Не совпали метки у '+data.unmatched+' визитов.');
+      const lost=data.rows.reduce((n,r)=>n+r.missing,0);
+      if(lost)notes.push('Без корректного Yclid — '+lost+'.');
+      note.textContent=notes.join(' ');
+    }catch{if(current===revision){box.replaceChildren();note.textContent='Сравнение меню временно недоступно.';}}
+  }
+  function clear(){revision++;if(intent){intent.hidden=true;box.replaceChildren();note.textContent='';}panel.hidden=true;table.replaceChildren();status.textContent='';}
   function render(rows){
     for(const [key,title] of Object.entries(labels)){
       const ads=rows.filter(r=>r.name===key);
@@ -46,6 +104,7 @@
     if(params.get('campaign')!=='ya-my-recipes-202612')return;
     panel.hidden=false;status.textContent='Получаем расходы и подтверждения от ботов…';
     const current=revision;
+    void loadIntent(params,current,onAuth);
     try{
       const answer=await fetch('/api/dashboard/offer-comparison?'+params,{credentials:'same-origin',cache:'no-store'});
       if(current!==revision)return;

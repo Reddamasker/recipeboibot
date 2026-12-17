@@ -94,7 +94,12 @@ test('HTTP selected grocery save freezes version, rejects changed recipes, repla
   assert.equal(stale.code, 'RECIPE_CHANGED');
   const events = db.prepare("SELECT id,detail_json FROM product_events WHERE user_id=? AND event='workspace_saved'").all(a.user.id);
   assert.equal(events.length, 3);assert.equal(events.filter(event => event.id === 'workspace-' + save.operationId).length, 1);
-  assert.ok(events.every(event => Object.keys(JSON.parse(event.detail_json)).sort().join(',') === 'action,feature'));
+  assert.ok(events.every(event => {
+      const row=JSON.parse(event.detail_json), keys=Object.keys(row).sort().join(',');
+      return keys==='action,feature' || (keys==='action,feature,milestone' &&
+        ((row.milestone==='meal' && ['plan.add','plan.apply','plan.update'].includes(row.action)) ||
+         (row.milestone==='list' && row.action==='groceries.fromPlan')));
+    }));
   for (const table of ['provider_requests','recipe_engagement']) assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table+' WHERE user_id=?').get(a.user.id).n, 0);
 });
 

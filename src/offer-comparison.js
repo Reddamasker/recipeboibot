@@ -11,7 +11,12 @@ export const offers = [
   ['collection','1930051997016212840','17816067904','5844159960'],
   ['menu','1930051997016212841','17816067905','5844159959']
 ].flatMap(([name,text,image,group])=>[{name,id:text,group,format:'responsive'},{name,id:image,group,format:'image'}]);
-const ids=new Map(offers.map(row=>[row.id,row]));
+export const menuIntents=[
+  {name:'ready',id:'1930059309196114823',group:'5845264392',term:'menu-ready'},
+  {name:'planner',id:'1930059309196114824',group:'5845264468',term:'menu-planner'}
+];
+const spendAds=[...offers,...menuIntents];
+const ids=new Map(spendAds.map(row=>[row.id,row]));
 const since='2026-12-17';
 const dayMs=86400000;
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
@@ -19,7 +24,7 @@ const start=date=>Date.parse(date+'T00:00:00+03:00');
 const directUrl='https://api.direct.yandex.com/json/v5/reports';
 
 export function parseSpend(text) {
-  const values=Object.fromEntries(offers.map(({id})=>[id,{impressions:0,clicks:0,kopecks:0}]));
+  const values=Object.fromEntries(spendAds.map(({id})=>[id,{impressions:0,clicks:0,kopecks:0}]));
   const [header,...lines]=text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/);
   if(header!=='AdId\tImpressions\tClicks\tCost')throw Error('Incorrect columns');
   for(const line of lines){
@@ -61,9 +66,9 @@ export function spendReader({transport=fetch,token=config.yandexDirectToken,logi
     return result;
   };
 }
-const spend=spendReader();
+export const spend=spendReader();
 
-function linkedVisits(from,to,now){
+export function linkedVisits(from,to,now,menuOnly=false){
   // Read only approved campaign tags. Never send Yclid or any token to the browser.
   return db.prepare(`SELECT v.id, v.opened_at, COALESCE(v.campaign,'site-landing') AS source,
     json_extract(v.tags_json,'$.utm_content') AS ad,json_extract(v.tags_json,'$.utm_term') AS term,
@@ -77,7 +82,7 @@ function linkedVisits(from,to,now){
     AND json_extract(v.tags_json,'$.campaign_id')=? AND json_extract(v.tags_json,'$.campaign')=?
     AND json_extract(v.tags_json,'$.utm_source')='ya' AND json_extract(v.tags_json,'$.utm_medium')='cpc'
     AND json_extract(v.tags_json,'$.utm_campaign')='my_recipes_search_202612'
-    AND json_extract(v.tags_json,'$.utm_term') IN ('offer-video','offer-collection','offer-menu')
+    AND json_extract(v.tags_json,'$.utm_term') IN (${menuOnly?"'menu-ready','menu-planner'":"'offer-video','offer-collection','offer-menu'"})
     ORDER BY v.opened_at,v.id`).all(new Date(start(from)).toISOString(),new Date(start(to)+dayMs).toISOString(),now,String(collectionAd.id),collectionAd.slug);
 }
 

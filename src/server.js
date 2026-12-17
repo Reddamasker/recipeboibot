@@ -58,6 +58,7 @@ import { recordDirectLandingClick } from './landing-direct-links.js';
 import { taggedStartSnapshot } from './tagged-bot-starts.js';
 import { landingStartOutcomes } from './landing-start-outcomes.js';
 import { collectionAd, collectionStats } from './my-recipes-campaign.js';
+import { menuSnapshot, menuReport } from './menu-intents.js';
 import { offerReport } from './offer-comparison.js';
 import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters } from './campaign-journey.js';
 import { recordLandingHeatmap, landingHeatmapReport, landingHeatmapPreview } from './landing-heatmap.js';
@@ -72,7 +73,7 @@ import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from 
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
 import { createRecipeWorkspace } from './recipe-workspace.js';
 import { createRecipeCardStore } from './recipe-card.js';
-import { workspaceFeature } from './workspace-analytics.js';
+import { workspaceFeature, menuMilestone } from './workspace-analytics.js';
 import { isImportFailureOwner, importFailureReport, removeImportFailure } from './import-failures.js';
 import { createMiniAppHealth, isIphoneWebView } from './mini-app-health.js';
 
@@ -300,7 +301,7 @@ async function api(request, response, url) {
       if (!result.operation?.replayed) {
         const feature = workspaceFeature(input.action);
         recordProduct(user.id, 'workspace_saved', { id: `workspace-${input.operationId}`, step: feature === 'collections' ? 'collection' : 'other',
-          flowId: input.operationId, durationMs: Date.now() - started, detail: { feature, action: input.action } });
+          flowId: input.operationId, durationMs: Date.now() - started, detail: { feature, action: input.action, milestone: menuMilestone(input,result) } });
       }
       return json(response, 200, result);
     } catch (error) {
@@ -751,6 +752,11 @@ async function handleRequest(request, response) {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         return json(response, 200, maxFunnelSnapshot(url.searchParams.has('campaign') ? url.searchParams.get('campaign') : null));
       }
+      if (url.pathname === '/api/internal/menu-intents') {
+        if (request.method !== 'POST' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response,404,{error:'Не найдено'});
+        const input=await bodyJson(request,100000);
+        return json(response,200,menuSnapshot(input.visits,input.now));
+      }
       if (url.pathname === '/api/internal/campaign-journey') {
         if (request.method !== 'POST' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response,404,{error:'Не найдено'});
         const input=await bodyJson(request,100000);
@@ -884,6 +890,9 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
+        if (request.method === 'GET' && url.pathname === '/api/dashboard/menu-intents' && mainSite) {
+          return json(response,200,await menuReport(campaignJourneyFilters(url.searchParams)));
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/offer-comparison' && mainSite) {
           return json(response,200,await offerReport(campaignJourneyFilters(url.searchParams)));
         }

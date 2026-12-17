@@ -172,7 +172,33 @@ test('menu notes, optional meals and cooked use the private workspace API withou
     const events = db.prepare("SELECT id,flow_id,detail_json FROM product_events WHERE user_id=? AND event='workspace_saved'").all(a.user.id);
     assert.equal(events.length, 6); assert.equal(new Set(events.map(event => event.id)).size, 6);
     assert.ok(events.every(event => event.id === 'workspace-' + event.flow_id));
-    assert.ok(events.every(event => Object.keys(JSON.parse(event.detail_json)).sort().join(',') === 'action,feature'));
+    assert.ok(events.every(event => {
+      const row=JSON.parse(event.detail_json), keys=Object.keys(row).sort().join(',');
+      return keys==='action,feature' || (keys==='action,feature,milestone' &&
+        ((row.milestone==='meal' && ['plan.add','plan.apply','plan.update'].includes(row.action)) ||
+         (row.milestone==='list' && row.action==='groceries.fromPlan')));
+    }));
     assert.ok(events.every(event => !event.detail_json.includes('Личн') && !event.detail_json.includes('cooked') && !event.detail_json.includes('note')));
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test('menu experiment accepts committed recipe plans and nonempty lists, never notes, failures or replays', async()=>{
+  const a=account(), dish=createRecipe(a.user.id,{status:'ready',title:'Рис с луком',servings:2,
+    ingredients:[{name:'Рис',quantity:160,unit:'г'}],steps:[{text:'Сварить рис'}]});
+  const events=()=>db.prepare("SELECT detail_json FROM product_events WHERE user_id=? AND event='workspace_saved' ORDER BY rowid").all(a.user.id)
+    .map(r=>JSON.parse(r.detail_json).milestone).filter(Boolean);
+  await request(a,command(0,'plan.add',{date:'2026-12-19',kind:'note',note:'Встреча'}));
+  await request(a,command(1,'groceries.fromPlan',{}),422);
+  assert.deepEqual(events(),[]);
+  const add=command(1,'plan.add',{date:'2026-12-20',recipeId:dish.id,meal:'dinner'});
+  const data=await request(a,add);
+  await request(a,add);
+  assert.deepEqual(events(),['meal']);
+  const list=command(2,'groceries.fromPlan',{entryIds:[data.plan.find(row=>row.recipeId===dish.id).id]});
+  const saved=await request(a,list);
+  assert.ok(saved.groceries.items.length);
+  await request(a,list);
+  assert.deepEqual(events(),['meal','list']);
+  await request(a,command(3,'plan.apply',{entries:[{recipeId:dish.id,meal:'dinner',date:'2026-12-21'}]}));
+  assert.deepEqual(events(),['meal','list','meal']);
 });
