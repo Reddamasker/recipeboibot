@@ -3454,7 +3454,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         }
         const entries = { discover:['welcome','today','dish','find','products'], collection:['welcome','social'], 'meal-plan':['week','draft'] };
         if (entries[route.view]?.includes(input.entry)) route.entry = input.entry;
-        if (route.view === 'discover' && input.entry === 'catalog' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(input.dish || '')) {
+        if (route.view === 'discover' && input.entry === 'catalog' && typeof input.dish === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(input.dish)) {
           route.entry = 'catalog';
           route.dish = input.dish;
         }

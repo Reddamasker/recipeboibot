@@ -37,7 +37,7 @@ export function buildWebDocument(publicDir, { telegramSdk, botUsername, botPlatf
   });
   html = html.replace('</body>', `${deferred.join('\n')}\n</body>`);
   const bytes = Buffer.from(html);
-  return { bytes, gzip: gzipSync(bytes, { level: 9 }), scriptHashes: hashes.join(' ') };
+  return { bytes, gzip: gzipSync(bytes, { level: 9, memLevel: 6 }), scriptHashes: hashes.join(' ') };
 }
 
 export function acceptsGzip(header = '') {
