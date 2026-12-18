@@ -1,5 +1,6 @@
 import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
+import { readFamilyPrices } from './family-prices.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
@@ -447,6 +448,11 @@ async function api(request, response, url) {
       return json(response, 200, { reset: true });
     }
     return json(response, 404, { error: 'Не найдено' });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/family-menu/prices') {
+    if (!config.testContour) return json(response, 404, { error: 'Не найдено' });
+    const data = await readFamilyPrices(config.databasePath);
+    return data ? json(response, 200, data) : json(response, 503, { error: 'Цены временно недоступны' });
   }
   if (request.method === 'GET' && url.pathname === '/api/me') {
     const botUsername = config.botPlatform === 'max' ? config.maxBotUsername : config.testContour ? config.testBotUsername : 'Recipeboibot';

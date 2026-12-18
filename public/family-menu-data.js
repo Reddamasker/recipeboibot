@@ -1,6 +1,8 @@
 // Family-menu Product OS price snapshot, 18 December 2026. Amounts in kopecks.
 // A zero size denotes weight in grams. Recipe quantities are per portion.
 globalThis.FamilyMenuData = {
+  // Store indices are shared by the picker, saved plans and the price feed.
+  stores: ['Пятёрочка', 'Перекрёсток', 'Магнит', 'Дикси', 'Чижик', 'Светофор', 'Лента', 'Ашан', 'Метро', 'ВкусВилл', 'Азбука вкуса', 'Яндекс Лавка', 'Самокат'],
   items: {
     o: {"name":"Овсяные хлопья","unit":"г","split":0,"s":[{"size":500,"cost":9499,"label":"Геркулес Монастырский","u":"https://5ka.ru/product/khlopya-ovsyanye-russkiy-produkt-gerkules-monastyr--3421663/","age":"18.12.2026","min":2,"rate":8549},{"size":500,"cost":11299,"label":"Геркулес","u":"https://www.perekrestok.ru/product/khlopya-gerkules-ovsyanye-500g--4157124","age":"17.12.2026"}]},
     m: {"name":"Молоко","unit":"мл","split":1,"s":[{"size":1400,"cost":15999,"label":"Простоквашино 3,2%","u":"https://5ka.ru/product/moloko-prostokvashino-pasterizovannoe-3-2-bzmzh-1--4259100/","age":"18.12.2026","min":2,"rate":14498},{"size":1400,"cost":16499,"label":"Простоквашино 3,2%","u":"https://www.perekrestok.ru/product/moloko-prostokvashino-pitevoe-pasterizovannoe-3-2--4259100","age":"18.12.2026"}]},

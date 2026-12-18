@@ -1,0 +1,62 @@
+// Public, store-specific product pages. These are product IDs and pack rules,
+// never cached prices. read() must respect the site's Windows-1251 charset.
+const shopUrl = 'https://msk-dom.svetoforonline.ru/';
+const pantry = 'bakaleya-i-drugie-produkti/';
+const vegetables = pantry+'ovoshchi,-frukti,-suhofrukti/';
+const dairy = 'molochnaya-produktsiya/';
+const products = [
+  ['k','0001576',vegetables+'kapusta-svezhaya-bk,-ves.,-rossiya.htm',/^Капуста свежая б\/к/i],
+  ['a','0000555',vegetables+'yabloko-fasovannoe-sezonnoe,-kalibr-65-.htm',/^Яблоко фасованное сезонное/i],
+  ['u','0002909',vegetables+'luk-ves.-ot-2kg.htm',/^Лук вес.*от\s*2\s*кг/i],
+  ['w','0003020',vegetables+'morkov-ves-fas-ot-2-kg.htm',/^Морковь вес.*от\s*2\s*кг/i],
+  ['r','0139088',pantry+'bakaleya/krupi/krupnie-proizvoditeli-krupi/krupa-ris-shlifovanniy-1-s-gost-1-kg1.htm',/^Крупа рис шлифованный/i],
+  ['q','0139759',pantry+'bakaleya/makaronnie-izdeliya/makaronnie-izdeliya-tverdiy-znak-gruppa-a,-vs,-450g.htm',/^Макаронные изделия/i],
+  ['m','0136783',dairy+'moloko/moloko-pitevoe-ultrapasterizovannoe-s-asepticheskim-rozlivom-mdzh-3,2-bzmzh-1l.htm',/^Молоко питьевое/i],
+  ['s','0139606',dairy+'kislomolochnaya-produktsiya/tvorog-gost-mdzh-9,-500-g,-bzmzh-ooo-sirodel.htm',/^Творог ГОСТ/i],
+  ['y','0137248',dairy+'mestnie-proizvoditeli-molochnaya-pr-ya-markirovka1/smetana-ekomilk-mdzh-20-300-g-,-bzmzh-zao-ozeretskiy-molochniy-kombinat-ozeretskiy-molochniy-kombinat.htm',/^Сметана /i]
+];
+
+function extract(html, [k, sku, path, match]) {
+  const title = html.match(/<title>([^<]+?)\s+Купить в магазине СВЕТОФОР город Москва, ул\. Домодедовская, д\.7к1<\/title>/i);
+  if (!title) return;
+  const label = title[1].replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+  if (!match.test(label)) return;
+  // Limit parsing to this address. The same page also displays other stores.
+  const offer = html.match(/<div class="block_cena" itemprop="offers"[\s\S]{1,2500}?(?=<div class="cart">)/)?.[0];
+  if (!offer || !offer.includes('itemprop="priceCurrency" content="RUB"') ||
+      !/itemprop="availability" href="https?:\/\/schema\.org\/InStock"/.test(offer)) return;
+  const rubles = offer.match(/itemprop="price" content="(\d{1,6}\.\d{2})"/)?.[1];
+  const cost = Math.round(Number(rubles)*100);
+  if (!Number.isSafeInteger(cost) || cost<=0) return;
+  const text = offer.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  if (!text.includes('Артикул: '+sku+' ')) return;
+  const date = text.match(/Актуально на:\s*(\d{4}-\d{2}-\d{2})(?:\s|$)/)?.[1];
+  if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return;
+  const age = date.split('-').reverse().join('.');
+  const unit = text.match(/руб\.\/(кг|шт)\./)?.[1];
+  const stock = text.match(/В наличии:\s*([\d.,]+)\s*(кг|шт)\./);
+  if (!stock || stock[2]!==unit || !(Number(stock[1].replace(',','.'))>0)) return;
+  const row = {shop:5,k,cost,label,age,u:shopUrl+path};
+  if (unit==='кг') {
+    if (!['k','w','u','a'].includes(k)) return;
+    const min = label.match(/от\s*(\d+)\s*кг/i);
+    if (min) row.minQty = Number(min[1])*1000;
+    return {...row,size:0};
+  }
+  if (['k','w','u','a'].includes(k)) return;
+  const amount = label.match(/(\d+(?:[.,]\d+)?)\s*(кг|г|л)(?=[\s,.]|$)/i);
+  if (!amount || (k==='m')!==(amount[2].toLowerCase()==='л')) return;
+  const size = Number(amount[1].replace(',','.'))*(amount[2].toLowerCase()==='г'?1:1000);
+  if (!Number.isSafeInteger(size) || size<=0) return;
+  return {...row,size};
+}
+
+export async function specialPrices(read) {
+  const rows = [];
+  for (let i=0;i<products.length;i+=3) {
+    const results = await Promise.allSettled(products.slice(i,i+3).map(async product=>
+      extract(await read(shopUrl+product[2]),product)));
+    for (const result of results) if (result.status==='fulfilled' && result.value) rows.push(result.value);
+  }
+  return rows;
+}

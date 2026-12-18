@@ -31,7 +31,7 @@ test('both Mini Apps ship the family planner in the existing menu, before the wo
 });
 
 // Drive the shipped event handlers without a platform token or a DOM dependency.
-function ui({ platform='telegram', id=12, storage=new Map() }={}) {
+function ui({ platform='telegram', id=12, storage=new Map(), prices }={}) {
   const events=[], handlers={}, controls={}, back={};
   const empty = {focus(){},scrollIntoView(){},closest(){return this;},setAttribute(){}};
   const main={
@@ -41,7 +41,7 @@ function ui({ platform='telegram', id=12, storage=new Map() }={}) {
   };
   const ctx=vm.createContext({
     document:{addEventListener(){},removeEventListener(){}},
-    scrollTo(){}, scrollY:0,
+    scrollTo(){}, scrollY:0, URL,
     RecipePlatform:{sdk:{BackButton:{
       show(){back.visible=true;},hide(){back.visible=false;},
       onClick(fn){back.fn=fn;},offClick(fn){assert.equal(back.fn,fn);back.fn=null;}
@@ -55,13 +55,71 @@ function ui({ platform='telegram', id=12, storage=new Map() }={}) {
   });
   ctx.window=ctx;
   for (const name of ['family-menu-data.js','family-menu-engine.js','family-menu.js']) vm.runInContext(source(name),ctx);
-  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
+  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
   const click=(fm,props={})=>handlers.click({target:{closest:()=>({dataset:{fm,...props}})}});
   const advance=n=>{for(let i=0;i<n;i++)click('next');};
   const read=()=>JSON.parse(storage.get('family-menu:1:'+platform+':'+id));
   const input=(props)=>handlers.input({target:{dataset:{},checkValidity:()=>true,...props}});
   return {main,events,click,advance,input,back,destroy,controls,storage,read};
 }
+
+test('all 13 networks are selectable, while a failed feed keeps the menu, swaps and list usable without demo totals', () => {
+  const a=ui({prices:null});
+  assert.equal(a.main.innerHTML.match(/data-fm="shop"/g).length,13);
+  assert.match(a.main.innerHTML,/Выбрано 2 из 13/);
+  assert.match(a.main.innerHTML,/цены недоступны/i);
+  assert.doesNotMatch(a.main.innerHTML,/18\.12\.2026/);
+  a.click('all-shops');
+  assert.match(a.main.innerHTML,/Выбрано 13 из 13/);
+  a.click('all-shops');a.advance(1);
+  assert.match(a.controls['[role="alert"]'].textContent,/хотя бы один магазин/);
+  a.click('all-shops');a.advance(6);
+  assert.deepEqual(a.read().state.shops,Array.from({length:13},(_,i)=>i));
+  assert.equal(a.main.innerHTML.match(/data-fm="store"/g).length,13);
+  assert.match(a.main.innerHTML,/Нет итога/);
+  const plan=a.read().state.plan;
+  a.click('store',{i:'12'});
+  assert.equal(a.read().state.store,12);
+  a.click('store',{i:'13'});
+  assert.equal(a.read().state.store,12);
+  assert.deepEqual(a.read().state.plan,plan);
+  a.click('swap',{day:'1',i:'2'});
+  assert.match(a.main.innerHTML,/без сравнения цен/);
+  a.back.fn();
+  a.click('budget');
+  assert.doesNotMatch(a.main.innerHTML,/Расходы по дням|data-fm="cheaper"/);
+  a.click('groceries');
+  assert.match(a.main.innerHTML,/data-fm="check"/);
+  assert.doesNotMatch(a.main.innerHTML,/0,00 ₽|href="https:|18\.12\.2026/);
+  a.destroy();
+  const restored=ui({prices:null,storage:a.storage});
+  assert.equal(restored.read().state.store,12);
+  assert.equal(restored.main.dataset.page,'week');
+  restored.destroy();
+});
+
+test('shopping details keep the exact live product, price, URL and freshness without exposing invalid links', () => {
+  const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
+  const prices={asOf:new Date().toISOString(),region:'Москва',stores:[]};
+  const pack={label:'Хлопья 400 г',size:400,cost:2699,u:'https://shop.example/oats',age};
+  prices.stores[12]={name:'Самокат',items:{o:pack,
+    m:{...pack,label:'Молоко неизвестный объём',size:null},
+    s:{...pack,label:'Творог',age:'01.01.2000'},
+    e:{...pack,label:'Яйца',u:'javascript:alert(1)'}}};
+  const a=ui({prices});
+  a.click('shop',{i:'0'});a.click('shop',{i:'1'});a.click('shop',{i:'12'});
+  a.advance(6);
+  assert.deepEqual(a.read().state.shops,[12]);
+  a.click('groceries');
+  assert.match(a.main.innerHTML,/Хлопья 400 г/);
+  assert.match(a.main.innerHTML,/26,99 ₽/);
+  assert.ok(a.main.innerHTML.includes(age));
+  assert.match(a.main.innerHTML,/href="https:\/\/shop\.example\/oats"/);
+  assert.match(a.main.innerHTML,/Неизвестна фасовка/);
+  assert.match(a.main.innerHTML,/Цена устарела/);
+  assert.doesNotMatch(a.main.innerHTML,/javascript:|5ka\.ru|perekrestok\.ru/);
+  a.destroy();
+});
 
 test('family setup can skip and restore days, switch meals and synchronize the budget controls', () => {
   const a=ui();

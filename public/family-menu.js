@@ -1,10 +1,10 @@
 /* Family planner is a local draft, independent of the user's saved recipes and calendar. */
 (() => {
   'use strict';
-  const E = window.FamilyMenuEngine, D = window.FamilyMenuData;
-  if (!E || !D) return;
+  const engine = window.FamilyMenuEngine, D = window.FamilyMenuData;
+  if (!engine || !D) return;
   const { items, dishes, photos, minutes, guide } = D;
-  const { stores, days, menus } = E;
+  const { stores, days, menus } = engine;
   const fullDays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
   const groups = [
     ['Овощи и фрукты', 'atzwpuk'], ['Мясо и рыба', 'cf'], ['Молочные продукты и яйца', 'mesy'],
@@ -13,7 +13,7 @@
   const stepNames = ['Магазины', 'Семья', 'Расписание', 'Бюджет', 'Вкусы', 'Запасы'];
   const styles = [['any', 'Без разницы', 8], ['quick', 'Побыстрее', 1], ['simple', 'Попроще', 10], ['variety', 'Поразнообразнее', 11]];
   const rubles = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const price = cents => rubles.format(cents / 100) + ' ₽';
+  const price = cents => Number.isSafeInteger(cents) ? rubles.format(cents / 100) + ' ₽' : 'Нет цены';
   const qty = (n, unit) => n.toLocaleString('ru-RU') + ' ' + unit;
   const adjustment = diff => diff === 0 ? 'Сумма прежняя' : (diff < 0 ? '−' : '+') + price(Math.abs(diff));
   const copy = value => JSON.parse(JSON.stringify(value));
@@ -28,7 +28,8 @@
       const s = row?.state;
       if (!s || !countSlots(s.counts, false) || !s.counts.flat().some(Boolean) || !countSlots(s.plan, true) ||
           !valid(s.limit, 1, 999999) || !valid(row.adults, 1, 6) || !valid(row.kids, 0, 6 - row.adults) ||
-          !Array.isArray(s.shops) || !s.shops.includes(s.store) || !s.shops.every(i => valid(i, 0, stores.length - 1)) ||
+          !Array.isArray(s.shops) || !s.shops.includes(s.store) || new Set(s.shops).size!==s.shops.length ||
+          !s.shops.every(i => valid(i, 0, stores.length - 1)) ||
           !Array.isArray(s.excluded) || !s.excluded.every(k => Object.hasOwn(items, k)) ||
           !Object.entries(s.home).every(([k,n]) => Object.hasOwn(items,k) && valid(n,0,99999)) ||
           !Array.isArray(row.checked) || !row.checked.every(k => typeof k === 'string') ||
@@ -48,7 +49,8 @@
     const date = i => dates[i].toLocaleDateString('ru-RU', { day:'numeric', month:'long', timeZone:'UTC' });
     return (dates[0].getUTCMonth() === dates[6].getUTCMonth() ? dates[0].getUTCDate() : date(0)) + '–' + date(6);
   }
-  function mount(main, { me, esc, ico, num, leave }) {
+  function mount(main, { me, esc, ico, num, leave, prices }) {
+    const E = engine.withPrices(prices);
     const key = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id : '';
     const saved = key && restore(key);
     let st = saved?.state || E.fresh(), adults = saved?.adults ?? 2, kids = saved?.kids ?? 1;
@@ -69,7 +71,24 @@
     const tick = yes => `<span class="fm-tick" aria-hidden="true">${yes ? ico('check') : ''}</span>`;
     const photo = (n, cls = '') => `<img src="${esc(photos[n])}" alt="" class="${cls}" referrerpolicy="no-referrer">`;
     const cover = () => `<div class="fm-cover">${photo(11)}${photo(1)}${photo(7)}</div>`;
-    const note = '<p class="fm-fine">Цены для примера на 18.12.2026. В твоём магазине цены и наличие могут отличаться. Адрес не учитывается.</p>';
+    const {demo, date, region, availability} = E.info;
+    const priceScope = [region && esc(region), date].filter(Boolean).join(' · ');
+    const hasPrices = availability.some(a=>a.found || a.stale);
+    const caption = demo ? 'Пример на 18.12.2026' : !hasPrices ? 'Цены недоступны' : priceScope || 'Цены по магазинам';
+    const note = '<p class="fm-fine">' + (demo
+      ? 'Цены для примера на 18.12.2026 есть только у «Пятёрочки» и «Перекрёстка». Адрес не учитывается.'
+      : !hasPrices ? 'Сейчас цены недоступны. Меню и список покупок можно составить без расчёта стоимости.'
+      : (priceScope ? priceScope + '. ' : '') + 'Цена и наличие зависят от адреса. Данные старше семи дней в расчёт не входят.') + '</p>';
+    const shortStatus = b => b.status==='stale' ? 'Цены устарели' : b.status==='unavailable' ? 'Нет цен'
+      : b.missing ? b.found+' из '+b.required+' цен' : price(b.cost);
+    const sourceIssue = {size:'Неизвестна фасовка',unavailable:'Нет данных о товаре',price:'Нет цены',
+      date:'Дата цены не подтверждена',source:'Не подтверждён источник',stale:'Цена устарела'};
+    function coverageNote(b) {
+      if (!b.missing) return '';
+      const body = b.status==='unavailable' ? 'Для этой корзины нет цен.' :
+        'Актуальные цены есть у '+b.found+' из '+b.required+' позиций.' + (b.stale?' Устарело цен — '+b.stale+'.':'');
+      return `<p class="fm-shortfall">${body} Итог за неделю пока неизвестен.</p>`;
+    }
     function snapshot() {
       return { state:copy(st), adults, kids, week, checked:[...checked] };
     }
@@ -129,26 +148,48 @@
       return `<svg class="r-icon fm-setup-icon" viewBox="0 0 24 24" aria-hidden="true">${paths[kind]}</svg>`;
     };
     function setupShopMark(i) {
-      // Keep local marks in the application's palette, including in the offline preview.
+      // Local monochrome signs also work when the offline preview has no network.
       const petal = '<path fill="none" stroke="currentColor" stroke-width="4.3" d="M24 19 18.5 13.5A7.8 7.8 0 1 1 29.5 13.5Z"/>';
-      return `<span class="fm-mark"><svg viewBox="0 0 48 48" aria-hidden="true">${i===0 ?
-        '<circle cx="23" cy="26" r="19.7" fill="currentColor"/><path d="M34 14H17.2l-3.4 14.2C19 25 27 24.7 27 30c0 3-2.4 4.7-5.8 4.7-2.8 0-5.3-1.1-7.5-3.2l-3.2 4.7c2.6 2.7 6.6 4.2 10.6 4.2 7.2 0 12.2-4.1 12.2-10.8 0-5.6-4.5-9.3-11.9-8l.6-2.5h10.2Z" fill="white"/><path d="M22 12C25 3 35 1 46 2c-4 9-11 13-24 10Z" fill="currentColor" stroke="white" stroke-width="2.4"/>' :
-        [0,90,180,270].map(angle=>`<g transform="rotate(${angle} 24 24)">${petal}</g>`).join('')
-      }</svg></span>`;
+      const label = (name,size,y=32) => `<text x="24" y="${y}" fill="white" text-anchor="middle" font-family="ReviewInter,Arial,sans-serif" font-size="${size}" font-weight="900" letter-spacing="-1">${name}</text>`;
+      const square = '<rect x="3" y="3" width="42" height="42" rx="8"/>';
+      const circle = '<circle cx="24" cy="24" r="22"/>';
+      const marks = [
+        '<circle cx="23" cy="26" r="19.7"/><path d="M34 14H17.2l-3.4 14.2C19 25 27 24.7 27 30c0 3-2.4 4.7-5.8 4.7-2.8 0-5.3-1.1-7.5-3.2l-3.2 4.7c2.6 2.7 6.6 4.2 10.6 4.2 7.2 0 12.2-4.1 12.2-10.8 0-5.6-4.5-9.3-11.9-8l.6-2.5h10.2Z" fill="white"/><path d="M22 12C25 3 35 1 46 2c-4 9-11 13-24 10Z" stroke="white" stroke-width="2.4"/>',
+        [0,90,180,270].map(angle=>`<g transform="rotate(${angle} 24 24)">${petal}</g>`).join(''),
+        '<path d="M5 31V16Q5 6 15 6H42M43 17v15q0 10-10 10H6M15 31V17h3l6 8 6-8h3v14" fill="none" stroke="currentColor" stroke-width="5"/>',
+        circle+label('Д',29,33),
+        '<path d="M3 17q8 6 15 4C20 8 32 6 39 15l8 3-7 4C37 40 23 43 12 33L3 32l7-5z"/><circle cx="32" cy="16" r="3" fill="white"/><path d="M12 20q4 13 14 8l-3-7" fill="white"/>',
+        '<rect x="1" y="14" width="46" height="20" rx="10"/><g fill="white"><circle cx="10" cy="24" r="5.3"/><circle cx="24" cy="24" r="5.3"/><circle cx="38" cy="24" r="5.3"/></g>',
+        listBy(12,j=>`<ellipse cx="24" cy="9" rx="3.3" ry="7" transform="rotate(${30*j} 24 24)"/>`)+'<circle cx="24" cy="24" r="9" fill="white"/><circle cx="24" cy="24" r="7"/>',
+        '<path d="m2 32 21-9 12-14 3 7 9-2-6 7c-5 14-13 18-21 17l-12 5 9-10Z"/><circle cx="35" cy="19" r="2" fill="white"/><path d="m7 29 24-18-8 12Z" opacity=".6"/>',
+        '<rect x="0" y="9" width="48" height="30" rx="3"/>'+label('METRO',12,28),
+        '<path d="M2 9h8l8 22 5-15h7L20 40h-6ZM22 9h8l6 17 6-17h6L37 40h-5Z"/>',
+        square+label('АВ',22,31),
+        '<path d="M12 43c9-8 24-20 24-31 0-11-17-8-22 4-5 13 6 18 23 22M8 32l29-15" stroke="currentColor" fill="none" stroke-width="6" stroke-linecap="round"/>',
+        circle+'<path d="M32 17a11 11 0 1 0 0 14M26 24h15M37 18h8" stroke="white" stroke-width="5" fill="none" stroke-linecap="round"/>'
+      ];
+      return `<span class="fm-mark"><svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">${marks[i]}</svg></span>`;
     }
     function setupShops() {
       example ??= E.generate(E.fresh());
-      const shop = st.shops.length===1 ? st.shops[0] : 0;
-      const basket = E.basket(example,shop);
+      const shop = st.shops.includes(st.store) ? st.store : st.shops[0];
+      const basket = shop===undefined ? null : E.basket(example,shop);
+      const showPrice = basket && !basket.missing;
+      const selection = st.shops.length;
       return `<aside class="fm-example">
           <div class="fm-example-food">${[0,5,11,9,10,7].map(n=>photo(n)).join('')}</div>
-          <div><small>Пример на троих</small><strong>${basket.missing?'Меню на неделю':price(basket.cost)+' за неделю'}</strong>
-          <p>${stores[shop]} · 21 приём пищи</p></div>
+          <div><small>Пример на троих</small><strong>${showPrice?price(basket.cost)+' за неделю':'Меню и список покупок'}</strong>
+          <p>${showPrice?stores[shop]+' · 21 приём пищи':'7 дней · 21 приём пищи'}</p></div>
         </aside>` +
-        question('Где покупаешь продукты?', 'Выбери один магазин или оба, чтобы сравнить стоимость покупок на неделю.') +
-        `<div class="fm-setup-grid fm-shops">${stores.map((shop, i) => button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong>`+tick(st.shops.includes(i)),
-          'fm-tile', `data-i="${i}" ${selected(st.shops.includes(i))}`)).join('')}</div>
-         <p class="fm-shop-state" aria-live="polite">${['Выбери хотя бы один магазин','Посчитаем покупки в одном магазине','Сравним две корзины для одного меню'][st.shops.length]}</p>` + note;
+        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. У каждой сети указано, сколько цен доступно.') +
+        `<div class="fm-choose-all"><strong aria-live="polite">Выбрано ${selection} из ${stores.length}</strong>
+          ${button('all-shops',selection===stores.length?'Снять выбор':'Выбрать все','fm-text')}</div>
+        <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
+          const info = availability[i];
+            const text = !info.missing ? 'Все цены' : info.found ? `${info.found} из ${info.required} цен` : info.stale ? 'Устарели' : 'Нет цен';
+          return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong><small>${text}</small>`+tick(st.shops.includes(i)),
+            'fm-tile', `data-i="${i}" ${selected(st.shops.includes(i))}`);
+        }).join('')}</div>` + note;
     }
     function setupPeople() {
       const n = household();
@@ -191,7 +232,9 @@
         <div class="fm-range-label"><span>500 ₽</span><span>30 000 ₽+</span></div>
         <div class="fm-flex fm-amount-options">${[4000,5900,8000].map(n => button('limit',qty(n,'₽'),'fm-chip',`data-i="${n}" ${selected(st.limit===n)}`)).join('')}</div>
         <aside class="fm-tip">${ico('basket')}<div><strong>${range(week)} · ${portions(sum(st.counts.flat()))}</strong>
-        <p>Учтём целые упаковки, продукты из дома и обе закупки.</p></div></aside>`;
+          <p>${st.shops.some(i=>availability[i].found)
+            ? 'Учтём запасы дома и обе закупки. Проверим бюджет, если найдём цены на все продукты.'
+            : 'По выбранным магазинам нет актуальных цен. Меню и список будут доступны без расчёта стоимости.'}</p></div></aside>`;
     }
     function setupAverage() {
       if (!valid(st.limit,1,999999)) return 'Введи сумму в рублях';
@@ -236,22 +279,38 @@
         <p><span>${stepNames[step]}</span>Шаг ${step+1} из ${stepNames.length}</p>
         </div>${[setupShops,setupPeople,setupMeals,setupLimit,setupTaste,setupHome][step]()}`;
     }
+    function storeOptions() {
+      return `<div class="fm-store-options">${st.shops.map(i => {
+        const b = E.basket(st,i);
+        return button('store',setupShopMark(i)+`<span>${stores[i]}</span><b>${shortStatus(b)}</b>`+tick(i===st.store),
+          'fm-store-option',`data-i="${i}" ${selected(st.store===i)}`);
+      }).join('')}</div>`;
+    }
     function shopSummary() {
       const current = E.basket(st,st.store);
-      const balance = st.limit * 100 - current.cost;
-      return `<div class="fm-grid fm-totals">${st.shops.map(i => {
-        const b = E.basket(st,i);
-        return button('store',`<span>${stores[i]}</span><strong>${b.missing?'Нет цены':price(b.cost)}</strong>`,
-          'fm-store',`data-i="${i}" ${selected(st.store===i)}`);
-      }).join('')}</div>
-      ${current.missing ? '<p class="fm-warning">Нет цены на часть продуктов. Сравнить полные корзины пока нельзя.</p>' :
-        `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`}
-      <p class="fm-caption">Пример на 18.12.2026 · цены зависят от адреса</p>`;
+      const balance = current.missing ? null : st.limit * 100 - current.cost;
+      const selection = st.shops.length>2 ? `<p class="fm-store-count">Магазины · ${st.shops.length}</p>` + storeOptions() :
+        `<div class="fm-grid fm-totals">${st.shops.map(i => {
+          const b = E.basket(st,i);
+          return button('store',`<span>${stores[i]}</span><strong>${shortStatus(b)}</strong>`,
+            'fm-store',`data-i="${i}" ${selected(st.store===i)}`);
+        }).join('')}</div>`;
+      const breakdown = current.missing ?
+        coverageNote(current) + `<details class="fm-price-gaps"><summary>Без актуальной цены · ${current.required-current.found}${ico('down')}</summary>
+          ${current.rows.filter(row=>row.missing).map(row=>`<p>${esc(items[row.k].name)} · ${sourceIssue[row.issue]}</p>`).join('')}</details>` :
+        `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`;
+      return selection + breakdown + `<p class="fm-caption">${caption}</p>`;
     }
     function storePills() {
+      if (st.shops.length>2) {
+        const b = E.basket(st);
+        return `<details class="fm-switch-shop" data-open="shops"><summary>${setupShopMark(st.store)}
+          <span><small>Магазины · ${st.shops.length}</small><strong>${stores[st.store]}</strong></span>
+          <b>${shortStatus(b)}</b>${ico('down')}</summary>${storeOptions()}</details>`;
+      }
       return `<div class="fm-chains" aria-label="Стоимость недели по магазинам">${st.shops.map(i => {
         const b = E.basket(st,i);
-        return button('store',`<span>${stores[i]}</span><b>${b.missing?'Нет цены':price(b.cost)}</b>`,
+        return button('store',`<span>${stores[i]}</span><b>${shortStatus(b)}</b>`,
           'fm-chain',`data-i="${i}" ${selected(st.store===i)}`);
       }).join('')}</div>`;
     }
@@ -263,21 +322,21 @@
         ${button('swap',art('swap'),'fm-swap',`${key} title="Заменить блюдо" aria-label="Заменить — ${fullDays[index]}, ${menus[j]}"`)}</article>`;
     }
     function offerLink() {
-      return st.shops.length===2 && chosenBaskets().every(b=>!b.missing && !b.empty)
+      return st.shops.length>=2 && chosenBaskets().every(b=>!b.missing && !b.empty && b.required>0)
         ? button('offer','<span><strong>Семейный доступ</strong><small>349 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
     function weekView() {
       const dates = weekDates(week), b = E.basket(st), shares = E.mealShares(st);
-      const balance = st.limit*100-b.cost;
+      const balance = b.missing ? null : st.limit*100-b.cost;
       const active = b.rows.filter(r=>r.remaining>0).length;
-      const budget = b.missing ? '<strong>Нет цены</strong><small>Проверить продукты</small>' :
+      const budget = b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Цены на ${b.found} из ${b.required} позиций</small>` :
         `<span>Бюджет</span><strong>${qty(st.limit,'₽')}</strong>
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
       return storePills() +
         `<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
         ${button('groceries',`<span>${num(active,['продукт','продукта','продуктов'])}</span><strong>Список покупок</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
-        <div class="fm-week-note"><span>Цены на 18.12.2026 · пример</span>
+        <div class="fm-week-note"><span>${caption}</span>
         ${button('calendar',ico('calendar')+'Выбрать день'+ico('down'),'fm-calendar-button','aria-expanded="false" aria-controls="fm-weekdays"')}</div>
         <div id="fm-weekdays" class="fm-days" hidden>${dates.map((date,i)=>button('day',`<small>${days[i]}</small><strong>${date.getUTCDate()}</strong>`,'',
           `data-i="${i}" aria-label="${fullDays[i]}, ${date.getUTCDate()}"`)).join('')}</div>` +
@@ -291,7 +350,7 @@
       const top = `<div class="fm-cost-card"><h2 class="fm-title">${range(week)}</h2><p>${portions(sum(st.counts.flat()))} на неделю</p>${shopSummary()}</div>`;
       return top +
         `<section class="fm-cost-card fm-breakdown"><h3>Две закупки</h3>
-          ${b.missing?'':`<div><span>Сейчас</span><strong>${price(b.a)}</strong></div><div><span>К пятнице</span><strong>${price(b.b)}</strong></div>`}
+          ${b.missing?'<p class="fm-fine">Проверь, что нужно купить сейчас и к пятнице, в списке покупок.</p>':`<div><span>Сейчас</span><strong>${price(b.a)}</strong></div><div><span>К пятнице</span><strong>${price(b.b)}</strong></div>`}
           ${button('groceries','К списку покупок'+ico('chevron'),'fm-text')}</section>` +
         (rec ? `<aside class="fm-saving"><h3>На ${price(rec.save)} дешевле</h3><p>${days[rec.i]}, ужин · ${esc(dishes[st.plan[rec.i][2]][0])} → ${esc(dishes[rec.meal][0])}</p>
           ${button('cheaper','Сравнить замену'+ico('chevron'),'fm-text')}</aside>` : '') +
@@ -324,13 +383,15 @@
       const candidate = copy(st); candidate.plan[day][meal] = id;
       return st.shops.map(i=>{
         const a = E.basket(st,i), b = E.basket(candidate,i);
-        return { shop:stores[i], amount:b.cost, diff:b.cost-a.cost, missing:a.missing || b.missing, i };
+        const missing = a.missing || b.missing;
+        return { shop:stores[i], amount:shortStatus(b), diff:missing ? null : b.cost-a.cost, missing, i };
       });
     }
     function swap() {
       const old = st.plan[day][meal];
       const choices = E.choices(st,day,meal).filter(id=>id!==old);
-      return question(fullDays[day]+' · '+menus[meal].toLowerCase(), `Сейчас — ${esc(dishes[old][0])}. Рядом с каждым блюдом — разница в цене за неделю для магазина «${stores[st.store]}».`) +
+      const help = E.basket(st).missing ? 'Замена доступна без сравнения цен.' : `Рядом с блюдами — разница в цене за неделю для магазина «${stores[st.store]}».`;
+      return question(fullDays[day]+' · '+menus[meal].toLowerCase(), `Сейчас — ${esc(dishes[old][0])}. ${help}`) +
         (choices.map(id=>{
           const amounts = changePreview(id), current = amounts.find(r=>r.i===st.store);
           return button('target',photo(id)+`<span><strong>${esc(dishes[id][0])}</strong><small>${minutes[id]} мин · ${current.missing?'нет цены':adjustment(current.diff)}</small></span>`+tick(id===target),
@@ -339,26 +400,31 @@
     }
     function previewAmounts() {
       if (target===null) return '';
-      return '<h3>Неделя после замены</h3>' + changePreview(target).map(row=>
-        `<div><span>${row.shop}</span><strong>${row.missing?'Нет цены':price(row.amount)}</strong><small class="${row.diff<0?'less':'more'}">${row.missing?'':adjustment(row.diff)}</small></div>`).join('');
+      const rows = changePreview(target).sort((a,b)=>Number(b.i===st.store)-Number(a.i===st.store));
+      return '<h3>Неделя после замены</h3>' + rows.map(row=>
+        `<div><span>${row.shop}</span><strong>${row.amount}</strong><small class="${row.diff<0?'less':'more'}">${row.missing?'':adjustment(row.diff)}</small></div>`).join('');
     }
     function purchaseId(row, part) {
       return [st.store,part,row.k,part ? row.next : row.first].join('-');
     }
     function shoppingRow(row) {
-      const {k,pack = {},required,used,remaining,excess,missing} = row;
+      const {k,pack = {},required,used,remaining,excess,missing,issue} = row;
       const item = items[k], n = trip ? row.next : row.first, cost = trip ? row.b : row.a;
       const label = pack.size ? `${n} × ${qty(pack.size,item.unit)}` : qty(n,item.unit);
       const id = purchaseId(row,trip), done = checked.has(id);
-      const source = /^https:\/\/(?:5ka\.ru|(?:www\.)?perekrestok\.ru)\//.test(pack.u)
-        ? `<a href="${esc(pack.u)}" target="_blank" rel="noopener noreferrer">Цена в магазине</a>` : '';
+      const source = pack.u ? `<a href="${esc(pack.u)}" target="_blank" rel="noopener noreferrer">${esc(new URL(pack.u).hostname.replace(/^www\./,''))}</a>` : '';
+      const shown = missing ? issue==='stale'?'Устарела':'Нет цены' : price(cost);
+      const packUnit = pack.size===0 ? '1 кг' : pack.size ? qty(pack.size,item.unit) : '';
+      const amount = pack.cost && (!issue || issue==='stale' || issue==='size') ?
+        `<p>${issue==='stale'?'Было ':''}${price(pack.cost)}${packUnit?' за '+packUnit:''}${pack.min?' · от '+pack.min+(pack.size?' шт.':' кг')+' по '+price(pack.rate):''}</p>` : '';
       return `<article class="fm-product">
         ${button('check',tick(done)+`<span>${esc(item.name)}<small>${label}</small></span>`,'fm-check',`data-key="${esc(id)}" ${selected(done)}`)}
-        <details data-open="${k}"><summary aria-label="${esc(item.name)} — ${missing?'нет цены':price(cost)}. Подробнее">${missing?'Нет цены':price(cost)}${ico('down')}</summary>
+        <details data-open="${k}"><summary aria-label="${esc(item.name)} — ${shown}. Подробнее">${shown}${ico('down')}</summary>
           <div class="fm-line-detail"><strong>${esc(pack.label || item.name)}</strong>
-            <p>На неделю нужно ${qty(required,item.unit)}${used?', дома есть '+qty(used,item.unit):''}. Докупить ${qty(remaining,item.unit)}${excess?', останется '+qty(excess,item.unit):''}.</p>
-            ${missing?'':`<p>${price(pack.cost)} за ${pack.size?qty(pack.size,item.unit):'1 кг'}${pack.min?' · от '+pack.min+(pack.size?' шт.':' кг')+' по '+price(pack.rate):''}</p>`}
-            ${source}${pack.age?' · '+esc(pack.age):''}</div>
+              <p>На неделю нужно ${qty(required,item.unit)}${used?', дома есть '+qty(used,item.unit):''}. Не хватает ${qty(remaining,item.unit)}.${excess?' После покупки останется '+qty(excess,item.unit)+'.':''}</p>
+              ${pack.minQty?`<p>Минимальный вес покупки — ${qty(pack.minQty,item.unit)}.</p>`:''}
+            ${amount}${issue?`<p class="fm-line-issue">${sourceIssue[issue]}. В расчёт не включено.</p>`:''}
+            ${source}${pack.age?(source?' · ':'')+esc(pack.age):''}</div>
         </details></article>`;
     }
     function shopping() {
@@ -366,7 +432,7 @@
       const rows = b.rows.filter(r=>trip ? r.next : r.first);
       const done = rows.filter(r=>checked.has(purchaseId(r,trip))).length;
       const atHome = b.rows.filter(r=>r.used);
-      return storePills() +
+      return storePills() + coverageNote(b) +
         `<div class="fm-trips">${[b.a,b.b].map((v,i)=>button('trip',`<span>${i?'К пятнице':'Сейчас'}</span>${b.missing?'':`<strong>${price(v)}</strong>`}`,'',`data-i="${i}" ${selected(trip===i)}`)).join('')}</div>
         ${rows.length?`<div class="fm-shopping-progress"><p aria-live="polite">Куплено ${done} из ${rows.length}</p><progress value="${done}" max="${rows.length}"></progress></div>`:'<p class="fm-info">Для этой закупки ничего не нужно.</p>'}
         ${groups.map(([name,keys])=>{
@@ -407,6 +473,11 @@
       const markup = ({setup,week:weekView,recipe,swap,groceries:shopping,budget:budgetView,offer})[page]();
       main.dataset.page = page;
       main.innerHTML = header() + `<section class="fm-panel">${markup}${storageFailed ? '<p class="fm-fine">Браузер не сохранил эту неделю. Она доступна до закрытия страницы.</p>':''}</section>` + footer();
+        if (page==='budget' && st.shops.length>2) {
+          const options = main.querySelector('.fm-store-options');
+          const active = options?.querySelector?.('[aria-pressed=true]');
+          if (active) options.scrollTop=active.offsetTop-(options.clientHeight-active.offsetHeight)/2;
+        }
       if (reset) {
         window.scrollTo(0,0);
       } else {
@@ -547,8 +618,13 @@
         case 'back': return back();
         case 'cancel': return cancelSetup();
         case 'next': return nextStep();
+        case 'all-shops':
+          st.shops=st.shops.length===stores.length ? [] : stores.map((_,idx)=>idx);
+          if (!st.shops.includes(st.store)) st.store=0;
+          break;
         case 'shop':
-          st.shops = st.shops.includes(i) ? st.shops.filter(n=>n!==i) : [...st.shops,i].sort();
+          if (!valid(i,0,stores.length-1)) return;
+          st.shops = st.shops.includes(i) ? st.shops.filter(n=>n!==i) : [...st.shops,i].sort((a,b)=>a-b);
           if (!st.shops.includes(st.store)) st.store = st.shops[0] ?? 0;
           break;
         case 'add': case 'subtract': return setCount(field, fm==='add'?1:-1);
@@ -587,7 +663,14 @@
           title?.focus({preventScroll:true});title?.scrollIntoView({block:'start'});return;
         }
         case 'week': case 'budget': case 'groceries': return openSection(fm);
-        case 'store': st.store=i; remember(); break;
+        case 'store': {
+          if (!st.shops.includes(i)) return;
+          const dropdown = main.querySelector('.fm-switch-shop');
+          if (dropdown) dropdown.open=false;
+          st.store=i; remember();
+          if (dropdown?.scrollIntoView) dropdown.scrollIntoView({block:'nearest'});
+          break;
+        }
         case 'edit':
           returnSettings=page;
           if (page==='week') weekScroll=window.scrollY;

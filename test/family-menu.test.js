@@ -9,6 +9,104 @@ import '../public/family-menu-engine.js';
 
 const { fresh, basket, generate, choices, pickDinner } = globalThis.FamilyMenuEngine;
 const { items, dishes, photos, guide, minutes } = globalThis.FamilyMenuData;
+const { stores, withPrices } = globalThis.FamilyMenuEngine;
+const now = Date.UTC(2026,11,18,12);
+function feed() {
+  const all = Object.fromEntries(Object.entries(items).map(([k,item])=>[k,{...item.s[0],age:'18.12.2026'}]));
+  return {region:'Москва',asOf:'2026-12-18T12:00:00Z',stores:stores.map((name,i)=>({name,items:i===12?all:{}}))};
+}
+
+test('real prices are isolated between mounts and drive every calculation including generation and replacements', () => {
+  assert.deepEqual(stores,['Пятёрочка','Перекрёсток','Магнит','Дикси','Чижик','Светофор','Лента','Ашан','Метро','ВкусВилл','Азбука вкуса','Яндекс Лавка','Самокат']);
+  const data=feed(), st=fresh();
+  assert.deepEqual(st.shops,[0,1]);
+  st.shops=stores.map((_,i)=>i);
+  for (const product of Object.values(data.stores[12].items)) {
+    product.cost*=2;
+    if (product.rate) product.rate*=2;
+  }
+  const live=withPrices(data,now);
+  data.stores[12].items={};
+  const original=live.basket(st,12);
+  assert.equal(original.status,'complete');
+  // Loose goods are rounded to the kopeck for each trip after multiplying.
+  assert.equal(original.cost,1233690);
+  assert.equal(live.basket(st,0).cost,null);
+  assert.equal(basket(st,12).status,'unavailable');
+  const next=live.generate({...st,limit:11800});
+  assert.equal(next.store,12);
+  assert.equal(live.basket(next).cost,1120416);
+  const share=live.mealShares(next).flat().reduce((a,b)=>a+b,0);
+  assert.equal(share,live.basket(next).cost);
+  const suggestion=live.pickDinner(next);
+  assert.ok(suggestion.save>0);
+  const changed=structuredClone(next);
+  changed.plan[suggestion.i][2]=suggestion.meal;
+  assert.equal(share-live.basket(changed).cost,suggestion.save);
+  assert.equal(withPrices(null,now).basket(next).cost,null);
+  assert.equal(withPrices(data,now).basket(next).cost,null);
+  assert.equal(live.basket(next).cost,share);
+  assert.equal(withPrices(undefined,now).basket(st,0).cost,616846);
+  for (const shops of [[12,12],[13],[-1],['0'],[],[...st.shops,12]]) {
+    assert.throws(()=>live.generate({...st,shops}),/Выберите магазин/);
+  }
+});
+
+test('partial and dated feeds retain missing items, discard unsafe values and never produce comparisons', () => {
+  const data=feed(), st={...fresh(),shops:[12],store:12};
+  const catalogue=data.stores[12].items;
+  delete catalogue.m;
+  catalogue.y.size=null;
+  catalogue.o.cost=0;
+  catalogue.s.u='http://example.test/curd';
+  catalogue.w.age='10.12.2026';
+  catalogue.p.age='11.12.2026';
+  catalogue.u.age='31.11.2026';
+  catalogue.a.age='19.12.2026';
+  const live=withPrices(data,now);
+  const b=live.basket(st), row=k=>b.rows.find(row=>row.k===k);
+  assert.equal(b.status,'partial');
+  assert.equal(b.found,b.required-7);
+  assert.equal(b.stale,1);
+  assert.deepEqual([b.a,b.b,b.cost],[null,null,null]);
+  assert.equal(row('m').issue,'unavailable');
+  assert.equal(row('y').issue,'size');
+  assert.equal(row('y').first+row('y').next,row('y').remaining);
+  assert.equal(row('o').issue,'price');
+  assert.equal(row('s').issue,'source');
+  assert.equal(row('s').pack.u,'');
+  assert.equal(row('w').issue,'stale');
+  assert.equal(row('p').issue,null);
+  assert.equal(row('u').issue,'date');
+  assert.equal(row('a').issue,'date');
+  assert.equal(live.mealShares(st),null);
+  assert.equal(live.pickDinner(st),null);
+  assert.deepEqual(live.generate(st).plan,st.plan);
+  const old=withPrices(feed(),Date.UTC(2026,11,25,21)).basket(st);
+  assert.equal(old.status,'stale');
+  assert.equal(old.stale,old.required);
+  data.stores[12].name=stores[0];
+  assert.equal(withPrices(data,now).basket(st).status,'unavailable');
+  const offline=withPrices(null,now);
+  for (const {k,required} of b.rows) st.home[k]=required;
+  assert.equal(offline.basket(st).cost,0);
+  assert.equal(offline.basket(st).required,0);
+});
+
+test('loose goods respect minimum order grams after deducting pantry stock', () => {
+  const data=feed(), st={...fresh(),shops:[12],store:12};
+  Object.assign(data.stores[12].items.u,{size:0,cost:3790,minQty:2000,min:undefined,rate:undefined});
+  const live=withPrices(data,now);
+  const onion=()=>live.basket(st).rows.find(row=>row.k==='u');
+  st.home.u=onion().required-250;
+  const line=onion();
+  assert.equal(line.first+line.next,2000);
+  assert.equal(line.excess,1750);
+  assert.equal(line.a+line.b,7580);
+  st.home.u+=250;
+  assert.equal(onion().a+onion().b,0);
+  assert.equal(onion().excess,0);
+});
 
 test('family fixture has local photos, executable recipes and two sourced prices per item', () => {
   assert.equal(Object.keys(items).length, 21);

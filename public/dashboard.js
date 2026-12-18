@@ -529,7 +529,7 @@ function renderProductAnalytics(data) {
     }) : [];
     table('Умный план на неделю',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],plannerRows,
       interactions?.smartPlanSince?'Сбор с '+new Date(interactions.smartPlanSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый показ связан с началом того же действия. Подтверждение недели учитывается в строке «Применить план», перенос продуктов — в строке «Добавить покупки из меню».':'Данные планировщика для этой версии платформы недоступны.');
-    const familyLabels={family_setup:'Открыть настройки семьи',family_plan:'От настроек до готовой недели',family_generate:'Рассчитать меню',family_swap:'Заменить блюдо',family_recipe:'Открыть рецепт',family_budget:'Разобрать бюджет недели',family_instructions:'Открыть шаги приготовления',family_groceries:'Показать покупки',family_check:'Изменить отметку покупки',family_offer:'Посмотреть семейный тариф'};
+    const familyLabels={family_prices:'Загрузить цены магазинов',family_setup:'Открыть настройки семьи',family_plan:'От настроек до готовой недели',family_generate:'Рассчитать меню',family_swap:'Заменить блюдо',family_recipe:'Открыть рецепт',family_budget:'Разобрать бюджет недели',family_instructions:'Открыть шаги приготовления',family_groceries:'Показать покупки',family_check:'Изменить отметку покупки',family_offer:'Посмотреть семейный тариф'};
     const familyRows=interactions?.familyMenuSince ? Object.entries(familyLabels).map(([kind,label])=>{
       const r=interactions.kinds[kind];
       return [label,r.started,r.matchedVisible,r.cancelled,r.errors,seconds(r.visibleTiming.p50),seconds(r.visibleTiming.p95)];

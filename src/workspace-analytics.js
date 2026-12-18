@@ -3,7 +3,7 @@
 export const workspaceFeatures = Object.freeze(['collections', 'meal_plan', 'groceries']);
 export const workspaceClientEvents = Object.freeze(['workspace_view', 'workspace_action', 'workspace_interaction']);
 const plannerKinds = ['smart_plan_preview', 'smart_plan_redo', 'smart_plan_replace', 'smart_plan_add', 'smart_plan_remove'];
-const familyKinds = ['family_setup', 'family_plan', 'family_generate', 'family_swap', 'family_groceries', 'family_check', 'family_offer', 'family_recipe', 'family_budget', 'family_instructions'];
+const familyKinds = ['family_prices', 'family_setup', 'family_plan', 'family_generate', 'family_swap', 'family_groceries', 'family_check', 'family_offer', 'family_recipe', 'family_budget', 'family_instructions'];
 const previewOutcomes = Object.freeze(['started', 'visible', 'cancelled', 'error']);
 export const workspaceInteractionOutcomes = Object.freeze({
   ...Object.fromEntries([...plannerKinds, ...familyKinds].map(kind => [kind, previewOutcomes])),
