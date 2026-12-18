@@ -38,6 +38,7 @@ db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('photo_impor
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('workspace_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('workspace_interactions_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('smart_plan_since',?)").run(new Date().toISOString());
+db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('family_menu_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('app_entry_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_filters_since',?)").run(new Date().toISOString());
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('catalog_generation_since',?)").run(new Date().toISOString());
@@ -53,6 +54,7 @@ export const productTrackingSince = () => db.prepare("SELECT value FROM product_
 export const workspaceTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_since'").get().value;
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
 const smartPlanTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='smart_plan_since'").get().value;
+const familyMenuTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_menu_since'").get().value;
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('import_queue_since',?)").run(new Date().toISOString());
 if(picksEnabled)db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('picks_since',?)").run(new Date().toISOString());
 let writeFailures = 0;
@@ -249,7 +251,7 @@ export function validProductReport(value, { legacy = false } = {}) {
   const safe = (v,k='') => {
     if (v===null) return true;
     if (typeof v==='number') return numeric(v);
-    if (typeof v==='string') return ['platform','trackingSince','smartPlanSince','catalogSince','lastEvent','date','step','event','versions','code','version'].includes(k) && v.length<80;
+    if (typeof v==='string') return ['platform','trackingSince','smartPlanSince','familyMenuSince','catalogSince','lastEvent','date','step','event','versions','code','version'].includes(k) && v.length<80;
     if (Array.isArray(v)) return v.length<=100 && v.every(x=>safe(x,k));
     if (v&&typeof v==='object') return Object.entries(v).every(([key,x])=> !/user_id|subject|detail_json|flow_id|token|secret/.test(key)&&safe(x,key));
     return false;
@@ -522,7 +524,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
   const forwardGuide={trackingSince:db.prepare("SELECT value FROM product_analytics_metadata WHERE key='forward_guide_since'").get().value,
     opened:countUsers(guideEvents,'step_submit'),visible:countUsers(guideEvents,'screen_view'),errors:countUsers(guideEvents,'client_error'),
     p95:percentile(guideEvents.filter(r=>r.event==='screen_view' && Number.isInteger(r.duration_ms)).map(r=>r.duration_ms),.95)};
-  return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
+  return { platform: config.botPlatform, trackingSince: productTrackingSince(), welcomePaths, welcomeGoals, forwardGuide, appEntry, workspace:workspaceReport(events, workspaceTrackingSince(), workspaceInteractionsTrackingSince(), smartPlanTrackingSince(), familyMenuTrackingSince()), latency:requestLatencyReport(events), steps:stepRows.filter(r=>steps.includes(r.step)), welcomeSteps:stepRows.filter(r=>welcomeSteps.includes(r.step)), errors:[...errorGroups.values()].sort((a,b)=>b.count-a.count).slice(0,50), timing:{visible:timing(visible),preview:timing(events.filter(r=>r.event==='request_preview_visible')),delivered:timing(delivered)}, quality, reasons,
     provider:{calls:provider.length,errors:provider.filter(r=>r.status!=='ok').length,input:provider.reduce((n,r)=>n+r.input_units,0),output:provider.reduce((n,r)=>n+r.output_units,0),complete:provider.filter(r=>r.usage_complete).length},
     imports:groupStatuses(imports),videoNutrition,photoImports,notifications:groupStatuses(notifications), trialReminders:trialReminderReport(cohort,campaign,at), trialDigest:trialDigestReport(cohort,campaign), checkout,retention,catalog,catalogBenefits,catalogFilters,chatCatalog,catalogSearch,...(recipePicks?{recipePicks}:{}),
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail,

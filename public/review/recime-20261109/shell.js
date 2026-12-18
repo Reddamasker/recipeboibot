@@ -1132,11 +1132,21 @@
     return showReferenceCard(recipe,options);
   };
   render=async function(){ui.disposePlanner?.();ui.disposePlanner=null;const params=new URLSearchParams(location.search);let view=params.get('view');
+    ui.disposeFamily?.();ui.disposeFamily=null;
     if(view!=='discover'){
       if(ui.chatPending && ui.catalogRevision===ui.chatPending){ui.catalogRevision++;ui.catalogBusy=false;ui.catalogBrowse=false;}
       ui.chatFlow=null;ui.chatRetry=null;
     }
     const visit=beginWelcome(params);
+    if(view==='family-menu'){
+      window.ImportFailuresView?.clear();root.classList.remove('import-failures');
+      ui.section='family-menu';ui.detailRevision++;ui.navigation=null;
+      setMarkup('<main class="fm" aria-label="Семейное меню"></main>');
+      const leave=()=>{setRoute({view:'meal-plan'},{replace:true});void render();resetPageScroll();};
+      if(!window.FamilyMenu){toast('Не удалось загрузить семейное меню. Попробуй ещё раз.');leave();return;}
+      ui.disposeFamily=window.FamilyMenu.mount(root.querySelector('.fm'),{me:state.me,ico,esc,num,leave});
+      return;
+    }
     if(view==='discover'&&!params.has('recipe')&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(params.get('chatRef')||'')){
       return chatDiscovery(params.get('chatRef'),/^[a-z0-9_-]{1,100}$/i.test(params.get('dish')||'')?params.get('dish'):null,params.get('generated')==='1');
     }
@@ -1222,6 +1232,7 @@
     case 'plan-settings':if(await canEdit())choiceDialog('Моё меню',[{label:'Перейти к этой неделе',run:()=>{ui.week=0;planner();}},{label:'Умный план на неделю',run:autoPlan},{label:'Продукты из выбранной недели',run:groceriesFromPlan}]);break;
     case 'plan-add':if(await canEdit())choosePlanRecipe(el.dataset.date||null);break;
     case 'plan-magic':if(await canEdit())autoPlan();break;
+    case 'family-menu':setRoute({view:'family-menu'});await render();resetPageScroll();break;
     case 'plan-shopping':case 'plan-groceries':if(await canEdit())groceriesFromPlan();break;
     case 'plan-tip-dismiss':ui.planTipDismissed=true;try{localStorage.setItem('recipe-menu-swipe-tip:'+state.me.id,'hidden');}catch{}planner();break;
     case 'plan-type':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry)planForm(entry,null,{mode:entry.kind==='note'||!entry.recipeAvailable?'type':undefined});}break;
