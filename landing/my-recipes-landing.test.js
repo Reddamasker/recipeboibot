@@ -15,7 +15,7 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.match(html, /name="yandex-metrika-counter" content="114158743"/);
   assert.equal((html.match(/<h1\b/g) || []).length, 1);
-  assert.equal((html.match(/data-messenger-picker/g) || []).length, 5);
+  assert.equal((html.match(/data-messenger-picker/g) || []).length, 10);
   assert.match(html, /data-messenger-picker="catalog">Открыть все 1&nbsp;000\+ рецептов/);
   assert.doesNotMatch(html, /href="\/recipes"/);
   assert.ok(html.includes('data-catalog-link href="https://t.me/Recipeboibot?start=catalog"'));
@@ -25,9 +25,11 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
   const items = JSON.parse(readFileSync('src/dinner-catalog.json','utf8'))
     .concat(JSON.parse(readFileSync('src/cuisine-catalog.json','utf8')));
   assert.doesNotMatch(html, /href="\/recipes\//);
-  const links = [...html.matchAll(/href="#start" data-recipe="([a-z0-9-]+)"/g)];
-  assert.deepEqual(links.map(match => match[1]), ['pasta-tomato','baked-syrniki','jp-salmon-teriyaki','ru-olivier','apple-charlotte-kefir']);
-  for (const [,id] of links) {
+  const cards = [...html.matchAll(/<a class="(?:print pasta|example)" href="#start" data-messenger-picker aria-label="[^"]*Открыть бота">\s*(?:<div>)?<img[^>]*src="\/assets\/dinner\/([a-z0-9-]+)\.jpg"/g)];
+  assert.deepEqual(cards.map(match => match[1]), ['pasta-tomato','baked-syrniki','jp-salmon-teriyaki','ru-olivier','apple-charlotte-kefir']);
+  assert.equal((html.match(/class="get-recipe">Открыть бота/g) || []).length, 4);
+  assert.doesNotMatch(html, /data-recipe=|recipe-choice|Получить рецепт|Забери рецепт|Получить в (?:MAX|Telegram)/i);
+  for (const [,id] of cards) {
     assert.ok(html.includes('/assets/dinner/' + id + '.jpg'));
     if (id !== 'pasta-tomato') assert.ok(items.some(item => item.id === id), id);
   }
@@ -39,8 +41,8 @@ test('standalone landing has valid local assets, targets, offers and recipe exam
 });
 
 test('MAX precedes Telegram in every picker and in the final links', () => {
-  const groups = [...html.matchAll(/<div class="(?:platforms|receive)">([\s\S]*?)<\/div>/g)];
-  assert.equal(groups.length, 4);
+  const groups = [...html.matchAll(/<div class="platforms">([\s\S]*?)<\/div>/g)];
+  assert.equal(groups.length, 3);
   for (const [,group] of groups) {
     assert.deepEqual([...group.matchAll(/data-landing-platform="(\w+)"/g)].map(m => m[1]), ['max','telegram']);
   }
@@ -60,7 +62,7 @@ test('both messenger links work before analytics loads and keep the original tra
   assert.doesNotMatch(preview, /<script\b|<a\b[^>]*href=|yandex-metrika-counter|https:\/\/(t\.me|max\.ru)/i);
   assert.match(preview, /script-src 'none'/);
   assert.match(preview, /id="landing"/);
-  assert.equal((preview.match(/data-recipe=/g) || []).length, 5);
+  assert.equal((preview.match(/class="(?:print pasta|example)"/g) || []).length, 5);
   for (const file of ['landing-metrika.js','landing-metricool.js']) {
     assert.ok(files['metrics.js'].includes("import('/my-recipes/" + file + "')"));
     assert.ok(files[file].includes("location.pathname !== '/my-recipes/'"));
@@ -102,76 +104,45 @@ test('Yandex map frame advertises clickmap support without sending a view, repla
   }
 });
 
-test('a card requests only the chosen dish and messenger, ignores stale replies and allows retry', async () => {
-  const element = (dataset = {}) => ({
-    dataset, classList: { toggle() {} }, setAttribute() {},
-    removeAttribute(key) { delete this[key]; },
-    addEventListener(name, fn) { this[name] = fn; },
-    querySelector(key) { return this[key] ||= element(); }
-  });
-  const cards = [...html.matchAll(/data-recipe="([^"]+)"/g)].map(([, recipe]) => element({recipe}));
-  const picker = element(), choice = picker.querySelector('.recipe-choice');
-  picker.showModal = () => { picker.open = true; };
-  const close = () => { picker.open = false; picker.close(); };
-  const buttons = ['telegram', 'max'].map(landingPlatform => element({landingPlatform}));
-  choice.querySelectorAll = () => buttons;
-  const document = {
-    visibilityState: 'visible', getElementById: () => picker, querySelectorAll: () => cards,
-    dispatchEvent() {}
-  };
-  const requests = [], opened = [], events = [];
-  const sessionId = 'a'.repeat(32), flowId = 'b'.repeat(32);
-  const window = { addEventListener() {}, recipeLandingVisitId: flowId,
-    RecipeAnalytics: {sessionId, event: name => events.push(name), flushBeforeNavigate() {}} };
-  const location = {search: '?campaign=ad1&utm_term=private', assign: url => opened.push(url)};
-  const fetch = (path, options) => new Promise(resolve => requests.push({
-    path, options, body: JSON.parse(options.body),
-    reply: url => resolve({ ok: true, json: async () => ({url, flowId}) })
-  }));
-  new Script(files['page.js']).runInNewContext({
-    document, window, location, fetch, performance, URLSearchParams, URL, Event, AbortController, setTimeout, clearTimeout
-  });
-  const tap = el => el.click({isTrusted: true, preventDefault() {}});
-  const token = '?start=ch_m_' + 't'.repeat(24);
-  for (const card of cards) for (const button of buttons) {
-    tap(card);
-    assert.equal(requests.length, opened.length);
-    const result = tap(button);
-    await tap(button);
-    assert.equal(requests.length, opened.length + 1);
-    const {path, options, body, reply} = requests.at(-1), platform = button.dataset.landingPlatform;
-    assert.equal(path, '/api/catalog-handoff');
-    assert.equal(options.headers['x-catalog-request'], '1');
-    assert.deepEqual(body, {flowId, sessionId, campaign: 'ad1', recipeId: card.dataset.recipe, platform, visible: true});
-    const url = (platform === 'max' ? 'https://max.ru/id500912857935_bot' : 'https://t.me/Recipeboibot') + token;
-    reply(url);
-    await result;
-    assert.equal(opened.at(-1), url);
-    assert.equal(choice.querySelector('.continue').href, url);
-    close();
+test('five examples reuse the general picker without a transfer, even after the full catalog picker', () => {
+  for (const name of ['page.js','metrics.js']) {
+    assert.doesNotMatch(files[name], /catalog-handoff|catalog_save_intent|recipe-picker-open|recipeLandingVisitId|ch_m_|catalog_platform_selected/);
   }
-  tap(cards[0]);
-  const stale = tap(buttons[0]);
-  close();
-  assert.equal(requests.at(-1).options.signal.aborted, true);
-  tap(cards[1]);
-  requests.at(-1).reply('https://t.me/Recipeboibot' + token);
-  await stale;
-  const failed = tap(buttons[0]);
-  requests.at(-1).reply('https://example.org/Recipeboibot' + token);
-  await failed;
-  assert.equal(opened.length, 10);
-  assert.equal(events.at(-1), 'catalog_handoff_error');
-  assert.equal(choice.querySelector('.continue').hidden, true);
-  assert.equal(buttons[0].disabled, false);
-  const retry = tap(buttons[1]);
-  requests.at(-1).reply('https://max.ru/id500912857935_bot' + token);
-  await retry;
-  assert.equal(opened.length, 11);
-  assert.equal(events.at(-1), 'catalog_handoff_ready');
+  const element = (dataset = {}) => ({
+    dataset, addEventListener(name, fn) { this[name] = fn; },
+    setAttribute(name, value) { this[name] = value; }
+  });
+  const links = [...html.matchAll(/<a [^>]*data-messenger-picker(?:="([^"]+)")?[^>]*>/g)]
+    .map(([tag, value]) => Object.assign(element({messengerPicker:value || ''}), {tag}));
+  const examples = links.filter(link => /class="(?:print pasta|example)"/.test(link.tag));
+  assert.equal(examples.length, 5);
+  const general = {}, catalog = {};
+  const picker = Object.assign(element(), {
+    querySelector: name => ({'.general-choice':general, '.catalog-choice':catalog})[name],
+    showModal() { this.open = true; }, close() { this.open = false; }
+  });
+  const document = { visibilityState:'visible', getElementById: () => picker,
+    querySelectorAll: selector => { assert.equal(selector,'[data-messenger-picker]'); return links; } };
+  new Script(files['page.js']).runInNewContext({document});
+  const tap = el => el.click({preventDefault() {}});
+  for (const card of examples) {
+    tap(links.find(link => link.dataset.messengerPicker === 'catalog'));
+    assert.equal(picker['aria-labelledby'], 'catalog-title');
+    assert.equal(catalog.hidden, false);
+    picker.close();
+    tap(card);
+    assert.equal(picker.open, true);
+    assert.equal(picker['aria-labelledby'], 'picker-title');
+    assert.equal(general.hidden, false);
+    assert.equal(catalog.hidden, true);
+    picker.close();
+  }
+  document.visibilityState = 'hidden';
+  tap(examples[0]);
+  assert.equal(picker.open, false);
 });
 
-test('card report isolates attributed, external, mature visits and counts confirmed outcomes only once', () => {
+test('historical card report isolates attributed, external, mature visits and counts confirmed outcomes only once', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(`

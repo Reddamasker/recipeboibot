@@ -41,15 +41,19 @@ test('my-recipes uses a separate map and the real Direct tags, without registeri
  assert.equal(db.prepare('SELECT campaign FROM landing_visits WHERE id=?').get(direct).campaign,null);
  const open={...click(direct),version,section:'recipes',target:'catalog'};
  const choose={...click(direct),version,section:'picker',target:'recipe_max'};
- const events=[event(direct,{version,depth:93}),open,choose];
+ const examples=['pasta','syrniki','salmon','olivier','charlotte'].map(section=>({...click(direct),version,section,target:'open'}));
+ const platforms=['max','telegram'].map(target=>({...click(direct),version,section:'picker',target}));
+ const events=[event(direct,{version,depth:93}),open,choose,...examples,...platforms];
  recordLandingHeatmap({events},{internal:true}); recordLandingHeatmap({events},{userAgent:'YandexBot'});
  assert.equal(landingHeatmapReport(params).since,null);
  recordLandingHeatmap({events});recordLandingHeatmap({events});
  recordLandingHeatmap({events:[event(other,{version}),event(organic,{version}),event(wrongSlug,{version}),event(direct,{version,layout:'desktop'}),event(direct),click(direct)]});
  const report=landingHeatmapReport(params);
- assert.ok(report.since);assert.equal(report.visits,1);assert.equal(report.clicks,2);
+ assert.ok(report.since);assert.equal(report.visits,1);assert.equal(report.clicks,9);
  assert.equal(report.scroll[9].visits,1);assert.equal(report.sections.hero,'.hero');
- assert.deepEqual(report.points.map(p=>p.target).sort(),['catalog','recipe_max']);
+ assert.deepEqual(report.points.map(p=>p.section+'/'+p.target).sort(),[
+  'charlotte/open','olivier/open','pasta/open','picker/max','picker/recipe_max','picker/telegram','recipes/catalog','salmon/open','syrniki/open'
+ ]);
  assert.equal(landingHeatmapReport(filters('all')).sections.hero,'.lp-hero');
  params.set('campaign','all');assert.equal(landingHeatmapReport(params).visits,4);
  params.set('campaign','heat-a');assert.throws(()=>landingHeatmapReport(params),{status:400});
