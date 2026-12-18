@@ -1,0 +1,68 @@
+// Separate from public catalog visits, bot accounts and personal subscriptions.
+import { db } from './db.js';
+import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
+import { familyCheckoutMode } from './family-checkout.js';
+
+const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error'];
+const validId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const mode=familyCheckoutMode();
+const counters={writeFailures:0};
+if(mode) {
+  db.exec(`CREATE TABLE IF NOT EXISTS family_web_events (
+    mode TEXT NOT NULL, visit TEXT NOT NULL, action TEXT NOT NULL, duration_ms INTEGER,
+    attempt INTEGER NOT NULL, dropped INTEGER NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY(mode,visit,action));
+    CREATE TABLE IF NOT EXISTS product_analytics_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
+    .run('family_web_since_'+mode,new Date().toISOString());
+}
+export function recordFamilyWebEvent(event) {
+  if(!mode || mode!==familyCheckoutMode() || !event || typeof event!=='object' ||
+     Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped'].includes(k)))return false;
+  const {visit,action,duration,attempt,dropped}=event;
+  if(typeof visit!=='string' || !validId.test(visit) || !actions.includes(action) ||
+     !Number.isSafeInteger(attempt) || attempt<1 || attempt>3 ||
+     !Number.isSafeInteger(dropped) || dropped<0 || dropped>actions.length ||
+     !(duration===null || (action==='calculated' && Number.isSafeInteger(duration) && duration>=0 && duration<=86400000)))return false;
+  try {
+    db.prepare('INSERT OR IGNORE INTO family_web_events VALUES(?,?,?,?,?,?,?)')
+      .run(mode,visit,action,duration,attempt,dropped,new Date().toISOString());
+    return true; // An acknowledged retry must not be sent again.
+  } catch {
+    counters.writeFailures++;
+    throw Object.assign(Error('Временно не удалось записать событие'),{status:503});
+  }
+}
+
+function timing(values) {
+  values.sort((a,b)=>a-b);
+  const percentile=p=>values[Math.ceil(values.length*p)-1]??null;
+  return {samples:values.length,p50:percentile(.5),p95:percentile(.95)};
+}
+export function familyWebReport(at=new Date().toISOString()) {
+  if(!mode || mode!==familyCheckoutMode())return null;
+  const trackingSince=db.prepare('SELECT value FROM product_analytics_metadata WHERE key=?').get('family_web_since_'+mode)?.value;
+  if(!trackingSince || at<trackingSince)return null;
+  const events=db.prepare(`SELECT visit,action,duration_ms,attempt,dropped FROM family_web_events
+    WHERE mode=? AND created_at BETWEEN ? AND ?`).all(mode,trackingSince,at);
+  const visits=Object.fromEntries(actions.map(k=>[k,0])), losses=new Map(), calculation=[];
+  let retries=0;
+  for(const row of events){
+    if(!actions.includes(row.action))continue;
+    visits[row.action]++;
+    if(row.attempt>1)retries++;
+    losses.set(row.visit,Math.max(losses.get(row.visit)||0,row.dropped));
+    if(row.action==='calculated' && row.duration_ms!==null)calculation.push(row.duration_ms);
+  }
+  // These are order counts, independent of client telemetry. No browser key or
+  // account identity is read into the web event store, even after redemption.
+  const orders=db.prepare(`SELECT o.created_at,o.paid_at,o.claimed_at FROM family_web_orders o
+    LEFT JOIN users u ON o.user_id=u.id WHERE o.mode=? AND o.created_at BETWEEN ? AND ?
+    AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition}))`)
+    .all(mode,trackingSince,at,...analyticsExcludedIds);
+  const paid=orders.filter(o=>o.paid_at && o.paid_at>=o.created_at && o.paid_at<=at);
+  return {trackingSince,preview:mode==='preview'?1:0,visits,calculation:timing(calculation),
+    created:orders.length,paid:paid.length,claimed:paid.filter(o=>o.claimed_at && o.claimed_at>=o.paid_at && o.claimed_at<=at).length,
+    confirmation:timing(paid.map(o=>Date.parse(o.paid_at)-Date.parse(o.created_at))),
+    retries,dropped:[...losses.values()].reduce((a,b)=>a+b,0),writeFailures:counters.writeFailures};
+}

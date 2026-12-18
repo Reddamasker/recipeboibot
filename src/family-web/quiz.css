@@ -1,0 +1,162 @@
+/* Family questionnaire. The landing's dialog defaults belong to the example reader. */
+#family-quiz{--fq-pad:30px;--fq-bg:#f9f7fb;--fq-shadow:0 3px 12px #36213908;background:var(--fq-bg);color:var(--ink);border:0;border-radius:28px;width:min(560px,calc(100% - 32px));height:min(846px,calc(100dvh - 44px));max-width:none;max-height:none;overflow:hidden;padding:0;box-shadow:0 26px 90px #22142d40;font:15px/1.42 Inter,Arial,sans-serif}
+#family-quiz::backdrop{background:#251a30a8;backdrop-filter:blur(5px)}
+#family-quiz .fq-shell{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+#family-quiz :is(button,input,select){font-family:inherit}
+#family-quiz :is(button,input,select,summary,a):focus-visible{outline-offset:2px;outline:2px solid #96345a}
+#family-quiz h2{font:700 clamp(23px,5.9vw,29px)/1.16 Inter,Arial,sans-serif;letter-spacing:-.043em;outline:none}
+#family-quiz h3{margin:22px 0 11px;font-size:18px;line-height:1.24;letter-spacing:-.03em}
+#family-quiz .fq-top{padding:16px var(--fq-pad) 10px}
+#family-quiz .fq-heading,#family-quiz .fq-stage,#family-quiz .fq-between,#family-quiz .fq-row,#family-quiz .fq-switch,#family-quiz .fq-counter,#family-quiz .fq-main,#family-quiz .fq-split,#family-quiz summary,#family-quiz .fq-network,#family-quiz .fq-meal{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#family-quiz .fq-heading{display:grid;grid-template-columns:40px 1fr 40px;text-align:center}
+#family-quiz .fq-heading b{font-size:20px;letter-spacing:-.035em;color:var(--berry)}
+#family-quiz .fq-round{width:40px;height:40px;display:grid;place-items:center;background:white;border-radius:50%;box-shadow:0 3px 12px #3621390b}
+#family-quiz .fq-progress{display:flex;gap:5px;margin:14px 0 9px}
+#family-quiz .fq-progress i{height:6px;flex:1;background:#e8dfed;border-radius:10px}
+#family-quiz .fq-progress .active{background:linear-gradient(110deg,#962e50,#c87088)}
+#family-quiz .fq-stage,#family-quiz .fq-between{font-size:13px;font-weight:600}
+#family-quiz .fq-stage span,#family-quiz .fq-muted,#family-quiz small,#family-quiz .fq-sub,#family-quiz .fq-fine{color:var(--muted)}
+#family-quiz .fq-body{min-height:0;padding:13px var(--fq-pad) 22px;overscroll-behavior:contain;overflow:auto;scrollbar-width:thin;scrollbar-color:#d7c8db transparent;scroll-padding-block:14px}
+#family-quiz .fq-bottom{background:var(--fq-bg);padding:10px var(--fq-pad) 22px;box-shadow:0 -6px 16px #39244706;position:relative}
+#family-quiz .fq-main{width:100%;min-height:58px;justify-content:center;line-height:1.2;font-size:17px;font-weight:700;letter-spacing:-.018em;border-radius:18px;color:white;background:linear-gradient(105deg,#943951,var(--berry) 60%,#b14d69);box-shadow:0 8px 18px #92274a23;padding:14px 10px}
+#family-quiz .fq-main:disabled{opacity:.55;box-shadow:none}
+#family-quiz .fq-main svg,#family-quiz summary svg{width:17px;height:17px}
+#family-quiz [role=alert]{padding:0 0 10px;color:#962947;font-weight:600;font-size:14px}
+#family-quiz .fq-sub{font-size:15px;letter-spacing:-.012em;margin:8px 0 18px}
+#family-quiz .fq-fine{font-size:13px;margin-top:16px}
+#family-quiz .fq-link{color:var(--berry);font-weight:650;min-height:34px}
+#family-quiz .fq-sample,#family-quiz .fq-note{display:flex;align-items:center;gap:13px;background:#fcf1f5;border:1px solid #e8c1cf;border-radius:18px;padding:12px 14px;font-size:14px}
+#family-quiz .fq-sample{margin:0 0 22px}
+#family-quiz .fq-sample>div:first-child{width:54px;height:64px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr);gap:1px;border-radius:11px;overflow:hidden;flex:none}
+#family-quiz .fq-sample img{width:100%;height:100%;object-fit:cover;min-height:0;min-width:0}
+#family-quiz .fq-sample strong{display:block;font-size:17px;letter-spacing:-.025em}
+#family-quiz .fq-sample small{font-size:12px;color:var(--berry);font-weight:700}
+#family-quiz .fq-sample span{font-size:13px;color:var(--muted)}
+#family-quiz .fq-stores,#family-quiz .fq-pairs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}
+#family-quiz .fq-tile,#family-quiz .fq-chip,#family-quiz .fq-card,#family-quiz .fq-pantry details,#family-quiz .fq-plan{background:white;border:1px solid var(--line);border-radius:17px;box-shadow:var(--fq-shadow)}
+#family-quiz .fq-tile{position:relative;display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:center;line-height:1.2;min-height:99px;font-size:13px;padding:10px 3px;text-align:center;letter-spacing:-.02em}
+#family-quiz .fq-tile small{font-size:11px;letter-spacing:0}
+#family-quiz .fq-tick{position:absolute;display:none;place-items:center;background:var(--berry);color:#fff;border-radius:50%;height:18px;width:18px;right:5px;top:5px}
+#family-quiz .fq-tick svg{width:13px;height:13px;stroke-width:2.6}
+#family-quiz .fq-tile[aria-pressed=true]{border-color:var(--berry);box-shadow:inset 0 0 0 1px var(--berry)}
+#family-quiz .fq-tile[aria-pressed=true] .fq-tick{display:grid}
+#family-quiz .fq-mark{height:38px;width:38px;display:grid;place-items:center;border:1px solid #efeaf2;background:#fff;border-radius:12px}
+#family-quiz .fq-mark svg{fill:currentColor;stroke:none;width:29px;height:29px}
+#family-quiz .fq-note{margin-top:20px;align-items:flex-start;line-height:1.45}
+#family-quiz .fq-note>svg{margin-top:1px;width:21px;height:21px;color:var(--berry)}
+#family-quiz .fq-note strong{color:var(--deep)}
+#family-quiz .fq-note p{margin:4px 0 0;font-size:14px}
+#family-quiz .fq-card{padding:0 16px}
+#family-quiz .fq-card>*+*{border-top:1px solid var(--line)}
+#family-quiz .fq-row,#family-quiz .fq-switch{min-height:64px;width:100%;font-size:15px;text-align:left;font-weight:650;letter-spacing:-.02em}
+#family-quiz .fq-switch i{width:47px;height:28px;padding:3px;border-radius:20px;background:#d8cee1;flex:none}
+#family-quiz .fq-switch i:before{display:block;content:'';height:22px;width:22px;border-radius:50%;background:white;box-shadow:0 2px 6px #3025371f}
+#family-quiz .fq-switch[aria-checked=true] i{background:var(--berry)}
+#family-quiz .fq-switch[aria-checked=true] i:before{margin-left:auto}
+#family-quiz .fq-counter{gap:4px}
+#family-quiz .fq-counter button{width:38px;height:38px;background:var(--lav);font-size:23px;border-radius:13px;color:var(--berry)}
+#family-quiz .fq-counter output{text-align:center;width:26px;font-size:18px;font-weight:700}
+#family-quiz .fq-family{margin:32px 0;text-align:center}
+#family-quiz .fq-kicker{font-size:12px;letter-spacing:.08em;font-weight:650;text-transform:uppercase}
+#family-quiz .fq-family .fq-counter{justify-content:center;gap:20px;margin-block:8px}
+#family-quiz .fq-family output{width:70px;font-size:58px;line-height:1.28;color:var(--berry)}
+#family-quiz .fq-family button{width:54px;height:54px;background:white;border-radius:50%;box-shadow:0 2px 8px #3621390d;font-size:30px}
+#family-quiz .fq-family p,#family-quiz .fq-money p{font-size:14px;color:var(--muted)}
+#family-quiz .fq-days,#family-quiz .fq-presets{display:flex;gap:6px}
+#family-quiz .fq-chip{padding:10px 13px;font-size:14px;border-radius:13px;font-weight:600;min-height:42px}
+#family-quiz .fq-chip[aria-pressed=true]{background:var(--pink);border-color:var(--berry);color:var(--deep)}
+#family-quiz .fq-days .fq-chip,#family-quiz .fq-presets .fq-chip{flex:1;padding:8px 0}
+#family-quiz .fq-meal{justify-content:flex-start;min-height:44px}
+#family-quiz .fq-meal span{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);color:transparent}
+#family-quiz .fq-meal[aria-pressed=true] span{background:var(--berry);box-shadow:none;color:white}
+#family-quiz .fq-money{margin:35px 0;text-align:center}
+#family-quiz .fq-money label{display:inline-flex;align-items:center;gap:8px;color:var(--berry);font-size:clamp(34px,10vw,46px);line-height:1.15;letter-spacing:-.04em;font-weight:700;border-bottom:2px dashed #d9afbe;margin:0 auto 10px}
+#family-quiz input{font:inherit;color:inherit;min-width:0;appearance:textfield}
+#family-quiz input::-webkit-inner-spin-button,#family-quiz input::-webkit-outer-spin-button{appearance:none;margin:0}
+#family-quiz #fq-limit{width:3.85em;border:0;text-align:center;letter-spacing:inherit;background:transparent;padding:0}
+#family-quiz .fq-money svg{width:18px;height:18px;color:var(--muted)}
+#family-quiz #fq-range{display:block;width:100%;height:38px;margin:0;background:transparent;appearance:none;cursor:pointer}
+#family-quiz #fq-range::-webkit-slider-runnable-track{height:9px;border-radius:10px;background:linear-gradient(to right,var(--berry) var(--amount),#e6ddec var(--amount))}
+#family-quiz #fq-range::-webkit-slider-thumb{appearance:none;width:29px;height:29px;margin-top:-10px;background:white;border-radius:50%;border:4px solid var(--berry);box-shadow:0 3px 11px #a4415c28}
+#family-quiz #fq-range::-moz-range-track{height:9px;border-radius:8px;background:#e6ddec}
+#family-quiz #fq-range::-moz-range-progress{height:9px;background:var(--berry)}
+#family-quiz #fq-range::-moz-range-thumb{width:21px;height:21px;background:white;border-radius:50%;border:4px solid var(--berry)}
+#family-quiz .fq-presets{margin:24px 0 30px}
+#family-quiz .fq-pairs{grid-template-columns:repeat(2,minmax(0,1fr))}
+#family-quiz .fq-flavours .fq-tile{padding:0 0 11px;gap:10px;overflow:hidden}
+#family-quiz .fq-flavours img{width:100%;height:clamp(62px,10dvh,100px);object-fit:cover}
+#family-quiz .fq-stove .fq-tile{min-height:77px;gap:8px}
+#family-quiz .fq-stove .fq-tile>svg{width:26px;height:26px;color:var(--berry)}
+#family-quiz .fq-chips{display:flex;flex-wrap:wrap;gap:8px}
+#family-quiz summary{list-style:none;padding:14px 0;cursor:pointer;font-weight:650;font-size:15px}
+#family-quiz summary::-webkit-details-marker{display:none}
+#family-quiz summary:after{content:none}
+#family-quiz details[open] summary svg{transform:rotate(180deg)}
+#family-quiz .fq-pantry details{padding:0 15px;margin-bottom:10px}
+#family-quiz .fq-stock{display:grid;grid-template-columns:1fr 82px 26px;gap:9px;min-height:55px;align-items:center;font-size:14px;border-top:1px solid var(--line);font-weight:600}
+#family-quiz .fq-stock input{border-radius:11px;padding:8px 7px;font-size:16px;text-align:right;background:var(--fq-bg);border:1px solid var(--line)}
+#family-quiz .fq-stock input:invalid{border-color:var(--berry)}
+#family-quiz .fq-stock span{color:var(--muted);font-size:13px;font-weight:400}
+#family-quiz .fq-total{background:#f1ebf6;border-radius:20px;padding:16px 18px;font-size:14px}
+#family-quiz .fq-network{justify-content:flex-start;font-weight:650}
+#family-quiz .fq-total .fq-mark{width:31px;height:31px;border-radius:10px}
+#family-quiz .fq-total .fq-mark svg{width:23px;height:23px}
+#family-quiz .fq-store-select{display:grid;grid-template-columns:32px minmax(0,1fr) 18px;gap:5px;align-items:center;background:white;border-radius:12px;padding:3px 8px;position:relative}
+#family-quiz .fq-store-select select{background:transparent;border:0;height:40px;margin:0;padding:0 23px 0 0;font-size:14px;font-weight:600;grid-column:2/4;text-overflow:ellipsis}
+#family-quiz .fq-store-select>svg{position:absolute;right:9px;pointer-events:none}
+#family-quiz .fq-total>strong,#family-quiz .fq-plan strong{display:block;color:var(--deep);font-size:clamp(28px,8vw,36px);line-height:1.15;letter-spacing:-.04em;margin:10px 0 5px}
+#family-quiz .fq-excess{color:#932640;font-weight:700}
+#family-quiz .fq-total small{display:block;margin-top:8px;font-size:12px}
+#family-quiz .fq-split{margin:12px 0 0;padding-top:12px;border-top:1px solid #dcd0e5;font-size:13px;flex-wrap:wrap}
+#family-quiz .fq-dish{display:flex;align-items:center;gap:12px;padding:11px 0;line-height:1.25}
+#family-quiz .fq-dish img{width:68px;height:68px;border-radius:14px;object-fit:cover;flex:none}
+#family-quiz .fq-dish small{color:var(--berry);font-weight:650;font-size:12px}
+#family-quiz .fq-dish b{display:block;margin:4px 0;letter-spacing:-.018em}
+#family-quiz .fq-dish span{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+#family-quiz .fq-plan{text-align:center;padding:18px 10px 16px}
+#family-quiz .fq-covers{display:flex;align-items:center;justify-content:center}
+#family-quiz .fq-covers img{width:74px;height:74px;object-fit:cover;border-radius:50%;border:3px solid white;margin-inline:-7px}
+#family-quiz .fq-plan small{font-size:17px;font-weight:650;color:var(--ink);letter-spacing:-.015em}
+#family-quiz .fq-plan p{font-size:14px;color:var(--muted)}
+#family-quiz .fq-benefits{padding:0;margin:20px 0;list-style:none}
+#family-quiz .fq-benefits li{display:flex;gap:10px;margin:10px 0;align-items:flex-start;font-size:15px}
+#family-quiz .fq-benefits svg{color:var(--berry);stroke-width:2.5;margin-top:2px}
+#family-quiz .fq-consent{margin:16px 0 0;display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;cursor:pointer;font-size:14px}
+#family-quiz .fq-consent input{margin:0;width:23px;height:23px;accent-color:var(--berry);appearance:auto;cursor:pointer}
+#family-quiz .fq-consent a{color:var(--deep);text-decoration:underline;text-underline-offset:2px}
+@media (hover:hover){
+  #family-quiz :is(.fq-chip,.fq-tile):not(:disabled):hover{border-color:var(--berry)}
+  #family-quiz .fq-main:not(:disabled):hover{background:var(--deep)}
+}
+@media(max-width:600px){
+  #family-quiz{--fq-pad:22px;width:100%;height:100dvh;border-radius:0;margin:0}
+  #family-quiz .fq-top{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:6px}
+  #family-quiz .fq-bottom{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  #family-quiz .fq-progress{margin-top:9px}
+  #family-quiz .fq-tile{font-size:12px;min-height:94px}
+  #family-quiz .fq-stores{gap:9px}
+  #family-quiz .fq-stores .fq-tile b{font-size:clamp(10.5px,3vw,13px)}
+  #family-quiz .fq-chip{padding-inline:10px;font-size:13px}
+  #family-quiz .fq-days .fq-chip,#family-quiz .fq-presets .fq-chip{padding-inline:0}
+  #family-quiz .fq-card{padding:0 13px}
+}
+@media(max-width:365px){
+  #family-quiz{--fq-pad:14px}
+  #family-quiz .fq-heading b{font-size:18px}
+  #family-quiz .fq-stores{gap:6px}
+  #family-quiz .fq-tile small{font-size:10px}
+  #family-quiz .fq-tick{width:16px;height:16px;top:3px;right:3px}
+  #family-quiz .fq-sample{padding:10px;gap:10px}
+  #family-quiz .fq-sample strong{font-size:15px}
+  #family-quiz .fq-chip{font-size:12px}
+  #family-quiz .fq-switch,#family-quiz .fq-row,#family-quiz .fq-main{font-size:14px}
+}
+@media(max-height:700px){
+  #family-quiz{height:100dvh;max-height:100dvh}
+  #family-quiz .fq-top{padding-top:7px;padding-bottom:5px}
+  #family-quiz .fq-progress{margin:5px 0}
+  #family-quiz .fq-bottom{padding-block:7px calc(10px + env(safe-area-inset-bottom))}
+  #family-quiz .fq-main{min-height:49px}
+  #family-quiz .fq-family{margin:20px 0}
+  #family-quiz .fq-money{margin:18px 0}
+}

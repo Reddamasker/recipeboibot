@@ -1,0 +1,205 @@
+// The website has no Telegram identity until a paid link is redeemed.
+// A browser key authorizes status checks. Neither it nor a menu is sent to the provider.
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { config } from './config.js';
+import { db } from './db.js';
+import { MAX_INVOICE_FLOOR } from './payment-routing.js';
+
+export const FAMILY_INVOICE_FLOOR = 900_000_000_000;
+const TEST_ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
+const TEST_BOT = 'recipeboi_test_bot';
+const PRICE = 34900;
+const DAY = 86_400_000;
+const CLAIM_TTL = 15 * 60_000;
+const error = (message, status = 400) => Object.assign(new Error(message), { status });
+const sha = value => createHash('sha256').update(value).digest('hex');
+const enabled = config.testContour && config.botPlatform === 'telegram';
+
+export function familyCheckoutMode() {
+  if (!enabled) return null;
+  if (config.robokassaConfigured && config.robokassaTest && config.appUrl === TEST_ORIGIN &&
+      config.testBotUsername === TEST_BOT && process.env.FAMILY_CHECKOUT_PREVIEW !== '1') return 'test';
+  if (!config.production && process.env.FAMILY_CHECKOUT_PREVIEW === '1' &&
+      config.telegramToken === 'local-preview-only' && !config.telegramPolling &&
+      !config.robokassaMerchantLogin && !config.robokassaPassword1 && !config.robokassaPassword2 &&
+      /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(config.appUrl)) return 'preview';
+  return null;
+}
+
+if (enabled) db.exec(`CREATE TABLE IF NOT EXISTS family_web_orders (
+  inv_id INTEGER PRIMARY KEY CHECK(inv_id >= ${FAMILY_INVOICE_FLOOR} AND inv_id < ${MAX_INVOICE_FLOOR}),
+  id TEXT NOT NULL UNIQUE,
+  mode TEXT NOT NULL CHECK(mode IN ('test','preview')),
+  browser_hash TEXT NOT NULL UNIQUE,
+  payload_json TEXT,
+  amount_kopeks INTEGER NOT NULL CHECK(amount_kopeks = ${PRICE}),
+  consent_version TEXT NOT NULL,
+  consent_text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  paid_at TEXT,
+  confirmation_hash TEXT,
+  claim_hash TEXT UNIQUE,
+  issued_at TEXT,
+  claimed_at TEXT,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS family_web_orders_access ON family_web_orders(user_id,expires_at);
+CREATE INDEX IF NOT EXISTS family_web_orders_created ON family_web_orders(created_at);`);
+
+function transaction(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (cause) {
+    db.exec('ROLLBACK');
+    throw cause;
+  }
+}
+
+function browserHash(key) {
+  if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw error('Неверный ключ страницы заказа');
+  return sha('family-browser:' + key);
+}
+
+function browserOrder(id, key) {
+  const mode = familyCheckoutMode();
+  if (!mode || typeof id !== 'string' || id.length !== 36) throw error('Заказ не найден', 404);
+  const row = db.prepare('SELECT * FROM family_web_orders WHERE mode=? AND id=? AND browser_hash=?')
+    .get(mode, id, browserHash(key));
+  if (!row) throw error('Заказ не найден', 404);
+  return row;
+}
+
+const expired = (row, at) => row.paid_at
+  ? Date.parse(row.expires_at) <= at.getTime() : Date.parse(row.created_at) + DAY <= at.getTime();
+
+function publicState(row, at) {
+  const status = expired(row, at) ? 'expired' : row.claimed_at ? 'claimed' : row.paid_at ? 'paid' : 'pending';
+  return { id: row.id, mode: row.mode, status, priceRub: row.amount_kopeks / 100 };
+}
+
+// The route validates the planner's full schema before passing in a normalized payload.
+export function createFamilyCheckout({payload, consent, checkoutKey} = {}, at = new Date()) {
+  const mode = familyCheckoutMode();
+  if (!mode) throw error('Семейная оплата недоступна', 503);
+  if (consent !== true) throw error('Подтвердите условия тестовой оплаты');
+  const hash = browserHash(checkoutKey);
+  const data = JSON.stringify(payload);
+  if (!payload?.state || !Array.isArray(payload.state.plan) || payload.state.plan.length !== 7 ||
+      !Number.isInteger(payload.adults) || !Number.isInteger(payload.kids) ||
+      payload.adults < 1 || payload.kids < 0 || payload.adults + payload.kids > 6 ||
+      !data || Buffer.byteLength(data) > 8192) throw error('Проверьте параметры семейного меню');
+  return transaction(() => {
+    let order = db.prepare('SELECT * FROM family_web_orders WHERE browser_hash=?').get(hash);
+    if (order && (order.mode !== mode || order.payload_json !== data || expired(order, at))) {
+      throw error('Для нового меню начните новый заказ', 409);
+    }
+    if (!order) {
+      // Retain order evidence, but remove obsolete menus and redemption links.
+      db.prepare(`UPDATE family_web_orders SET payload_json=NULL,claim_hash=NULL
+        WHERE payload_json IS NOT NULL AND (expires_at<=? OR (paid_at IS NULL AND created_at<=?))`)
+        .run(at.toISOString(), new Date(at.getTime() - 30 * DAY).toISOString());
+      const id = randomUUID();
+      let invId;
+      do { invId = randomInt(FAMILY_INVOICE_FLOOR, MAX_INVOICE_FLOOR); }
+      while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
+      db.prepare(`INSERT INTO family_web_orders
+        (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,'family-test-20261218-v1',
+          'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
+          at.toISOString());
+      order = db.prepare('SELECT * FROM family_web_orders WHERE id=?').get(id);
+    }
+    return { ...publicState(order, at), paymentUrl: mode === 'test' && !order.paid_at
+      ? TEST_ORIGIN + '/payment/start/' + order.id : null };
+  });
+}
+
+// Used only by the existing signed provider form. The return URL carries a public
+// order UUID, never the independent browser credential or a Telegram claim token.
+export function familyPaymentOrder(id, at) {
+  if (familyCheckoutMode() !== 'test') return null;
+  const row = db.prepare("SELECT * FROM family_web_orders WHERE id=? AND mode='test'").get(id);
+  if (!row) return null;
+  if (row.paid_at || expired(row, at)) throw error('Ссылка на оплату недоступна', 410);
+  return { id:row.id, inv_id:row.inv_id, amount_kopeks:PRICE, kind:'family', is_test:1, auto_renew:0 };
+}
+
+function markPaid(invId, mode, evidence, at) {
+  const row = db.prepare('SELECT paid_at,payload_json FROM family_web_orders WHERE inv_id=? AND mode=?').get(invId,mode);
+  if (!row) throw error('Заказ не найден');
+  if (row.paid_at) return;
+  if (!row.payload_json) throw error('Срок заказа истёк', 410);
+  db.prepare(`UPDATE family_web_orders SET paid_at=?,confirmation_hash=?,expires_at=?
+    WHERE inv_id=? AND mode=? AND paid_at IS NULL`)
+    .run(at.toISOString(),evidence,new Date(at.getTime()+30*DAY).toISOString(),invId,mode);
+}
+
+// Called by billing.js only after its ResultURL password or JWS certificate check.
+export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws}, at) {
+  if (familyCheckoutMode() !== 'test' || amount !== PRICE || (!jws && contour !== 'test') ||
+      !/^[0-9a-f]{64}$/.test(signatureHash)) throw error('Неверное подтверждение семейной оплаты');
+  transaction(() => markPaid(invId, 'test', signatureHash, at));
+  return 'OK'+invId;
+}
+
+export function confirmFamilyPreview(id, checkoutKey, at = new Date()) {
+  if (familyCheckoutMode() !== 'preview') throw error('Предпросмотр недоступен', 404);
+  transaction(() => {
+    const row = browserOrder(id, checkoutKey);
+    if (expired(row, at)) throw error('Срок заказа истёк', 410);
+    markPaid(row.inv_id, 'preview', 'local-preview', at);
+  });
+  return familyCheckoutStatus(id,checkoutKey,at);
+}
+
+export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
+  if (!familyCheckoutMode()) throw error('Заказ не найден', 404);
+  return transaction(() => {
+    const row = browserOrder(id, checkoutKey);
+    const result = publicState(row, at);
+    if (result.status === 'claimed' && row.mode === 'test') result.botUrl = 'https://t.me/'+TEST_BOT;
+    if (result.status !== 'paid') return result;
+    const renew = !row.issued_at || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime();
+    const issued = renew ? at.toISOString() : row.issued_at;
+    const token = createHash('sha256').update('family-claim:'+id+':'+checkoutKey+':'+issued).digest('base64url');
+    if (renew) db.prepare('UPDATE family_web_orders SET claim_hash=?, issued_at=? WHERE id=?')
+      .run(sha(token), issued, id);
+    if (row.mode === 'preview') result.claimToken = token;
+    else result.botUrl = 'https://t.me/'+TEST_BOT+'?start=fm_'+token;
+    return result;
+  });
+}
+
+const access = row => ({ id:row.id, expiresAt:row.expires_at, payload: JSON.parse(row.payload_json) });
+
+export function claimFamilyCheckout(userId, token, at = new Date()) {
+  const mode = familyCheckoutMode();
+  if (!mode || typeof userId !== 'string' || !userId || typeof token !== 'string' ||
+      !/^[a-zA-Z0-9_-]{43}$/.test(token)) throw error('Ссылка недоступна', 404);
+  return transaction(() => {
+    const row = db.prepare('SELECT * FROM family_web_orders WHERE mode=? AND claim_hash=?')
+      .get(mode,sha(token));
+    if (!row?.paid_at || !row.issued_at || !row.payload_json ||
+        expired(row, at) || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime()) {
+      throw error('Получите новую ссылку на странице оплаты', 410);
+    }
+    if (row.claimed_at && row.user_id !== userId) throw error('Меню уже привязано', 409);
+    if (!row.claimed_at) db.prepare(`UPDATE family_web_orders SET user_id=?,claimed_at=?
+      WHERE id=? AND claimed_at IS NULL`).run(userId, at.toISOString(), row.id);
+    return access(row);
+  });
+}
+
+export function getFamilyAccess(userId, at = new Date()) {
+  const mode = familyCheckoutMode();
+  if (!mode || !userId) return null;
+  const row = db.prepare(`SELECT id,expires_at,payload_json FROM family_web_orders
+    WHERE mode=? AND user_id=? AND claimed_at IS NOT NULL AND paid_at IS NOT NULL
+      AND payload_json IS NOT NULL AND expires_at>? ORDER BY paid_at DESC,inv_id DESC LIMIT 1`)
+    .get(mode,userId,at.toISOString());
+  return row ? access(row) : null;
+}

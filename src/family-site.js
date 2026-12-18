@@ -1,0 +1,95 @@
+// Anonymous public routes on the test host only. User-specific reads stay behind Mini App authentication.
+import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {config} from './config.js';
+import {readFamilyPrices} from './family-prices.js';
+import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus} from './family-checkout.js';
+import {recordFamilyWebEvent} from './family-web-analytics.js';
+import '../public/family-menu-data.js';
+import '../public/family-menu-engine.js';
+
+const integer=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const keys=new Set(Object.keys(globalThis.FamilyMenuData.items));
+const bad=(message='Проверьте параметры меню')=>{throw Object.assign(Error(message),{status:400});};
+export function validatedFamilyMenu(body,prices,now=Date.now()) {
+  if(!object(body)||!object(body.state)||!integer(body.adults,1,6)||!integer(body.kids,0,6-body.adults))bad();
+  const {counts,shops,store,limit,home,excluded,noOven,style,plan}=body.state;
+  if(!Array.isArray(counts)||counts.length!==7||counts.some(row=>!Array.isArray(row)||row.length!==3||row.some(n=>!integer(n,0,6)))||
+     !counts.some(row=>row.some(Boolean))||!Array.isArray(shops)||!integer(shops.length,1,13)||
+     shops.some(n=>!integer(n,0,12))||new Set(shops).size!==shops.length||!shops.includes(store)||
+     !integer(limit,1,999999)||!object(home)||Object.entries(home).some(([k,n])=>!keys.has(k)||!integer(n,0,99999))||
+     !Array.isArray(excluded)||excluded.length>keys.size||excluded.some(k=>!keys.has(k))||new Set(excluded).size!==excluded.length||
+     typeof noOven!=='boolean'||!['any','quick','simple','variety'].includes(style))bad();
+  if(!prices || prices.region!=='Москва')bad('Цены недоступны');
+  const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
+  let state;
+  try {state=E.generate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style});}
+  catch {bad('Для этих условий не получается собрать меню');}
+  const basket=E.basket(state);
+  if(basket.missing||state.store!==store||JSON.stringify(state.plan)!==JSON.stringify(plan)||basket.cost!==body.basketCost)
+    bad('Цены или меню изменились. Обновите расчёт перед оплатой.');
+  return {state,adults:body.adults,kids:body.kids};
+}
+
+const endpoint='/api/family-menu/';
+const validMethods=new Set(['catalog','events','checkout','status']);
+let cached;
+function page(html) {
+  const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
+  const hash=script?"'sha256-"+createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64')+"'":"'none'";
+  const bytes=Buffer.from(html);
+  return {hash,bytes,gzip:gzipSync(bytes,{level:3})};
+}
+function sendPage(req,res,document) {
+  const zipped=/\bgzip\b/.test(req.headers['accept-encoding']||'');
+  const bytes=zipped?document.gzip:document.bytes;
+  res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-length':bytes.length,
+    'vary':'Accept-Encoding',...(zipped?{'content-encoding':'gzip'}:{}),'x-robots-tag':'noindex, nofollow',
+    'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
+    'content-security-policy':`default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`});
+  res.end(req.method==='HEAD'?undefined:bytes);
+}
+const terms=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Условия тестового семейного доступа</title><style>body{background:#fcfafc;color:#302537;max-width:640px;margin:6vh auto;padding:22px;font:18px/1.6 system-ui}a,h1{color:#a63e5d}h1{line-height:1.15}</style>
+<h1>Тест семейного меню</h1><p>Разовый тестовый платёж 349 ₽ открывает меню, рецепты и список покупок на 30 дней для одной семьи в одном аккаунте тестового Telegram-бота. Автопродления и реального списания нет. Продукты и доставка оплачиваются отдельно в магазине.</p>
+<p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
+<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и нажмите «Старт» в Telegram. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом.</p>
+<p><a href="/privacy.html">Конфиденциальность</a> · <a href="/family-menu/">Вернуться на сайт</a></p></html>`;
+
+export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
+  const path=url.pathname;
+  const site=['/family-menu','/family-menu/','/family-menu/terms'].includes(path);
+  const api=path.startsWith(endpoint)&&path.slice(endpoint.length);
+  if(!site&&!validMethods.has(api))return false;
+  const reply=(status,data)=>{json(res,status,data);return true;};
+  if(!familyCheckoutMode())return reply(404,{error:'Не найдено'});
+  if(site){
+    if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
+    if(path.endsWith('/terms'))sendPage(req,res,page(terms));
+    else {
+      if(!cached||!config.production)cached=page((await import('./family-web/build.mjs')).build({online:true}));
+      sendPage(req,res,cached);
+    }
+    return true;
+  }
+  if(api==='catalog'&&req.method==='GET'){
+    const prices=await readFamilyPrices(config.databasePath);
+    // This date is the observation clock for freshness, each quote keeps its own date.
+    return prices?reply(200,{...prices,asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
+  }
+  if(req.method!=='POST')return reply(405,{error:'Метод не поддерживается'});
+  if(req.headers.origin!==new URL(config.appUrl).origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
+    return reply(403,{error:'Откройте страницу семейного меню'});
+  if(api==='checkout')limit();
+  const data=await bodyJson(req,api==='checkout'?9000:1024);
+  if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='events'){
+    const ok=recordFamilyWebEvent(data);
+    return reply(ok?200:400,{ok});
+  }
+  if(api==='status')return reply(200,familyCheckoutStatus(data.id,data.checkoutKey));
+  if(data.consent!==true)bad('Подтвердите условия тестовой оплаты');
+  const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
+  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey}));
+}

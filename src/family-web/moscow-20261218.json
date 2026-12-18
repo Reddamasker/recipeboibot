@@ -1,0 +1,1655 @@
+{
+  "asOf": "2026-12-18T10:29:09.174Z",
+  "region": "Москва",
+  "stores": [
+    {
+      "name": "Пятёрочка",
+      "items": {
+        "o": {
+          "size": 500,
+          "cost": 9500,
+          "label": "Хлопья Русский Продукт Традиционный геркулес овсяные из цельного зерна 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-russkiy-produkt-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9300,
+          "label": "Молоко Простоквашино 1.5% 930мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 1200,
+          "cost": 7200,
+          "label": "Яблоки фасованные ~1,2 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12000,
+          "label": "Яйцо куриное Окское С1 белое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 8300,
+          "label": "Батон Черемушки Нарезной пшеничный в нарезке 400 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-cheremushki-400-g"
+        },
+        "s": {
+          "size": 280,
+          "cost": 13000,
+          "label": "Творог Экомилк натуральный рассыпчатый 5% 280г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-ekomilk-280-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 18000,
+          "label": "Рис Националь Краснодарский круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-natsional-900-g"
+        },
+        "c": {
+          "size": 900,
+          "cost": 49000,
+          "label": "Филе цыпленка-бройлера Троекурово охлажденное 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/file-troekurovo-900-g"
+        },
+        "f": {
+          "size": 600,
+          "cost": 35000,
+          "label": "Минтай Fish House замороженный филе без кожи 600 г",
+          "age": "17.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-fish-house-600-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Витки 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 15000,
+          "label": "Гречка Мистраль ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-mistral-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 14000,
+          "label": "Подсолнечное масло Слобода рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-sloboda-1-l"
+        },
+        "y": {
+          "size": 300,
+          "cost": 8300,
+          "label": "Сметана 10% Простоквашино БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-prostokvashino-300-g"
+        },
+        "t": {
+          "size": 0,
+          "cost": 22498,
+          "label": "Помидоры",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 900,
+          "cost": 29200,
+          "label": "Кабачки ~900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 0,
+          "cost": 3398,
+          "label": "Морковь",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 2300,
+          "cost": 8300,
+          "label": "Картофель в сетке ~2,3 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 0,
+          "cost": 5998,
+          "label": "Лук репчатый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 2000,
+          "cost": 7000,
+          "label": "Капуста белокочанная ~2 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        }
+      }
+    },
+    {
+      "name": "Перекрёсток",
+      "items": {
+        "h": {
+          "size": 1000,
+          "cost": 1300,
+          "label": "Соль поваренная Славяночка крупная 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-povarennaya-slavyanochka-1-kg"
+        },
+        "f": {
+          "size": 400,
+          "cost": 38000,
+          "label": "Минтай Люди любят замороженный без кожи филе кусок ~400 г",
+          "age": "16.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-lyudi-lyubyat-400-g"
+        },
+        "o": {
+          "size": 500,
+          "cost": 10000,
+          "label": "Хлопья Русский Продукт Традиционный геркулес овсяные из цельного зерна 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-russkiy-produkt-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9500,
+          "label": "Молоко пастеризованное «Простоквашино» 1,5% БЗМЖ охлажденное 930 мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 2000,
+          "cost": 10500,
+          "label": "Яблоки 2 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12500,
+          "label": "Яйцо куриное Окское мытое С1 белое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 8800,
+          "label": "Батон Черемушки Нарезной пшеничный в нарезке 400 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-cheremushki-400-g"
+        },
+        "s": {
+          "size": 280,
+          "cost": 13000,
+          "label": "Творог рассыпчатый Экомилк 5% 280 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-ekomilk-280-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 14500,
+          "label": "Рис Мистраль Кубань белый круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-mistral-900-g"
+        },
+        "c": {
+          "size": 900,
+          "cost": 52200,
+          "label": "Грудка куриная филе Петелинка охлажденное ~900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/grudka-petelinka-900-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 7000,
+          "label": "Макаронные изделия Makfa Спирали цельнозерновые 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 12500,
+          "label": "Крупа гречневая Агро-Альянс Экстра элитная ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 14000,
+          "label": "Подсолнечное масло Золотая Семечка рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-zolotaya-semechka-1-l"
+        },
+        "y": {
+          "size": 300,
+          "cost": 8000,
+          "label": "Сметана Домик в деревне 10%, 300г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-domik-v-derevne-300-g"
+        },
+        "t": {
+          "size": 0,
+          "cost": 29998,
+          "label": "Помидоры Ромашка",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 0,
+          "cost": 38998,
+          "label": "Кабачки",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 0,
+          "cost": 3800,
+          "label": "Морковь",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 2500,
+          "cost": 10000,
+          "label": "Картофель в сетке ~2,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 0,
+          "cost": 5500,
+          "label": "Лук репчатый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 2500,
+          "cost": 9000,
+          "label": "Капуста ~2,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        },
+        "l": {
+          "size": 450,
+          "cost": 27000,
+          "label": "Чечевица Мистраль Персидская красная колотая 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-mistral-450-g"
+        }
+      }
+    },
+    {
+      "name": "Магнит",
+      "items": {
+        "c": {
+          "size": 1000,
+          "cost": 58000,
+          "label": "Грудка куриная филе Петелинка охлажденное ~1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/grudka-petelinka-1-kg"
+        },
+        "o": {
+          "size": 500,
+          "cost": 10000,
+          "label": "Овсяные хлопья Экстра Клинские 500г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-klinskie-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9500,
+          "label": "Молоко пастеризованное «Простоквашино» 2,5% БЗМЖ охлажденное 930 мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 1200,
+          "cost": 7200,
+          "label": "Яблоко ~1,2 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 11500,
+          "label": "Яйцо куриное Лето С1 коричневое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-leto-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 6000,
+          "label": "Батон Черемушки подовый пшеничный нарезной 400 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-cheremushki-400-g"
+        },
+        "s": {
+          "size": 200,
+          "cost": 11500,
+          "label": "Творог рассыпчатый Простоквашино 2% БЗМЖ 200 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-prostokvashino-200-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 14000,
+          "label": "Рис Националь Краснодарский круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-natsional-900-g"
+        },
+        "f": {
+          "size": 300,
+          "cost": 27000,
+          "label": "Минтай Borealis замороженный без кожи филе 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-borealis-300-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Триколлини свитки с натуральными томатом и шпинатом 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 11500,
+          "label": "Крупа гречневая Агро-Альянс Экстра элитная ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 14000,
+          "label": "Подсолнечное масло Золотая Семечка рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-zolotaya-semechka-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 3800,
+          "label": "Соль поваренная Илецкая высший сорт пищевая помол №1 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-povarennaya-iletskaya-1-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 8300,
+          "label": "Сметана 10% Простоквашино БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-prostokvashino-300-g"
+        },
+        "t": {
+          "size": 0,
+          "cost": 18698,
+          "label": "Томаты красные",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "w": {
+          "size": 0,
+          "cost": 3298,
+          "label": "Морковь",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 2500,
+          "cost": 9200,
+          "label": "Картофель в упаковке ~2,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 1000,
+          "cost": 5000,
+          "label": "Лук репчатый в упаковке ~1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 3000,
+          "cost": 9000,
+          "label": "Капуста белокочанная ~3 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        },
+        "l": {
+          "size": 450,
+          "cost": 16000,
+          "label": "Чечевица Националь Арабская красная шлифованная 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-natsional-450-g"
+        }
+      }
+    },
+    {
+      "name": "Дикси",
+      "items": {
+        "o": {
+          "size": 500,
+          "cost": 9000,
+          "label": "Хлопья Русский Продукт Традиционный геркулес овсяные из цельного зерна 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-russkiy-produkt-500-g"
+        },
+        "m": {
+          "size": 950,
+          "cost": 9000,
+          "label": "Молоко Домик в деревне 2,5% 950мл пастеризованное",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-domik-v-derevne-0-95-l"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12000,
+          "label": "Яйцо куриное Окское столовое С1 10шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 8300,
+          "label": "Батон Черемушки нарезной 400г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-cheremushki-400-g"
+        },
+        "s": {
+          "size": 200,
+          "cost": 8000,
+          "label": "Творог рассыпчатый Простоквашино 2% БЗМЖ 200 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-prostokvashino-200-g"
+        },
+        "r": {
+          "size": 800,
+          "cost": 11000,
+          "label": "Рис Увелка Для плова по-узбекски круглозерный шлифованный 800 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-uvelka-800-g"
+        },
+        "c": {
+          "size": 450,
+          "cost": 30000,
+          "label": "Филе цыпленка-бройлера Петелинка малое 450г",
+          "age": "17.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/file-petelinka-450-g"
+        },
+        "f": {
+          "size": 300,
+          "cost": 30000,
+          "label": "Минтай Borealis тихоокеанский филе блочное без кожи без костей замороженный 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-borealis-300-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Витки 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 9000,
+          "label": "Крупа гречневая Агро-Альянс Экстра элитная ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 15000,
+          "label": "Подсолнечное масло Олейна Классическое рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-oleyna-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 4500,
+          "label": "Соль поваренная Илецкая высший сорт пищевая помол №1 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-povarennaya-iletskaya-1-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 7500,
+          "label": "Сметана 10% Простоквашино БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-prostokvashino-300-g"
+        },
+        "t": {
+          "size": 450,
+          "cost": 23000,
+          "label": "Помидоры круглые Эко Прованс 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "w": {
+          "size": 1000,
+          "cost": 5000,
+          "label": "Морковь мытая 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov-myitaya"
+        },
+        "l": {
+          "size": 450,
+          "cost": 15000,
+          "label": "Чечевица Агро-Альянс Экстра красная 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-agro-alyans-450-g"
+        }
+      }
+    },
+    {
+      "name": "Чижик",
+      "items": {
+        "m": {
+          "size": 930,
+          "cost": 8900,
+          "label": "Молоко 2,5% пастеризованное 930 мл Простоквашино БЗМЖ",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "b": {
+          "size": 400,
+          "cost": 3900,
+          "label": "Батон ЩЕДРЫЙ ГОД Нарезной 400г",
+          "age": "17.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-shhedryiy-god-400-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 9900,
+          "label": "Рис Щедрый год длиннозёрный пропаренный 900 г",
+          "age": "03.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-shhedryiy-god-900-g"
+        },
+        "f": {
+          "size": 300,
+          "cost": 14900,
+          "label": "Минтай Borealis Тихоокеанский филе 300г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-borealis-300-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 5400,
+          "label": "Макаронные изделия Makfa Ракушки 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 6900,
+          "label": "Гречка Щедрый год ядрица пропаренная быстроразваривающаяся 900 г",
+          "age": "03.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-shhedryiy-god-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 10900,
+          "label": "Масло Золотая Семечка подсолнечное рафинированное 1л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-zolotaya-semechka-1-l"
+        },
+        "t": {
+          "size": 1000,
+          "cost": 17900,
+          "label": "Томаты 1кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 1000,
+          "cost": 26900,
+          "label": "Кабачки 1кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 1000,
+          "cost": 2400,
+          "label": "Морковь 1кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 1000,
+          "cost": 3400,
+          "label": "Картофель 1кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 1000,
+          "cost": 3400,
+          "label": "Лук репчатый 1кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 2500,
+          "cost": 6500,
+          "label": "Капуста белокочанная ~2,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        }
+      }
+    },
+    {
+      "name": "Светофор",
+      "items": {
+        "k": {
+          "size": 0,
+          "cost": 2750,
+          "label": "Капуста свежая б/к, вес., Россия",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/ovoshchi,-frukti,-suhofrukti/kapusta-svezhaya-bk,-ves.,-rossiya.htm"
+        },
+        "a": {
+          "size": 0,
+          "cost": 7850,
+          "label": "Яблоко фасованное сезонное, калибр 65",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/ovoshchi,-frukti,-suhofrukti/yabloko-fasovannoe-sezonnoe,-kalibr-65-.htm"
+        },
+        "u": {
+          "size": 0,
+          "cost": 3790,
+          "label": "ЛУК вес. (от 2кг)",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/ovoshchi,-frukti,-suhofrukti/luk-ves.-ot-2kg.htm",
+          "minQty": 2000
+        },
+        "w": {
+          "size": 0,
+          "cost": 3150,
+          "label": "Морковь вес фас от 2 кг",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/ovoshchi,-frukti,-suhofrukti/morkov-ves-fas-ot-2-kg.htm",
+          "minQty": 2000
+        },
+        "r": {
+          "size": 1000,
+          "cost": 7490,
+          "label": "Крупа рис шлифованный 1 с ГОСТ 1 кг",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/bakaleya/krupi/krupnie-proizvoditeli-krupi/krupa-ris-shlifovanniy-1-s-gost-1-kg1.htm"
+        },
+        "q": {
+          "size": 450,
+          "cost": 2950,
+          "label": "Макаронные изделия \"Твердый знак\" Группа А, в/с, 450г",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/bakaleya/makaronnie-izdeliya/makaronnie-izdeliya-tverdiy-znak-gruppa-a,-vs,-450g.htm"
+        },
+        "m": {
+          "size": 1000,
+          "cost": 7350,
+          "label": "Молоко питьевое ультрапастеризованное с асептическим розливом мдж 3,2% БЗМЖ 1л",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/molochnaya-produktsiya/moloko/moloko-pitevoe-ultrapasterizovannoe-s-asepticheskim-rozlivom-mdzh-3,2-bzmzh-1l.htm"
+        },
+        "s": {
+          "size": 500,
+          "cost": 14500,
+          "label": "Творог ГОСТ МДЖ 9%, 500 г, БЗМЖ ООО Сыродел",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/molochnaya-produktsiya/kislomolochnaya-produktsiya/tvorog-gost-mdzh-9,-500-g,-bzmzh-ooo-sirodel.htm"
+        },
+        "y": {
+          "size": 300,
+          "cost": 10150,
+          "label": "Сметана «Экомилк» МДЖ 20% 300 г , БЗМЖ ЗАО «Озерецкий Молочный Комбинат» Озерецкий Молочный Комбинат",
+          "age": "18.12.2026",
+          "u": "https://msk-dom.svetoforonline.ru/molochnaya-produktsiya/mestnie-proizvoditeli-molochnaya-pr-ya-markirovka1/smetana-ekomilk-mdzh-20-300-g-,-bzmzh-zao-ozeretskiy-molochniy-kombinat-ozeretskiy-molochniy-kombinat.htm"
+        }
+      }
+    },
+    {
+      "name": "Лента",
+      "items": {
+        "o": {
+          "size": 500,
+          "cost": 5500,
+          "label": "Хлопья овсяные Лента Геркулес 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-gerkules-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 8300,
+          "label": "Молоко пастеризованное «Простоквашино» 1,5% БЗМЖ охлажденное 930 мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 1500,
+          "cost": 7200,
+          "label": "Яблоки Новый урожай ~1,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12000,
+          "label": "Яйцо куриное Окское С1 белое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 350,
+          "cost": 6300,
+          "label": "Батон Хлебный Дом Звездный пшеничный в нарезке 350 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-hlebnyiy-dom-350-g"
+        },
+        "s": {
+          "size": 280,
+          "cost": 11000,
+          "label": "Творог рассыпчатый Экомилк натуральный обезжиренный 0,5% 280 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-ekomilk-280-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 13000,
+          "label": "Рис Мистраль Кубань белый круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-mistral-900-g"
+        },
+        "c": {
+          "size": 900,
+          "cost": 51500,
+          "label": "Филе цыпленка-бройлера Троекурово охлажденное 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/file-troekurovo-900-g"
+        },
+        "f": {
+          "size": 300,
+          "cost": 27000,
+          "label": "Минтай Borealis замороженный без кожи филе 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-borealis-300-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Витки 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 9000,
+          "label": "Крупа гречневая Агро-Альянс Экстра элитная ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 13500,
+          "label": "Подсолнечное масло Слобода рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-sloboda-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 1800,
+          "label": "Соль Илецкая высший сорт 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-iletskaya-1-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 6500,
+          "label": "Сметана 10% Домик в Деревне БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-domik-v-derevne-300-g"
+        },
+        "t": {
+          "size": 700,
+          "cost": 10000,
+          "label": "Помидоры тепличные ~700 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 600,
+          "cost": 18000,
+          "label": "Кабачки",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 1500,
+          "cost": 2900,
+          "label": "Морковь ~1,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 1000,
+          "cost": 3000,
+          "label": "Картофель мытый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel-myityiy"
+        },
+        "u": {
+          "size": 600,
+          "cost": 2400,
+          "label": "Лук Эконом",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 2700,
+          "cost": 6700,
+          "label": "Капуста белокочанная ~2,7 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        },
+        "l": {
+          "size": 450,
+          "cost": 8000,
+          "label": "Чечевица Националь красная цельная нешлифованная 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-natsional-450-g"
+        }
+      }
+    },
+    {
+      "name": "Ашан",
+      "items": {
+        "f": {
+          "size": 600,
+          "cost": 36000,
+          "label": "Минтай Каждый День замороженный филе без кожи 600 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-kazhdyiy-den-600-g"
+        },
+        "o": {
+          "size": 500,
+          "cost": 10000,
+          "label": "Хлопья Ясно Солнышко овсяные № 1 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-yasno-solnyishko-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9500,
+          "label": "Молоко пастеризованное «Простоквашино» 1,5% БЗМЖ охлажденное 930 мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 2000,
+          "cost": 15800,
+          "label": "Яблоки пакет ~2 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12000,
+          "label": "Яйцо куриное Окское С1 белое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 6000,
+          "label": "Батон Черемушки Нарезной пшеничный в нарезке 400 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-cheremushki-400-g"
+        },
+        "s": {
+          "size": 200,
+          "cost": 11000,
+          "label": "Творог рассыпчатый Простоквашино 2% БЗМЖ 200 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-prostokvashino-200-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 16000,
+          "label": "Рис Националь Краснодарский круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-natsional-900-g"
+        },
+        "c": {
+          "size": 900,
+          "cost": 54000,
+          "label": "Филе куриное без кожи Петелинка охлаждённое ~900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/file-petelinka-900-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Ракушки 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 13000,
+          "label": "Крупа гречневая Агро-Альянс Экстра элитная ядрица 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 15000,
+          "label": "Подсолнечное масло Слобода рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-sloboda-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 1900,
+          "label": "Соль поваренная Илецкая РусСоль высший сорт 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-povarennaya-iletskaya-1-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 7500,
+          "label": "Сметана 10% Домик в Деревне БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-domik-v-derevne-300-g"
+        },
+        "t": {
+          "size": 0,
+          "cost": 22500,
+          "label": "Томаты красные",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 0,
+          "cost": 38998,
+          "label": "Кабачки",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 0,
+          "cost": 3698,
+          "label": "Морковь",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 0,
+          "cost": 4198,
+          "label": "Картофель белый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 0,
+          "cost": 5498,
+          "label": "Лук репчатый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 2500,
+          "cost": 8700,
+          "label": "Капуста белокочанная ~2,5 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        },
+        "l": {
+          "size": 450,
+          "cost": 9000,
+          "label": "Чечевица Националь красная цельная нешлифованная 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-natsional-450-g"
+        }
+      }
+    },
+    {
+      "name": "Метро",
+      "items": {
+        "f": {
+          "size": 800,
+          "cost": 72900,
+          "label": "Минтай Metro Chef порционный замороженный филе 800 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ryba-moreprodukty-ikra/ryba/mintay-file-metro-chef-800-g"
+        },
+        "o": {
+          "size": 500,
+          "cost": 9500,
+          "label": "Хлопья овсяные Клинские Экстра 500 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/hlopya-myusli-kashi/hlopya-klinskie-500-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9500,
+          "label": "Молоко пастеризованное «Простоквашино» 1,5% БЗМЖ охлажденное 930 мл",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/moloko/moloko-prostokvashino-0-93-l"
+        },
+        "a": {
+          "size": 0,
+          "cost": 9390,
+          "label": "Яблоки",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/frukty/yabloki/yabloki"
+        },
+        "e": {
+          "size": 10,
+          "cost": 13500,
+          "label": "Яйцо куриное Окское С1 белое 10 шт",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/yayca/yaytsa-s1-okskoe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 7000,
+          "label": "Батон Коломенский пшеничный в нарезке 400 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/hleb/baton-kolomenskiy-400-g"
+        },
+        "s": {
+          "size": 280,
+          "cost": 13400,
+          "label": "Творог рассыпчатый Экомилк 9% БЗМЖ 280 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/tvorog/tvorog-ekomilk-280-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 12900,
+          "label": "Рис Мистраль Краснодар круглозерный 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/ris-mistral-900-g"
+        },
+        "c": {
+          "size": 900,
+          "cost": 57900,
+          "label": "Филе цыпленка-бройлера Троекурово охлажденное 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/myaso-i-ptica/ptica/file-troekurovo-900-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6500,
+          "label": "Макаронные изделия Makfa Триколлини спирали 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/makarony/makaronyi-makfa-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 11300,
+          "label": "Крупа гречневая Агро-Альянс ядрица элитная экстра пропаренная быстроразваривающаяся 900 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/krupy/grechnevaya-krupa-agro-alyans-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 14900,
+          "label": "Подсолнечное масло Слобода рафинированное дезодорированное 1 л",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/maslo-podsolnechnoe/maslo-podsolnechnoe-sloboda-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 2500,
+          "label": "Соль поваренная Илецкая РусСоль высший сорт 1 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/sol/sol-povarennaya-iletskaya-1-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 8500,
+          "label": "Сметана 10% Простоквашино БЗМЖ 300 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/molochka/smetana/smetana-prostokvashino-300-g"
+        },
+        "t": {
+          "size": 0,
+          "cost": 24400,
+          "label": "Помидоры красные",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/pomidory/pomidoryi"
+        },
+        "z": {
+          "size": 1000,
+          "cost": 39900,
+          "label": "Кабачки",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kabachki"
+        },
+        "w": {
+          "size": 0,
+          "cost": 4090,
+          "label": "Морковь",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/morkov/morkov"
+        },
+        "p": {
+          "size": 0,
+          "cost": 3590,
+          "label": "Картофель",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kartofel/kartofel"
+        },
+        "u": {
+          "size": 0,
+          "cost": 5388,
+          "label": "Лук репчатый",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/luk/luk"
+        },
+        "k": {
+          "size": 1800,
+          "cost": 7400,
+          "label": "Капуста белокочанная ~1,8 кг",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/ovoshchi/kapusta/kapusta"
+        },
+        "l": {
+          "size": 450,
+          "cost": 12900,
+          "label": "Чечевица Мистраль красная колотая для супов и гарниров 450 г",
+          "age": "18.12.2026",
+          "u": "https://shopoclick.ru/items/produkty/bakaleya/bobovye/chechevitsa-mistral-450-g"
+        }
+      }
+    },
+    {
+      "name": "ВкусВилл",
+      "items": {
+        "o": {
+          "size": 400,
+          "cost": 6500,
+          "label": "Хлопья овсяные, 400 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/khlopya-ovsyanye-64315/",
+          "general": true
+        },
+        "m": {
+          "size": 900,
+          "cost": 10600,
+          "label": "Молоко 3,2% в бутылке, 900 мл",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/moloko-3-17525/",
+          "general": true
+        },
+        "a": {
+          "size": 0,
+          "cost": 18000,
+          "label": "Яблоко Гала",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/yabloko-gala-15846/",
+          "general": true
+        },
+        "e": {
+          "size": 10,
+          "cost": 19400,
+          "label": "Яйцо куриное высшей категории СВ, 10 шт",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/yaytso-kurinoe-vysshey-kategorii-sv-73760/",
+          "general": true
+        },
+        "b": {
+          "size": 350,
+          "cost": 6300,
+          "label": "Батон \"Молодежная классика\", нарезка",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/baton-molodezhnaya-klassika-113571/",
+          "general": true
+        },
+        "t": {
+          "size": 0,
+          "cost": 39500,
+          "label": "Томаты сливка красные Фламенко",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/tomaty-slivka-krasnye-flamenko-65012/",
+          "general": true
+        },
+        "s": {
+          "size": 400,
+          "cost": 20500,
+          "label": "Творог 5%, 400 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/tvorog-5-185/",
+          "general": true
+        },
+        "r": {
+          "size": 900,
+          "cost": 14600,
+          "label": "Рис круглозерный шлифованный, 900 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/ris-kruglozernyy-shlifovannyy-59756/",
+          "general": true
+        },
+        "z": {
+          "size": 0,
+          "cost": 46000,
+          "label": "Кабачки",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/kabachki-619/",
+          "general": true
+        },
+        "c": {
+          "size": 0,
+          "cost": 69500,
+          "label": "Филе грудки цыпленка-бройлера",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/file-grudki-tsyplenka-broylera-488/",
+          "general": true
+        },
+        "w": {
+          "size": 0,
+          "cost": 9800,
+          "label": "Морковь мытая",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/morkov-mytaya-18735/",
+          "general": true
+        },
+        "p": {
+          "size": 0,
+          "cost": 6000,
+          "label": "Картофель",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/kartofel-1713/",
+          "general": true
+        },
+        "u": {
+          "size": 0,
+          "cost": 7400,
+          "label": "Лук репчатый",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/luk-repchatyy-605/",
+          "general": true
+        },
+        "l": {
+          "size": 450,
+          "cost": 14000,
+          "label": "Чечевица красная, 450 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/chechevitsa-krasnaya-36616/",
+          "general": true
+        },
+        "f": {
+          "size": 400,
+          "cost": 54500,
+          "label": "Минтай филе без кожи судовой заморозки зам., 400 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/mintay-file-bez-kozhi-sudovoy-zamorozki-zam-127588/",
+          "general": true
+        },
+        "q": {
+          "size": 450,
+          "cost": 10000,
+          "label": "Макаронные изделия \"Пружина\", дурум",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/makaronnye-izdeliya-pruzhina-20268/",
+          "general": true
+        },
+        "g": {
+          "size": 900,
+          "cost": 9700,
+          "label": "Крупа гречневая ядрица, 900 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/krupa-grechnevaya-yadritsa-17699/",
+          "general": true
+        },
+        "v": {
+          "size": 1000,
+          "cost": 16500,
+          "label": "Масло подсолнечное рафинированное",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/maslo-podsolnechnoe-rafinirovannoe-37147/",
+          "general": true
+        },
+        "h": {
+          "size": 1000,
+          "cost": 5000,
+          "label": "Соль пищевая каменная, 1 кг",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/sol-pishchevaya-kamennaya-103071/",
+          "general": true
+        },
+        "k": {
+          "size": 0,
+          "cost": 6400,
+          "label": "Капуста белокочанная",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/kapusta-belokochannaya-602/",
+          "general": true
+        },
+        "y": {
+          "size": 250,
+          "cost": 10000,
+          "label": "Сметана 15%, 250 г",
+          "age": "18.12.2026",
+          "u": "https://vkusvill.ru/goods/smetana-15-14526/",
+          "general": true
+        }
+      }
+    },
+    {
+      "name": "Азбука вкуса",
+      "items": {
+        "g": {
+          "size": 900,
+          "cost": 17300,
+          "label": "Крупа гречневая Мистраль ядрица, 900г",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/grechka"
+        },
+        "r": {
+          "size": 900,
+          "cost": 25100,
+          "label": "Рис «Кубань», «Мистраль», 900 г, Россия",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/ris"
+        },
+        "c": {
+          "size": 450,
+          "cost": 36200,
+          "label": "Филе цыпленка-бройлера Петелинка малое охлажденное, 450г",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/kurinaya-grudka"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12900,
+          "label": "Яйцо куриное Вараксино Деревенское С1, 10шт",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/yajca"
+        },
+        "t": {
+          "size": 250,
+          "cost": 29800,
+          "label": "Томаты черри Flamenco, 250г",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/pomidory"
+        },
+        "p": {
+          "size": 3000,
+          "cost": 17400,
+          "label": "Картофель, 3 кг",
+          "age": "16.12.2026",
+          "u": "https://cenza.io/ceny/kartofel"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 17000,
+          "label": "Масло подсолнечное рафинированное, «Золотая семечка», 1 л, Россия",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/maslo-podsolnechnoe"
+        },
+        "q": {
+          "size": 500,
+          "cost": 10400,
+          "label": "Макаронные изделия Филини №90, Maltagliati, 500 г, Россия",
+          "age": "17.12.2026",
+          "u": "https://cenza.io/ceny/makarony"
+        },
+        "m": {
+          "size": 1400,
+          "cost": 18400,
+          "label": "Молоко Простоквашино питьевое 3.2%, 1.4л",
+          "age": "17.11.2026",
+          "u": "https://inflationindex.ru/product/258"
+        },
+        "a": {
+          "size": 1000,
+          "cost": 26800,
+          "label": "Яблоки Гольден 1кг",
+          "age": "17.11.2026",
+          "u": "https://inflationindex.ru/product/398"
+        },
+        "u": {
+          "size": 1000,
+          "cost": 5800,
+          "label": "Лук репчатый 1кг",
+          "age": "17.11.2026",
+          "u": "https://inflationindex.ru/product/415"
+        }
+      }
+    },
+    {
+      "name": "Яндекс Лавка",
+      "items": {
+        "t": {
+          "size": 600,
+          "cost": 20500,
+          "label": "Помидоры 600 г",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/pomidory-kruglye-600-gram"
+        },
+        "p": {
+          "size": 1000,
+          "cost": 7900,
+          "label": "Картофель белый ранний 1 кг",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/kartofel-belyj-rannij-1-kilogram"
+        },
+        "w": {
+          "size": 1000,
+          "cost": 7900,
+          "label": "Морковь 1 кг",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/morkov-1-kilogram-2"
+        },
+        "k": {
+          "size": 200,
+          "cost": 12900,
+          "label": "Капуста резаная Белая Дача 200 г",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/kapusta-belokochannaya-rezanaya-belaya-dacha-200-gram"
+        },
+        "u": {
+          "size": 1000,
+          "cost": 8900,
+          "label": "Лук репчатый молодой 1 кг",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/luk-repchatyj-rossiya-1-kilogram"
+        },
+        "z": {
+          "size": 500,
+          "cost": 30900,
+          "label": "Кабачки 500 г",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/kabachki-500-gram-2"
+        },
+        "e": {
+          "size": 10,
+          "cost": 12500,
+          "label": "Яйцо С1 10 шт.",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/yajco-kurinoe-s1-10-unit"
+        },
+        "m": {
+          "size": 900,
+          "cost": 8900,
+          "label": "Молоко 1% Из Лавки 900 мл",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/moloko-1percent-iz-lavki-pasterizovannoe-900-millilitre"
+        },
+        "a": {
+          "size": 600,
+          "cost": 13900,
+          "label": "Яблоки Голден 600 г",
+          "age": "18.12.2026",
+          "u": "https://lavka.yandex.ru/good/yabloki-golden-600-gram"
+        }
+      }
+    },
+    {
+      "name": "Самокат",
+      "items": {
+        "o": {
+          "size": 400,
+          "cost": 6900,
+          "label": "Овсяные хлопья Самокат, Геркулес, 400 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/ovsyanye-khlopya-samokat-gerkules-400-g"
+        },
+        "m": {
+          "size": 930,
+          "cost": 9500,
+          "label": "Молоко Домик в деревне, 2,5%, пастеризованное, 930 мл",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/moloko-domik-v-derevne-2-5-pasterizovannoe-930-ml"
+        },
+        "a": {
+          "size": 1000,
+          "cost": 12900,
+          "label": "Яблоки Россия, 1 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/yabloki-rossiya-1-kg"
+        },
+        "e": {
+          "size": 10,
+          "cost": 11900,
+          "label": "Куриное яйцо Ешь хорошее, С1, белое, 10 шт.",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/kurinoe-yaytso-esh-khoroshee-s1-beloe-10-sht"
+        },
+        "b": {
+          "size": 400,
+          "cost": 8900,
+          "label": "Батон Коломенский, Нарезной, нарезка, 400 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/baton-kolomenskiy-nareznoy-narezka-400-g"
+        },
+        "t": {
+          "size": 600,
+          "cost": 25900,
+          "label": "Красные томаты Моё лето, сливовидные, 600 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/krasnye-tomaty-moyo-leto-slivovidnye-600-g"
+        },
+        "s": {
+          "size": 200,
+          "cost": 12900,
+          "label": "Творог Простоквашино, 5%, 200 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/tvorog-prostokvashino-5-200-g"
+        },
+        "r": {
+          "size": 900,
+          "cost": 12900,
+          "label": "Рис Самокат круглозёрный, шлифованный, в пакете, 900 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/ris-samokat-kruglozyornyy-shlifovannyy-v-pakete-900-g"
+        },
+        "z": {
+          "size": 500,
+          "cost": 26900,
+          "label": "Кабачки, 500 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/kabachki-500-g"
+        },
+        "c": {
+          "size": 750,
+          "cost": 45900,
+          "label": "Филе бедра цыплёнка-бройлера Троекурово, охлаждённое, 750 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/file-bedra-tsyplyonka-broylera-troekurovo-okhlazhdyonnoe-750-g"
+        },
+        "w": {
+          "size": 1000,
+          "cost": 7100,
+          "label": "Морковь, 1 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/morkov-1-kg"
+        },
+        "p": {
+          "size": 3000,
+          "cost": 19900,
+          "label": "Белый картофель, 3 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/belyy-kartofel-3-kg"
+        },
+        "u": {
+          "size": 1000,
+          "cost": 8900,
+          "label": "Репчатый лук, 1 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/repchatyy-luk-1-kg"
+        },
+        "l": {
+          "size": 450,
+          "cost": 12900,
+          "label": "Чечевица Самокат красная, 450 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/chechevitsa-samokat-krasnaya-450-g"
+        },
+        "f": {
+          "size": 400,
+          "cost": 39900,
+          "label": "Филе минтая Borealis, без кожи, порционное, свежемороженое, 400 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/file-mintaya-borealis-bez-kozhi-portsionnoe-svezhemorozhenoe-400-g"
+        },
+        "q": {
+          "size": 450,
+          "cost": 6900,
+          "label": "Макароны Makfa, ёлочки, 450 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/makarony-makfa-yolochki-450-g"
+        },
+        "g": {
+          "size": 900,
+          "cost": 8900,
+          "label": "Гречневая крупа Самокат, ядрица, пропаренная, 900 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/grechnevaya-krupa-samokat-yadritsa-proparennaya-900-g"
+        },
+        "v": {
+          "size": 1000,
+          "cost": 15000,
+          "label": "Подсолнечное масло Олейна, рафинированное, дезодорированное, 1 л",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/podsolnechnoe-maslo-oleyna-rafinirovannoe-dezodorirovannoe-1-l"
+        },
+        "h": {
+          "size": 1000,
+          "cost": 10500,
+          "label": "Морская соль Mareman, пищевая, помол №1, 1 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/morskaya-sol-mareman-pishchevaya-pomol-1-1-kg"
+        },
+        "k": {
+          "size": 1000,
+          "cost": 13900,
+          "label": "Белокочанная капуста, 1-1,5 кг",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/belokochannaya-kapusta-1-1-5-kg"
+        },
+        "y": {
+          "size": 300,
+          "cost": 9400,
+          "label": "Сметана Домик в деревне, 15%, 300 г",
+          "age": "18.12.2026",
+          "u": "https://samokat.ru/product/smetana-domik-v-derevne-15-300-g"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "o": {"id":"d9ac4673-37a2-11eb-859a-1c34dae33151","slug":"ovsyanye-khlopya-samokat-gerkules-400-g","name":"Овсяные хлопья Самокат, Геркулес, 400 г","unit":"G","size":400},
+  "m": {"id":"b1464c02-ef08-11e8-80c5-0cc47a817925","slug":"moloko-domik-v-derevne-2-5-pasterizovannoe-930-ml","name":"Молоко Домик в деревне, 2,5%, пастеризованное, 930 мл","unit":"ML","size":930},
+  "a": {"id":"66f0dae9-b910-11e9-bb93-ac1f6b6e023e","slug":"yabloki-rossiya-1-kg","name":"Яблоки Россия, 1 кг","unit":"G","size":1000},
+  "e": {"id":"ee0479ef-5d69-11f0-9bb2-be3af2b6059f","slug":"kurinoe-yaytso-esh-khoroshee-s1-beloe-10-sht","name":"Куриное яйцо Ешь хорошее, С1, белое, 10 шт.","unit":"NONE","size":10},
+  "b": {"id":"c1ef35d3-695e-11e9-80c5-0cc47a817925","slug":"baton-kolomenskiy-nareznoy-narezka-400-g","name":"Батон Коломенский, Нарезной, нарезка, 400 г","unit":"G","size":400},
+  "t": {"id":"72c41da4-179f-11eb-8599-1c34dae33151","slug":"krasnye-tomaty-moyo-leto-slivovidnye-600-g","name":"Красные томаты Моё лето, сливовидные, 600 г","unit":"G","size":600},
+  "s": {"id":"9660633c-a9ca-11eb-85ab-1c34dae33151","slug":"tvorog-prostokvashino-5-200-g","name":"Творог Простоквашино, 5%, 200 г","unit":"G","size":200},
+  "r": {"id":"0116c918-0026-11f0-a5c9-7cc255b74513","slug":"ris-samokat-kruglozyornyy-shlifovannyy-v-pakete-900-g","name":"Рис Самокат круглозёрный, шлифованный, в пакете, 900 г","unit":"G","size":900},
+  "z": {"id":"2df01a69-fa98-11e8-80c5-0cc47a817925","slug":"kabachki-500-g","name":"Кабачки, 500 г","unit":"G","size":500},
+  "c": {"id":"463b8b1c-6f6e-11ea-9786-0050560307be","slug":"file-bedra-tsyplyonka-broylera-troekurovo-okhlazhdyonnoe-750-g","name":"Филе бедра цыплёнка-бройлера Троекурово, охлаждённое, 750 г","unit":"G","size":750},
+  "w": {"id":"68507508-c339-11e9-bb93-ac1f6b6e023e","slug":"morkov-1-kg","name":"Морковь, 1 кг","unit":"G","size":1000},
+  "p": {"id":"88a1717f-a9b8-11eb-85ab-1c34dae33151","slug":"belyy-kartofel-3-kg","name":"Белый картофель, 3 кг","unit":"G","size":3000},
+  "u": {"id":"c3346e7a-ef08-11e8-80c5-0cc47a817925","slug":"repchatyy-luk-1-kg","name":"Репчатый лук, 1 кг","unit":"G","size":1000},
+  "l": {"id":"aa27bee4-37a2-11eb-859a-1c34dae33151","slug":"chechevitsa-samokat-krasnaya-450-g","name":"Чечевица Самокат красная, 450 г","unit":"G","size":450},
+  "f": {"id":"07e7fcf4-be2d-11f1-9ee2-be3af2b6059f","slug":"file-mintaya-borealis-bez-kozhi-portsionnoe-svezhemorozhenoe-400-g","name":"Филе минтая Borealis, без кожи, порционное, свежемороженое, 400 г","unit":"G","size":400},
+  "q": {"id":"09978b2b-ad03-11f1-9ee2-be3af2b6059f","slug":"makarony-makfa-yolochki-450-g","name":"Макароны Makfa, ёлочки, 450 г","unit":"G","size":450},
+  "g": {"id":"64467855-09cb-11ee-885e-08c0eb32014b","slug":"grechnevaya-krupa-samokat-yadritsa-proparennaya-900-g","name":"Гречневая крупа Самокат, ядрица, пропаренная, 900 г","unit":"G","size":900},
+  "v": {"id":"baa1bfc9-e676-11e8-80c5-0cc47a817925","slug":"podsolnechnoe-maslo-oleyna-rafinirovannoe-dezodorirovannoe-1-l","name":"Подсолнечное масло Олейна, рафинированное, дезодорированное, 1 л","unit":"ML","size":1000},
+  "h": {"id":"29917d34-19ef-11eb-8599-1c34dae33151","slug":"morskaya-sol-mareman-pishchevaya-pomol-1-1-kg","name":"Морская соль Mareman, пищевая, помол №1, 1 кг","unit":"G","size":1000},
+  "k": {"id":"f305627d-8bd6-11eb-85a8-1c34dae33151","slug":"belokochannaya-kapusta-1-1-5-kg","name":"Белокочанная капуста, 1-1,5 кг","unit":"G","size":1000},
+  "y": {"id":"c09a2d1b-e676-11e8-80c5-0cc47a817925","slug":"smetana-domik-v-derevne-15-300-g","name":"Сметана Домик в деревне, 15%, 300 г","unit":"G","size":300}
+}

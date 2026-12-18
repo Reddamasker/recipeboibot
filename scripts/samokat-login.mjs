@@ -8,6 +8,8 @@ import {createServer} from 'node:http';
 import {samokatScope} from '../src/samokat-client.js';
 
 const start='http://127.0.0.1:39147/samokat/start';
+export const readTools=['showcase_get_product','showcase_get_products','showcase_search_products',
+  'showcase_resolve_showcase','user_address_cities','user_search_addresses'];
 export function loginTarget(href) {
   const url=new URL(href);
   const redirect=new URL(url.searchParams.get('redirect_uri'));
@@ -19,11 +21,13 @@ export function loginTarget(href) {
 }
 export async function connect() {
   const home=path.join(process.env.LOCALAPPDATA,'RecipeBot','samokat-test-codex');
-  const cli=path.join(process.env.APPDATA,'npm','node_modules','@openai','codex','bin','codex.js');
+  // Keep the catalog client separate from the operator's regular CLI.
+  const cli=path.join(process.env.LOCALAPPDATA,'RecipeBot','samokat-cli-0.179.0','node_modules','@openai','codex','bin','codex.js');
+  if(!fs.existsSync(cli))throw Error('Install the isolated catalog client per docs/FAMILY_MENU_TEST_20261218.md');
   const file=path.join(home,'config.toml');
   if(!fs.existsSync(file)) {
     fs.mkdirSync(home,{recursive:true});
-    fs.writeFileSync(file,'[mcp_servers.samokat]\nurl = "https://ai.samokat.ru/mcp"\n',{flag:'wx',mode:0o600});
+    fs.writeFileSync(file,'[mcp_servers.samokat]\nurl = "https://ai.samokat.ru/mcp"\nenabled_tools = '+JSON.stringify(readTools)+'\n',{flag:'wx',mode:0o600});
   }
   const config=fs.readFileSync(file,'utf8');
   if(!config.includes('[mcp_servers.samokat]')||!config.includes('https://ai.samokat.ru/mcp')) throw Error('Set up the isolated Samokat test profile first');
@@ -55,7 +59,8 @@ export async function connect() {
     const task=waiting.get(msg.id);
     if(!task)return;
     waiting.delete(msg.id);
-    if(msg.error)task.reject(Error('Codex operation failed ('+msg.error.code+')'));
+    if(msg.error)task.reject(Error(msg.error.message?.includes('invalid_scope')?
+      'Samokat declined the scope on renewal. Check the operator CLI version.':'Codex operation failed ('+msg.error.code+')'));
     else task.resolve(msg.result);
   });
   try {

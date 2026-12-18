@@ -7,6 +7,7 @@ import { acceptChatImports, enqueueImport, bindResolvedSource, changeImport, ret
 import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
+import { claimFamilyCheckout } from './family-checkout.js';
 import { recipePhotos } from './photo-sources.js';
 import { assertMaxDeliveryAvailable } from './max-api-error.js';
 import { config } from './config.js';
@@ -1408,6 +1409,24 @@ export async function handleMessage(message, updateId = null) {
   }
   const user = resolvePrivateTelegramUser(message.from);
   identifyProductUser(user.id);
+  if (config.testContour && config.botPlatform==='telegram' && /^\/start(?:@[A-Za-z0-9_]+)?\s+fm_/i.test(message.text||'')) {
+    if(String(chatId)!==String(message.from.id))return;
+    const token=message.text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+fm_([A-Za-z0-9_-]{43})$/)?.[1];
+    let access;
+    try { access=claimFamilyCheckout(user.id,token); }
+    catch(error) {
+      if(![404,409,410].includes(error.status))throw error;
+      await send(chatId,error.status===409?'Это меню уже привязано к другому аккаунту.':
+        'Ссылка недоступна. Вернитесь на страницу оплаты и обновите ссылку на меню.');
+      return;
+    }
+    if(!user.is_allowed)allowUser(user.id);
+    const url=webAppUrl({view:'family-menu',entry:'family'});
+    const end=new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
+    await send(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.',
+      url ? {reply_markup:{inline_keyboard:[[{text:'Открыть моё меню',web_app:{url}}]]}} : {});
+    return;
+  }
   try { registerResearchStart(user, message); }
   catch { log('warn','interview_start_registration_failed',{}); }
   let text = message.text?.trim() || message.caption?.trim() || '';

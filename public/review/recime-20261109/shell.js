@@ -1147,13 +1147,21 @@
       const main=root.querySelector('.fm'), tracking=window.FamilyMenuAnalytics;
       const priceFlow=tracking?.start('prices');
       main.textContent='Загружаем цены в Москве…';
-      let prices=null;
-      try{
-        const result=await api('/api/family-menu/prices',{signal:AbortSignal.timeout(8000)});
-        if(result?.region==='Москва'&&Array.isArray(result.stores))prices=result;
-      }catch{ /* The menu can still be planned without a price forecast. */ }
+      const needsAccess=state.me?.testContour&&state.me?.platform==='telegram';
+      const [priceResult,accessResult]=await Promise.allSettled([
+        api('/api/family-menu/prices',{signal:AbortSignal.timeout(8000)}),
+        needsAccess?api('/api/family-menu/access',{signal:AbortSignal.timeout(8000)}):null
+      ]);
+      const result=priceResult.value,prices=result?.region==='Москва'&&Array.isArray(result.stores)?result:null;
+      const access=accessResult.value?.access;
       if(!main.isConnected||main!==root.querySelector('.fm')){tracking?.end(priceFlow,'cancelled');return;}
-      ui.disposeFamily=window.FamilyMenu.mount(main,{me:state.me,ico,esc,num,leave,prices});
+      if(needsAccess&&params.get('entry')==='family'&&!access){
+        tracking?.end(priceFlow,'error');
+        main.innerHTML='<p>Не удалось открыть оплаченное меню. Проверьте подключение и срок доступа.</p><button class="fm-primary" type="button">Попробовать ещё раз</button>';
+        main.querySelector('button').onclick=()=>void render();
+        return;
+      }
+      ui.disposeFamily=window.FamilyMenu.mount(main,{me:state.me,ico,esc,num,leave,prices,access});
       if(prices)tracking?.visible(priceFlow,main);else tracking?.end(priceFlow,'error');
       return;
     }

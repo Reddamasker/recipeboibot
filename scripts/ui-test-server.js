@@ -12,11 +12,29 @@ const { upsertTelegramUser, allowUser } = await import('../src/db.js');
 const user = { id: 999000001, first_name: 'Тест интерфейса' };
 const isMax = config.botPlatform === 'max';
 const fixtureOnly = config.telegramToken === 'local-preview-only' && config.maxToken === 'local-preview-only';
-allowUser(upsertTelegramUser(isMax ? { ...user, id: 'max:' + user.id } : user).id);
+const fixtureId=upsertTelegramUser(isMax ? { ...user, id: 'max:' + user.id } : user).id;
+allowUser(fixtureId);
 const handler = createServer().listeners('request')[0];
 const port = Number(process.env.UI_TEST_PORT || 3090);
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  if(fixtureOnly&&!isMax&&process.env.FAMILY_CHECKOUT_PREVIEW==='1'&&
+     ['/preview/family-pay','/preview/family-claim'].includes(url.pathname)){
+    const origin='http://127.0.0.1:'+port;
+    res.setHeader('content-type','application/json');res.setHeader('cache-control','no-store');
+    try {
+      if(req.method!=='POST'||req.headers.origin!==origin||req.headers.host!=='127.0.0.1:'+port||
+         config.appUrl!==origin||req.headers['content-type']!=='application/json')throw Error();
+      const {confirmFamilyPreview,claimFamilyCheckout,familyCheckoutMode}=await import('../src/family-checkout.js');
+      if(familyCheckoutMode()!=='preview')throw Error();
+      let raw='';
+      for await(const part of req){raw+=part;if(raw.length>1024)throw Error();}
+      const input=JSON.parse(raw);
+      if(url.pathname==='/preview/family-pay')confirmFamilyPreview(input.id,input.checkoutKey);
+      else claimFamilyCheckout(fixtureId,input.token);
+      return res.end('{"ok":true}');
+    }catch{res.statusCode=400;return res.end('{"ok":false}');}
+  }
   if (fixtureOnly && url.pathname === '/preview/family-menu') {
     res.writeHead(302, { location: '/app?view=family-menu', 'cache-control': 'no-store' });
     res.end();

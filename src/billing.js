@@ -4,6 +4,7 @@ import { db } from './db.js';
 import { recordProduct } from './product-analytics.js';
 import { config } from './config.js';
 import { MAX_INVOICE_FLOOR, paymentContour, invoiceBelongsToContour } from './payment-routing.js';
+import { FAMILY_INVOICE_FLOOR, familyPaymentOrder, confirmSignedFamilyPayment } from './family-checkout.js';
 import { getSubscriptionAccess, getTrialStatus, getFirstRecipeStatus, hasUsedTrialOrPromo, monthsAfter, getPendingFirstRecipe, unlockFirstRecipe } from './subscriptions.js';
 import { promoQuote, reservedPromoOrder, reservePromo, consumePromo } from './promos.js';
 import { publicSubscriptionPlans, subscriptionPeriodLabel, subscriptionPlan } from './plans.js';
@@ -108,6 +109,7 @@ function reserveInvoiceNamespace() {
 function assertNextInvoiceNamespace() {
   const next = Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='payment_orders'").get()?.seq || 0) + 1;
   assertInvoiceNamespace(next);
+  if (config.testContour && config.botPlatform === 'telegram' && next >= FAMILY_INVOICE_FLOOR) throw error('Платёжная нумерация исчерпана', 409);
 }
 reserveInvoiceNamespace();
 
@@ -282,7 +284,7 @@ export function getPaymentOrder(userId, id) {
 function receiptFor(order) {
   const period = subscriptionPeriodLabel(order.period_months || 1);
   const item = {
-    name: `Доступ к сервису «Твои рецепты» на ${period}`,
+    name: order.kind === 'family' ? 'Семейное меню «Твои рецепты» на 30 дней' : `Доступ к сервису «Твои рецепты» на ${period}`,
     quantity: 1,
     sum: order.amount_kopeks / 100,
     payment_method: config.paymentMethod,
@@ -292,27 +294,34 @@ function receiptFor(order) {
   return encodeURIComponent(JSON.stringify({ ...(config.paymentSno ? { sno: config.paymentSno } : {}), items: [item] }));
 }
 
+function returnUrls(order) {
+  const id = encodeURIComponent(order.id);
+  if (order.kind === 'family') {
+    const successUrl = `${config.appUrl}/family-menu/?return=${id}`;
+    return { successUrl, failUrl: successUrl + '&failed=1' };
+  }
+  return { successUrl: `${config.appUrl}/payment/success?order=${id}`, failUrl: `${config.appUrl}/payment/fail?order=${id}` };
+}
+
 function signatureForOrder(order, { recurringChild = false } = {}) {
   const outSum = formatAmount(order.amount_kopeks);
   const receipt = receiptFor(order);
   const resultUrl = `${config.appUrl}/api/payments/robokassa/result`;
   const contour = paymentContour(config);
   if (recurringChild) return hash(`${config.robokassaMerchantLogin}:${outSum}:${order.inv_id}:${receipt}:${resultUrl}:${config.robokassaPassword1}:Shp_contour=${contour}`);
-  const successUrl = `${config.appUrl}/payment/success?order=${encodeURIComponent(order.id)}`;
-  const failUrl = `${config.appUrl}/payment/fail?order=${encodeURIComponent(order.id)}`;
+  const { successUrl, failUrl } = returnUrls(order);
   const base = `${config.robokassaMerchantLogin}:${outSum}:${order.inv_id}:${receipt}:${resultUrl}:${successUrl}:GET:${failUrl}:GET:`;
   return hash(`${base}${config.robokassaPassword1}:Shp_contour=${contour}`);
 }
 
 function paymentFields(order) {
   const period = subscriptionPeriodLabel(order.period_months || 1);
-  const successUrl = `${config.appUrl}/payment/success?order=${encodeURIComponent(order.id)}`;
-  const failUrl = `${config.appUrl}/payment/fail?order=${encodeURIComponent(order.id)}`;
+  const { successUrl, failUrl } = returnUrls(order);
   return [
     ['MerchantLogin', config.robokassaMerchantLogin],
     ['OutSum', formatAmount(order.amount_kopeks)],
     ['InvId', String(order.inv_id)],
-    ['Description', `Доступ к сервису Твои рецепты на ${period}`],
+    ['Description', order.kind === 'family' ? 'Семейное меню Твои рецепты на 30 дней' : `Доступ к сервису Твои рецепты на ${period}`],
     ['SignatureValue', signatureForOrder(order)],
     ['Culture', 'ru'],
     ['Encoding', 'utf-8'],
@@ -330,11 +339,13 @@ function paymentFields(order) {
 
 export function paymentRedirectDocument(id, at = new Date()) {
   if (!config.robokassaConfigured) throw error('Оплата пока не настроена', 404);
-  const order = db.prepare("SELECT * FROM payment_orders WHERE id=? AND kind='initial'").get(id);
+  const order = db.prepare("SELECT * FROM payment_orders WHERE id=? AND kind='initial'").get(id) || familyPaymentOrder(id, at);
   if (order) assertInvoiceNamespace(order.inv_id);
-  if (!order || order.status !== 'pending') throw error('Ссылка на оплату недоступна', 404);
-  if (order.amount_kopeks > subscriptionPlan(order.period_months || 1).priceRub * 100) throw error('Цена снизилась. Вернитесь в приложение и создайте оплату по новому тарифу.', 409);
-  if (Date.parse(order.updated_at) < at.getTime() - 24 * 60 * 60 * 1000) throw error('Срок ссылки на оплату истёк', 410);
+  if (order?.kind !== 'family') {
+    if (!order || order.status !== 'pending') throw error('Ссылка на оплату недоступна', 404);
+    if (order.amount_kopeks > subscriptionPlan(order.period_months || 1).priceRub * 100) throw error('Цена снизилась. Вернитесь в приложение и создайте оплату по новому тарифу.', 409);
+    if (Date.parse(order.updated_at) < at.getTime() - 24 * 60 * 60 * 1000) throw error('Срок ссылки на оплату истёк', 410);
+  }
   const fields = paymentFields(order).map(([name, value]) => `<input type="hidden" name="${html(name)}" value="${html(value)}">`).join('');
   if (order.is_test === 0) recordProduct(order.user_id, 'provider_handoff', {step:'checkout',detail:{orderId:order.id}});
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Переход к оплате</title><body><main><h1>Переходим к защищённой оплате</h1><p>Если страница не открылась автоматически, нажмите кнопку.</p><form id="pay" method="post" action="${PAYMENT_ACTION}">${fields}<button type="submit">Перейти к оплате</button></form></main><script>document.getElementById('pay').submit()</script></body></html>`;
@@ -354,8 +365,11 @@ export function paymentReturnDocument(kind, orderId) {
 
 const parameter = (params, name) => params[name] ?? params[name.toLowerCase()] ?? params[name.toUpperCase()];
 
-function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, opKey }, at = new Date()) {
+function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, opKey, contour, jws = false }, at = new Date()) {
   assertInvoiceNamespace(invId);
+  if (config.testContour && config.botPlatform === 'telegram' && invId >= FAMILY_INVOICE_FLOOR) {
+    return confirmSignedFamilyPayment({invId, amount: parseAmount(outSum), signatureHash, contour, jws}, at);
+  }
   const order = db.prepare('SELECT * FROM payment_orders WHERE inv_id=?').get(invId);
   if (!order || parseAmount(outSum) !== order.amount_kopeks) throw error('Заказ или сумма не совпадают', 400);
   const timestamp = nowIso(at);
@@ -421,6 +435,7 @@ export function processRobokassaResult(params, at = new Date()) {
   return confirmRobokassaPayment({
     outSum,
     invId,
+    contour,
     signatureHash: createHash('sha256').update(received.toLowerCase()).digest('hex'),
     paymentMethod: parameter(params, 'PaymentMethod'),
     opKey: parameter(params, 'OpKey')
@@ -457,6 +472,7 @@ export function processRobokassaResultJws(compactJws, at = new Date(), publicKey
   return confirmRobokassaPayment({
     outSum,
     invId,
+    jws: true,
     signatureHash: createHash('sha256').update(token).digest('hex'),
     paymentMethod: data.paymentMethod,
     opKey: data.opKey

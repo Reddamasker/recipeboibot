@@ -1,6 +1,8 @@
 import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { readFamilyPrices } from './family-prices.js';
+import { getFamilyAccess } from './family-checkout.js';
+import { familySiteRoute } from './family-site.js';
 import { samokatMetadata, samokatPath } from './samokat-client.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
@@ -450,6 +452,10 @@ async function api(request, response, url) {
     }
     return json(response, 404, { error: 'Не найдено' });
   }
+  if (request.method === 'GET' && url.pathname === '/api/family-menu/access') {
+    if (!config.testContour || config.botPlatform!=='telegram') return json(response,404,{error:'Не найдено'});
+    return json(response,200,{access:getFamilyAccess(user.id)});
+  }
   if (request.method === 'GET' && url.pathname === '/api/family-menu/prices') {
     if (!config.testContour) return json(response, 404, { error: 'Не найдено' });
     const data = await readFamilyPrices(config.databasePath);
@@ -776,6 +782,9 @@ async function handleRequest(request, response) {
       const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
       if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
+      if (url.pathname.startsWith('/family-menu') || url.pathname.startsWith('/api/family-menu/')) {
+        if (await familySiteRoute(request,response,url,{json,bodyJson,limit:()=>rateLimit('family-checkout:'+clientIp(request),10)})) return;
+      }
       if (url.pathname === '/web-login/preview' && config.testContour && request.method === 'GET') return htmlResponse(response,200,webLoginPreviewDocument());
       if (await webLoginRoute(request,response,url,{bodyJson,rateLimit,ip:clientIp(request)})) return;
       if (url.pathname === '/api/internal/interview-slots') {

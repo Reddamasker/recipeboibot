@@ -49,10 +49,13 @@
     const date = i => dates[i].toLocaleDateString('ru-RU', { day:'numeric', month:'long', timeZone:'UTC' });
     return (dates[0].getUTCMonth() === dates[6].getUTCMonth() ? dates[0].getUTCDate() : date(0)) + '–' + date(6);
   }
-  function mount(main, { me, esc, ico, num, leave, prices }) {
+  function mount(main, { me, esc, ico, num, leave, prices, access }) {
     const E = engine.withPrices(prices);
-    const key = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id : '';
-    const saved = key && restore(key);
+    // Keep an unrelated local draft intact. Subsequent visits to this purchase
+    // retain the edits and checkmarks made in this tab.
+    const paid=access?.payload && Date.parse(access.expiresAt)>Date.now();
+    const key = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id + (paid?':'+access.id:'') : '';
+    const saved = (key && restore(key)) || (paid ? access.payload : null);
     let st = saved?.state || E.fresh(), adults = saved?.adults ?? 2, kids = saved?.kids ?? 1;
     let week = saved?.week ?? nextMonday(), checked = new Set(saved?.checked);
     let page = saved ? 'week' : 'setup', step = 0, day = 0, meal = 0, trip = 0, seed = 0;
@@ -325,6 +328,7 @@
         ${button('swap',art('swap'),'fm-swap',`${key} title="Заменить блюдо" aria-label="Заменить — ${fullDays[index]}, ${menus[j]}"`)}</article>`;
     }
     function offerLink() {
+      if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>';
       return st.shops.length>=2 && chosenBaskets().every(b=>!b.missing && !b.empty && b.required>0)
         ? button('offer','<span><strong>Семейный доступ</strong><small>349 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
