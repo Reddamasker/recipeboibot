@@ -2,6 +2,7 @@
 import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { familyCheckoutMode } from './family-checkout.js';
+import { recordFamilyConsent } from './family-web/attribution.mjs';
 
 const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error'];
 const validId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -16,6 +17,11 @@ if(mode) {
     CREATE TABLE IF NOT EXISTS product_analytics_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_web_since_'+mode,new Date().toISOString());
+}
+export function setFamilyAdvertisingConsent(data) {
+  if(mode!=='live' || familyCheckoutMode()!=='live')return false;
+  try { return recordFamilyConsent(db,data); }
+  catch { counters.writeFailures++; throw Object.assign(Error('Временно не удалось записать выбор'),{status:503}); }
 }
 export function recordFamilyWebEvent(event) {
   if(!mode || mode!==familyCheckoutMode() || !event || typeof event!=='object' ||

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from starts import CAMPAIGN, Metrika, reader, select_starts
+from starts import CAMPAIGN, Metrika, FamilyMetrika, reader, select_starts, select_family
 from contextlib import closing
 
 
@@ -50,6 +50,12 @@ def stage():
         raise RuntimeError("wrong campaign")
     now = int(time.time())
     config = dict(since=old.get("since", now), campaign=CAMPAIGN, excluded=sorted(set(tg_excl + mx_excl)))
+    # Only an explicitly configured real Direct campaign may receive conversions.
+    family = directory / "family-campaign"
+    if family.exists():
+        if family.is_symlink() or family.stat().st_uid != 0 or stat.S_IMODE(family.stat().st_mode) != 0o600:
+            raise RuntimeError("invalid family campaign configuration")
+        config["family_campaign"] = family.read_text().strip()
     (staging / "settings").write_text(json.dumps(config))
     (staging / "read").write_text(env["YANDEX_METRIKA_TOKEN"])
     api = Metrika(staging)
@@ -57,6 +63,12 @@ def stage():
     api.call("/offline_conversions/uploadings?limit=1")["uploadings"]
     with closing(reader(tg, mx)) as db:
         events, missing = select_starts(db, config["excluded"], config["since"], now)
+        if config.get("family_campaign"):
+            candidates = select_family(db, config["excluded"], config["family_campaign"], now)
+            goal = FamilyMetrika(staging).goal()
+            print(json.dumps(dict(family_goal=goal, family_events=len(candidates))), flush=True)
+            if not goal:
+                raise RuntimeError("missing family payment goal")
     upload = directory / "upload.token"
     ready = upload.exists() and not upload.is_symlink() and upload.stat().st_uid == 0 and stat.S_IMODE(upload.stat().st_mode) == 0o600 and upload.stat().st_size >= 25
     if ready:

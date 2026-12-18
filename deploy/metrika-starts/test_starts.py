@@ -316,5 +316,90 @@ class Delivery(unittest.TestCase):
         self.assertEqual(self.send(),{'REVIEW':1,'LINKAGE_FAILURE':1})
 
 
+class FamilyPayment(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            ATTACH DATABASE ':memory:' AS tg;
+            CREATE TABLE tg.family_web_attribution(visit PRIMARY KEY, yclid, campaign_id, created_at, consent_version);
+            CREATE TABLE tg.family_order_attribution(order_id PRIMARY KEY, visit);
+            CREATE TABLE tg.family_web_orders(id PRIMARY KEY,inv_id,created_at,paid_at,amount_kopeks,mode,confirmation_hash,claimed_at,user_id);
+            CREATE TABLE tg.family_web_max_orders(order_id PRIMARY KEY,owner_hash,internal);
+            CREATE TABLE tg.users(id PRIMARY KEY,telegram_id);
+            INSERT INTO tg.users VALUES(11,'internal'),(12,'private-test:1'),(13,'external');
+        """)
+        self.yclid = '933344455566677788899'
+        self.db.execute("INSERT INTO tg.family_web_attribution VALUES('a',?,'321',?,?)",
+                        (self.yclid, s.iso(NOW-1800), s.FAMILY_CONSENT))
+        self.db.execute("INSERT INTO tg.family_order_attribution VALUES('local-order-id','a')")
+        self.db.execute("INSERT INTO tg.family_web_orders VALUES('local-order-id',800000000003,?,?,34900,'live',?,NULL,NULL)",
+                        (s.iso(NOW-1600), s.iso(NOW-900), 'a'*64))
+
+    def select(self):
+        return s.select_family(self.db, ['internal'], '321', NOW)
+
+    def test_paid_independent_of_bot_delivery_and_receipt_stays_local(self):
+        events = self.select()
+        self.assertEqual(list(events.values()), [(self.yclid, NOW-900)])
+        self.db.execute("UPDATE tg.family_web_orders SET claimed_at=?,user_id=13", (s.iso(NOW-800),))
+        self.assertEqual(events,self.select())
+        text = s.multipart(list(events.values()),family=True)[0].decode()
+        self.assertIn("Yclid,Target,DateTime,Price,Currency\r\n" + self.yclid +
+                      ",dishfinder_family_paid,"+str(NOW-900)+",349.00,RUB\r\n",text)
+        self.assertNotIn('local-order-id', text)
+        self.assertNotIn('external', text)
+        self.assertNotIn('dishfinder_first_bot_start',text)
+        out = s.ledger(':memory:')
+        self.addCleanup(out.close)
+        api = Fake()
+        for i in range(2):
+            s.deliver(out, api, self.select(), NOW+i, prefix='DFFamily')
+        self.assertEqual(api.posts,1)
+        self.assertTrue(next(iter(api.receipts)).startswith('DFFamily'))
+        self.assertNotIn(self.yclid, str(out.execute('SELECT * FROM delivered').fetchall()))
+
+    def test_only_matched_live_signed_correct_payment_with_current_permission(self):
+        for field,value in [('paid_at',None),('paid_at',s.iso(NOW-299)),('paid_at',s.iso(NOW-1900)),
+                 ('mode','test'),('mode','preview'),('amount_kopeks',15900),('inv_id',900000000000),
+                 ('confirmation_hash',None),('confirmation_hash','z'*64)]:
+            with self.subTest(field=field,value=value):
+                self.db.execute("SAVEPOINT t")
+                self.db.execute("UPDATE tg.family_web_orders SET "+field+"=?", (value,))
+                self.assertEqual(self.select(), {})
+                self.db.execute("ROLLBACK TO t")
+        for field,value in [('campaign_id','unknown'),('consent_version','other'),
+                 ('created_at',s.iso(NOW-s.WINDOW-1)),('yclid','=1+1'),('yclid','0')]:
+            with self.subTest(field=field):
+                self.db.execute("SAVEPOINT t")
+                self.db.execute("UPDATE tg.family_web_attribution SET "+field+"=?",(value,))
+                self.assertEqual(self.select(),{})
+                self.db.execute("ROLLBACK TO t")
+        self.db.execute("DELETE FROM tg.family_web_attribution")
+        self.assertEqual(self.select(), {})
+        for campaign in [s.CAMPAIGN, None, '', '4,5']:
+            with self.assertRaises(ValueError):
+                s.select_family(self.db, ['internal'], campaign, NOW)
+
+    def test_telegram_and_max_internal_and_removed_accounts(self):
+        for user in [11,12,None]:
+            self.db.execute("UPDATE tg.family_web_orders SET claimed_at=?,user_id=?", (s.iso(NOW-360),user))
+            self.assertEqual(self.select(),{})
+        self.db.execute("INSERT INTO tg.family_web_max_orders VALUES('local-order-id','digest',1)")
+        self.assertEqual(self.select(),{})
+        self.db.execute('UPDATE tg.family_web_max_orders SET internal=0')
+        self.assertEqual(len(self.select()),1)
+
+    def test_goal_requires_exact_unique_and_active(self):
+        client=s.FamilyMetrika(None)
+        goal=dict(id=321,type='action',status='Active',conditions=[dict(type='exact',url=s.FAMILY_TARGET)])
+        for goals in [[],[goal,goal],[dict(goal,status='Disabled')],[dict(goal,conditions=[dict(type='exact',url=s.TARGET)])]]:
+            with mock.patch.object(client,'call',return_value={'goals':goals}):
+                with self.assertRaises(ValueError): client.verify()
+        with mock.patch.object(client,'call',return_value={'goals':[goal]}):
+            self.assertEqual(client.goal(),321)
+            client.verify()
+
+
 if __name__ == '__main__':
     unittest.main()

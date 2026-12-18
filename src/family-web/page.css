@@ -8,6 +8,11 @@ body,h1,h2,h3,p,ul{margin:0}
 body{overflow-x:clip}
 body:has(dialog[open]){overflow:hidden}
 [hidden]{display:none!important}
+#family-ads{margin-top:16px;max-width:480px;padding:13px 15px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--muted);font:13px/1.45 Inter,Arial,sans-serif;text-align:left}
+#family-ads a{color:var(--berry);text-decoration:underline;text-underline-offset:2px}
+#family-ads div{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#family-ads button{flex:1;min-width:94px;min-height:42px;padding:8px;border:1px solid var(--line);background:var(--paper);color:var(--deep);font-weight:600;border-radius:12px}
+#family-ads-note:empty{display:none}
 a{color:inherit;text-decoration:none}
 button,select{cursor:pointer;background:none;color:inherit;font:inherit;border:0;padding:0}
 button:disabled{opacity:.35;cursor:default}

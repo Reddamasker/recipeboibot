@@ -1,0 +1,146 @@
+// Browser and DB fixtures never contact Metrika, a bot, or the payment provider.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {familyAdsConstants,familyAdsVersion,familyCampaign,familyClick} from '../src/family-web/direct.mjs';
+import {setupFamilyAttribution,expireFamilyAttribution,linkFamilyVisit,recordFamilyConsent} from '../src/family-web/attribution.mjs';
+import {build,counterFrame} from '../src/family-web/build.mjs';
+
+const origin='https://dishfinder.ru', params={...familyCampaign,campaign_id:'12345',ad_id:'9999999999999999999',yclid:'1234567890123456789012345'};
+const search='?'+new URLSearchParams(params);
+const script=familyAdsConstants()+readFileSync(new URL('../src/family-web/ads.js',import.meta.url),'utf8');
+
+test('ad metadata is live-only and the bounded click allowlist never forwards other fields',()=>{
+  for(const mode of ['test','preview','offline']){
+    assert.doesNotMatch(build({mode,online:mode!=='offline',ads:true}),/family-ads-permissions|ya-family-menu-202612|data-accept|mc\.yandex/);
+  }
+  assert.deepEqual(familyClick(new URLSearchParams(search+'&etext=redacted&query=secret')),params);
+  for(const tail of ['&return=secret','&failed=1','&yclid=1','&campaign_id=1','&ad_id=1','&utm_source=ya']){
+    assert.equal(familyClick(new URLSearchParams(search+tail)),null);
+  }
+  const ad=new URLSearchParams(search);
+  ad.delete('ad_id');
+  assert.equal(familyClick(ad).yclid,params.yclid);
+  ad.delete('yclid');
+  assert.equal(familyClick(ad),null);
+});
+
+test('first consent expiry and withdrawal are independent of receipts and cannot be extended by retries',()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON; CREATE TABLE family_web_orders (id TEXT PRIMARY KEY);');
+  const at=new Date(),visit=randomUUID(),input={visit,version:familyAdsVersion,allow:true,click:params};
+  try{
+    setupFamilyAttribution(db);
+    const get=table=>db.prepare('SELECT count(*) n FROM '+table).get().n;
+    for(const id of ['one','two'])db.prepare('INSERT INTO family_web_orders VALUES(?)').run(id);
+    assert.ok(recordFamilyConsent(db,input,at));
+    assert.ok(recordFamilyConsent(db,input,new Date(+at+86400000)));
+    linkFamilyVisit(db,'one',visit,at);
+    linkFamilyVisit(db,'two',visit,new Date(+at+1800001));
+    assert.equal(get('family_order_attribution'),1);
+    expireFamilyAttribution(db,+at+30*86400000-1);
+    assert.equal(get('family_web_attribution'),1);
+    expireFamilyAttribution(db,+at+30*86400000);
+    assert.equal(get('family_web_attribution'),0);
+    assert.equal(get('family_order_attribution'),0);
+    assert.equal(get('family_web_orders'),2);
+  }finally{db.close();}
+});
+
+function browser({query=search,internal=false,prior={},fail=false,hold=false}={}){
+  const messages=[],requests=[],timers=[],storage={...prior},nodes={},docEvents={};
+  let activeFrame,resolve;
+  const element=key=>nodes[key]??={hidden:true,events:{},setAttribute(){},addEventListener(k,fn){this.events[k]=fn;},querySelector:element};
+  const document={visibilityState:'visible',querySelector:element,addEventListener(k,fn){docEvents[k]=fn;},
+    createElement(tag){assert.equal(tag,'iframe');return {...element('frame'),remove(){activeFrame=null;},contentWindow:{postMessage(o){messages.push(o);}}};},
+    body:{append(el){activeFrame=el;el.events.load();}}};
+  const window={};window.self=window.top=window;
+  const context={window,document,URLSearchParams,location:{origin,search:query},navigator:{userAgent:'Mozilla/5.0'},
+    performance:{getEntriesByType:()=>[]},AbortSignal,setTimeout:fn=>timers.push(fn),
+    localStorage:{getItem:()=>internal?String(Date.now()+300000):null},
+    sessionStorage:{getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]},
+    fetch:async(path,options)=>{
+      assert.equal(path,'/api/family-menu/attribution');
+      const body=JSON.parse(options.body);requests.push(body);
+      if(hold && body.allow)await new Promise(r=>resolve=r);
+      return {ok:!fail,status:fail?503:200};
+    }};
+  runInNewContext(script,context);
+  const visit=randomUUID(),ads=window.familyAdvertising;
+  ads?.start(visit);
+  const click=(key,trusted=true)=>element(key).events.click({isTrusted:trusted});
+  return {click,storage,messages,requests,ads,visit,docEvents,document,timers,nodes,frame:()=>activeFrame,release:()=>resolve()};
+}
+
+test('anonymous traffic, payment returns, hidden views, refusals and internal devices never start the tag',async()=>{
+  for(const options of [{query:''},{query:search+'&return=private'},{internal:true}]){
+    const b=browser(options);
+    assert.equal(b.ads,undefined);
+    assert.equal(b.requests.length,0);
+    assert.equal(b.frame(),undefined);
+  }
+  const b=browser();
+  b.document.visibilityState='hidden';
+  await b.click('[data-accept]');
+  b.document.visibilityState='visible';
+  await b.click('[data-accept]',false);
+  await b.click('[data-decline]');
+  assert.equal(b.requests.length,0);
+  assert.equal(b.frame(),undefined);
+  assert.equal(b.ads.visit(),undefined);
+});
+
+test('the isolated tag receives a single safe hit and only approved visible, non-payment goals',async()=>{
+  const b=browser({query:search+'&interest=private&etext=hidden'});
+  assert.equal(b.requests.length,0);
+  await b.click('[data-accept]');
+  assert.equal(b.ads.visit(),b.visit);
+  assert.equal(b.frame().src,'/family-menu/metrics-frame');
+  b.document.visibilityState='hidden';b.ads.track('checkout');
+  assert.equal(b.messages.length,1);
+  b.document.visibilityState='visible';
+  for(const action of ['quiz','quiz','calculated','checkout','paid','claimed','redirect','error'])b.ads.track(action);
+  const parent={},events={},window={parent,addEventListener(k,fn){events[k]=fn;}},document={createElement:()=>({}),head:{append(){}}};
+  const source=counterFrame().split('<script>')[1].split('</script>')[0];
+  runInNewContext(source,{window,document,location:{search:'',hash:''},URLSearchParams});
+  const send=(data,source=parent,host=origin)=>events.message({source,origin:host,data});
+  send(b.messages[0],{});
+  send(b.messages[0],parent,'https://different.invalid');
+  assert.equal(window.ym,undefined);
+  for(const m of b.messages)send(m);
+  const calls=JSON.parse(JSON.stringify(window.ym.a));
+  assert.equal(calls[0][2].webvisor,false);
+  assert.equal(calls[0][2].defer,true);
+  assert.equal(calls[1][2],origin+'/family-menu/'+search);
+  assert.deepEqual(calls.slice(2).map(c=>c[2]),['family_menu_quiz','family_menu_calculated','family_menu_checkout']);
+  assert.doesNotMatch(JSON.stringify(calls)+JSON.stringify(b.storage),/interest|private|etext|hidden|claimed|_paid|_redirect/);
+  assert.doesNotMatch(JSON.stringify(b.storage),/yclid|campaign_id|ad_id/);
+  const ret=browser({query:'?return=secret',prior:b.storage});
+  assert.equal(ret.nodes['#family-ads-off'].hidden,false);
+  await ret.click('#family-ads-off');
+  assert.equal(ret.requests.length,1);
+  assert.deepEqual(ret.requests[0],{visit:b.visit,version:familyAdsVersion,allow:false});
+  assert.equal(ret.frame(),undefined);
+  await b.click('#family-ads-off');
+  assert.equal(b.frame(),null);
+  assert.equal(b.ads.visit(),undefined);
+});
+
+test('withdrawal beats a delayed grant and measurement retries stay bounded',async()=>{
+  const b=browser({hold:true});
+  const request=b.click('[data-accept]');
+  await b.click('#family-ads-off');
+  b.release();await request;
+  assert.equal(b.frame(),undefined);
+  assert.equal(b.ads.visit(),undefined);
+  const f=browser({fail:true});
+  const task=f.click('[data-accept]');
+  for(let i=0;i<2;i++){await new Promise(resolve=>setImmediate(resolve));f.timers.shift()();}
+  await task;
+  assert.equal(f.requests.length,3);
+  assert.equal(f.ads.visit(),undefined);
+  assert.equal(f.frame(),undefined);
+});

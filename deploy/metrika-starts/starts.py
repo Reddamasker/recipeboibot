@@ -18,6 +18,8 @@ from contextlib import closing
 COUNTER = 114158743
 GOAL = 734344454
 TARGET = "dishfinder_first_bot_start"
+FAMILY_TARGET = "dishfinder_family_paid"
+FAMILY_CONSENT = "family-ads-20261218-v1"
 CAMPAIGN = "717607138"
 SLUG = "ya-my-recipes-202612"
 UTM = "my_recipes_search_202612"
@@ -129,14 +131,63 @@ def select_starts(db, excluded, since, now):
     return unique, losses
 
 
-def multipart(rows):
+def select_family(db, excluded, campaign, now):
+    """Only live signed receipts tied to an opted-in click for this campaign.
+    No user, receipt, menu, bot or order identifier leaves the local machine.
+    The order hash is local so two genuine separate purchases are distinguishable.
+    """
+    if not isinstance(campaign, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", campaign) or campaign == CAMPAIGN:
+        raise ValueError("invalid family campaign")
+    if not excluded or not all(isinstance(item, str) and item for item in excluded):
+        raise ValueError("missing internal exclusions")
+    markers = ",".join("?" for _ in excluded)
+    query = f"""
+        SELECT o.id, a.yclid, o.paid_at
+        FROM tg.family_web_attribution a
+        JOIN tg.family_order_attribution j ON j.visit=a.visit
+        JOIN tg.family_web_orders o ON o.id=j.order_id
+        LEFT JOIN tg.family_web_max_orders m ON m.order_id=o.id
+        LEFT JOIN tg.users u ON u.id=o.user_id
+        WHERE a.consent_version=? AND a.campaign_id=? AND a.created_at>=?
+          AND o.created_at>=a.created_at AND o.mode='live'
+          AND o.inv_id>=800000000000 AND o.inv_id<900000000000
+          AND o.paid_at BETWEEN o.created_at AND ? AND o.amount_kopeks=34900
+          AND length(o.confirmation_hash)=64 AND o.confirmation_hash NOT GLOB '*[^0-9a-f]*'
+          AND COALESCE(m.internal,0)=0
+          AND ((o.claimed_at IS NULL AND o.user_id IS NULL AND m.owner_hash IS NULL)
+            OR (o.claimed_at IS NOT NULL AND (
+                 (m.order_id IS NULL AND u.telegram_id NOT IN ({markers}) AND u.telegram_id NOT LIKE 'private-test:%')
+                 OR (m.owner_hash IS NOT NULL AND o.user_id IS NULL))))
+        ORDER BY o.paid_at, o.id
+    """
+    # Allow five minutes for binding an internal account. A paid customer who
+    # never opens the bot is still a buyer. Receiving the menu is a separate step.
+    rows = db.execute(query, [FAMILY_CONSENT, campaign, iso(now-WINDOW), iso(now-300), *excluded])
+    found = {}
+    for order, yclid, paid in rows:
+        if not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid):
+            continue
+        stamp = int(dt.datetime.fromisoformat(paid.replace("Z", "+00:00")).timestamp())
+        if now-WINDOW <= stamp <= now-300:
+            digest = hashlib.sha256(f"{COUNTER}:{FAMILY_TARGET}:{order}".encode()).hexdigest()
+            found[digest] = (yclid, stamp)
+    return found
+
+
+def multipart(rows, *, family=False):
     text = io.StringIO(newline="")
     writer = csv.writer(text)
-    writer.writerow(["Yclid", "Target", "DateTime"])
-    for yclid, stamp, _, _ in rows:
-        writer.writerow([yclid, TARGET, stamp])
+    if family:
+        writer.writerow(["Yclid", "Target", "DateTime", "Price", "Currency"])
+        for yclid, stamp in rows:
+            writer.writerow([yclid, FAMILY_TARGET, stamp, "349.00", "RUB"])
+    else:
+        writer.writerow(["Yclid", "Target", "DateTime"])
+        for yclid, stamp, _, _ in rows:
+            writer.writerow([yclid, TARGET, stamp])
     boundary = secrets.token_hex(18)
-    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="starts.csv"\r\n'
+    name = "family.csv" if family else "starts.csv"
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
             'Content-Type: text/csv; charset=utf-8\r\n\r\n' + text.getvalue() + f'\r\n--{boundary}--\r\n')
     return body.encode(), "multipart/form-data; boundary=" + boundary
 
@@ -147,6 +198,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Metrika:
+    family = False
+
     def __init__(self, credentials):
         self.creds = credentials
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -167,7 +220,7 @@ class Metrika:
             raise ValueError("goal unavailable")
 
     def send(self, comment, rows):
-        body, content_type = multipart(rows)
+        body, content_type = multipart(rows, family=self.family)
         return self.call("/offline_conversions/upload?type=BASIC&comment=" + comment, body, content_type)["uploading"]
 
     def find(self, comment, upload_id):
@@ -178,6 +231,20 @@ class Metrika:
         if len(found) > 1:
             raise ValueError("ambiguous response")
         return found[0] if found else None
+
+
+class FamilyMetrika(Metrika):
+    family = True
+
+    def goal(self):
+        matching = [g for g in self.call("/goals")["goals"]
+                    if g.get("type") == "action" and g.get("status") == "Active"
+                    and g.get("conditions") == [{"type": "exact", "url": FAMILY_TARGET}]]
+        return int(matching[0]["id"]) if len(matching) == 1 else None
+
+    def verify(self):
+        if not self.goal():
+            raise ValueError("missing family payment goal")
 
 
 def ledger(path):
@@ -213,7 +280,7 @@ def record(out, tag, status):
         out.execute("UPDATE batches SET state=?,remote_id=? WHERE tag=?", (state, remote, tag))
 
 
-def deliver(out, client, candidates, now):
+def deliver(out, client, candidates, now, prefix="DFStart"):
     # Commit a receipt key BEFORE POST. On timeout/crash reconcile by unique
     # comment. Never blindly repeat a POST that could already have succeeded.
     pending = out.execute("""SELECT tag,remote_id FROM batches
@@ -232,7 +299,7 @@ def deliver(out, client, candidates, now):
     keys = [key for key in candidates if key not in known][:BATCH]
     if keys:
         client.verify()
-        tag = "DFStart" + secrets.token_hex(12)
+        tag = prefix + secrets.token_hex(12)
         with out:
             out.execute("INSERT INTO batches VALUES(?,?,'SENDING',?,NULL)", (tag, now, len(keys)))
             out.executemany("INSERT INTO delivered VALUES(?,?)", [(key, tag) for key in keys])
@@ -247,6 +314,29 @@ def deliver(out, client, candidates, now):
             raise
         record(out, tag, status)
     return dict(out.execute("SELECT state,SUM(expected) FROM batches GROUP BY state"))
+
+
+def family_run(directory, credentials, config, now, check):
+    # Keep the new campaign separate. The original delivery queue, schedule and
+    # pending receipts are never repurposed or blocked by a missing family goal.
+    campaign = config.get("family_campaign")
+    client = FamilyMetrika(credentials)
+    result = {"campaign": campaign}
+    if check:
+        result["goal"] = client.goal()
+    if not campaign:
+        return {**result, "state": "no_campaign"}
+    with closing(reader(Path("/run/df-metrika-tg/recipes.sqlite"), Path("/run/df-metrika-max/recipes.sqlite"))) as db:
+        events = select_family(db, config["excluded"], campaign, now)
+    result["eligible"] = len(events)
+    if check:
+        return {**result, "state": "ready" if result["goal"] else "no_goal"}
+    with closing(ledger(directory / "family-paid.sqlite")) as out:
+        result["rows"] = deliver(out, client, events, now, prefix="DFFamily")
+        result["needs_review"] = out.execute("""SELECT count(*) FROM batches WHERE
+            state IN ('LINKAGE_FAILURE','REVIEW') OR (state='SENDING' AND created<?)
+            OR (state IN ('UPLOADED','PREPARED') AND created<?)""", (now-1800, now-DAY)).fetchone()[0]
+    return result
 
 
 def run():
@@ -274,8 +364,9 @@ def run():
             summary["needs_review"] = out.execute("""SELECT count(*) FROM batches WHERE
                 state IN ('LINKAGE_FAILURE','REVIEW') OR (state='SENDING' AND created<?)
                 OR (state IN ('UPLOADED','PREPARED') AND created<?)""", (now - 1800, now - DAY)).fetchone()[0]
+    summary["family"] = family_run(directory, credentials, config, now, sys.argv[1] == "--check")
     print(json.dumps(summary, sort_keys=True), flush=True)
-    return 2 if summary.get("needs_review") else 0
+    return 2 if summary.get("needs_review") or summary["family"].get("needs_review") else 0
 
 
 if __name__ == "__main__":

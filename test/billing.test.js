@@ -357,6 +357,13 @@ test('authenticated billing API creates an order and the public form callback co
     'content-type': 'application/json'
   };
   try {
+    const { paymentConsentDocuments } = await import('../src/payment-consent.js');
+    for (const [name, evidence] of Object.entries(paymentConsentDocuments)) {
+      const legal = await fetch(`${base}/${name}.html`);
+      assert.equal(legal.status, 200);
+      assert.equal(legal.headers.get('cache-control'), 'no-store');
+      assert.equal(await legal.text(), evidence.content);
+    }
     const offerResponse = await fetch(`${base}/api/billing/offer`, { headers });
     assert.equal(offerResponse.status, 200);
     assert.equal((await offerResponse.json()).mode, 'provider');

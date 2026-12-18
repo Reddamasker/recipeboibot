@@ -8,6 +8,7 @@ import { picksEnabled } from './recipe-picks.js';
 import { validFilterAction, filterReport, validFilterReport } from './catalog-filter-analytics.js';
 import { db } from './db.js';
 import { familyWebReport, familyWebReportEnabled } from './family-web-analytics.js';
+import { familyAdReport } from './family-ad-report.js';
 import { config } from './config.js';
 import { trialReminderReport } from './trial-reminders.js';
 import { trialDigestReport } from './trial-digest-store.js';
@@ -172,7 +173,7 @@ export function productOperation(step, fn, { userId = null, flowId = null } = {}
   });
 }
 export function validProductReport(value, { legacy = false } = {}) {
-  if (value?.familyWeb != null) return false; // No web checkout in the MAX bridge.
+  if (value?.familyWeb != null || value?.familyAds != null) return false; // No web checkout in the MAX bridge.
   const numeric = x => x === null || Number.isFinite(x) && x >= 0;
   if (!value || value.platform !== 'max' || !Number.isFinite(Date.parse(value.trackingSince))) return false;
   if (legacy && (value.trialReminders != null || value.catalogBenefits != null)) return false;
@@ -533,6 +534,7 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail,
       db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_cover_since'").get()?.value),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
-    ...(!campaign && config.botPlatform==='telegram' && familyWebReportEnabled() ? {familyWeb:familyWebReport(at)} : {}),
+    ...(!campaign && config.botPlatform==='telegram' && familyWebReportEnabled() ? {familyWeb:familyWebReport(at),
+      ...(!config.testContour && config.production ? {familyAds:familyAdReport(db,at)} : {})} : {}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };
 }

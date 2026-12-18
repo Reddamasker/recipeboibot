@@ -747,7 +747,7 @@ function serveStatic(request, response, pathname) {
     const document = fs.readFileSync(file, 'utf8');
     securityHeaders(response); response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); response.end(request.method === 'HEAD' ? undefined : document); return true;
   }
-  if (config.botPlatform === 'max' && ['/privacy.html', '/terms.html', '/offer.html'].includes(requested)) {
+  if (['/privacy.html', '/terms.html', '/offer.html'].includes(requested)) {
     const document = platformLegalDocument(fs.readFileSync(file, 'utf8'), config);
     securityHeaders(response); response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); response.end(request.method === 'HEAD' ? undefined : document); return true;
   }

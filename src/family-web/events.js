@@ -1,4 +1,4 @@
-// Test web flow only. An anonymous tab has at most one record per action.
+// An anonymous tab has at most one record per action, independent of optional advertising.
 // Do not persist the form, URL, payment reference or Telegram identity here.
 (() => {
   'use strict';
@@ -9,9 +9,10 @@
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   let prior;
   try { prior=JSON.parse(sessionStorage.getItem(key)); } catch {}
-  const resume=prior && uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
+  const resume=!window.familyAdvertising?.fresh && prior && uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
+  try { window.familyAdvertising?.start(visit); } catch {}
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
   const queue=new Map();
   let elapsed=0, shown=visible()?performance.now():null, opened=null, dropped=0, resultPending=false;
@@ -42,6 +43,7 @@
   }
   function track(action) {
     if(!actions.includes(action)||sent.has(action)||queue.has(action)||!visible())return;
+    try { window.familyAdvertising?.track(action); } catch {}
     if(action==='quiz')opened=active();
     const duration=action==='calculated' && opened!==null ? Math.min(86400000,Math.max(0,Math.round(active()-opened))) : null;
     const entry={action,duration,attempt:1};

@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
+import { setupFamilyAttribution, linkFamilyVisit } from './family-web/attribution.mjs';
 
 // All three databases use a single merchant. Preserve every existing test
 // invoice in [900B, 1T) and reserve a separate, lower range for live orders.
@@ -69,6 +70,8 @@ CREATE TABLE IF NOT EXISTS family_web_max_orders (
 );
 CREATE INDEX IF NOT EXISTS family_web_max_owner ON family_web_max_orders(owner_hash);`);
 
+if (live) setupFamilyAttribution(db);
+
 function isMaxOrder(row) {
   return !!db.prepare('SELECT 1 FROM family_web_max_orders WHERE order_id=?').get(row.id);
 }
@@ -109,7 +112,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram'} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -138,11 +141,15 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261218-v1':'family-test-20261218-v1',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261218-v2':'family-test-20261218-v1',
           live ? 'Принимаю условия доступа и публичную оферту. 349 ₽ за 30 дней, без автопродления.'
             : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
       if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
+      if (live && adVisit) {
+        try { linkFamilyVisit(db,id,adVisit,at); }
+        catch { console.warn('family_attribution_link_failed'); } // Never block a purchase on measurement.
+      }
       order = db.prepare('SELECT * FROM family_web_orders WHERE id=?').get(id);
     }
     return { ...publicState(order, at), paymentUrl: mode !== 'preview' && !order.paid_at

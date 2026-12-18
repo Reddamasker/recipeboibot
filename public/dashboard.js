@@ -514,6 +514,17 @@ function renderProductAnalytics(data) {
       ],'Сбор с '+new Date(f.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
         ' МСК. Каждый шаг браузера учитывается один раз за анонимный визит. Заказы считаются отдельно по данным сервера. После привязки исключаем внутренние аккаунты. Тестовые платежи не входят в выручку.',true);
     }
+    if(a.platform==='telegram' && a.familyWeb?.live) {
+      const ads=a.familyAds;
+      const adRows=(ads?.rows||[]).map(r=>[r.campaign,r.ad||'Без номера',r.visits,r.quiz,r.calculated,
+        r.checkout,r.orders,r.paid,r.claimed,number(r.kopeks/100),r.errors]);
+      table('Семейное меню из Директа',['Кампания','Объявление','Визиты','Анкеты','Расчёты','К оплате',
+        'Заказы','Оплаты','Получили меню','Оплачено, ₽','Ошибки'],adRows,
+        ads ? 'С '+new Date(ads.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
+          ' МСК, до 30 дней. Только визиты с рекламной меткой и согласием. Шаги считаются по визитам, оплаты и выдача по заказам. Внутренние заказы исключаем после привязки. Суммы до возвратов и комиссий.'+
+          (ads.truncated?' Показаны первые 100 строк.':adRows.length?'':' Подходящих визитов пока нет.') :
+          'Связь с рекламными переходами пока недоступна.',true);
+    }
     const workspace=a.workspace;
     const workspaceLabels={collections:'Подборки',meal_plan:'Меню питания',groceries:'Покупки'};
     const workspaceActionLabels={

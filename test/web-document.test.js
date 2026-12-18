@@ -72,13 +72,14 @@ test('landing exposes the public offer and entrepreneur details', () => {
   assert.match(landing, /ОГРНИП 319502700028548/);
   assert.match(offer, /Публичная оферта о заключении договора об оказании услуг/);
   assert.match(offer, /<strong>Тариф<\/strong>/);
-  assert.match(offer, /оплаты Услуг Заказчиком, когда выбранный тариф является платным/);
+  assert.match(offer, /принимает оферту по платному заказу в момент оплаты выбранной услуги/);
+  assert.match(offer, /заполнение анкеты, просмотр расчёта или запуск бота сами по себе не создают обязанности платить/);
   assert.match(offer, /формирование вариантов рецептов с применением программных алгоритмов и технологий искусственного интеллекта/);
   assert.match(offer, /ОГРНИП<\/dt><dd>319502700028548/);
   assert.match(offer, /Досудебный порядок является обязательным только в случаях/);
   assert.doesNotMatch(offer, /бесплатного закрытого теста/);
   assert.doesNotMatch(offer, /Telegram Stars/i);
-  assert.match(offer, /href="\/#pricing"/);
+  assert.match(offer, /href="https:\/\/dishfinder\.ru\/#pricing"/);
   const faq = landing.match(/<section class="lp-faq[\s\S]*?<\/section>/)[0];
   assert.doesNotMatch(faq, /199|id="pricing"/);
   assert.ok(landing.indexOf('id="pricing"') < landing.indexOf(faq));

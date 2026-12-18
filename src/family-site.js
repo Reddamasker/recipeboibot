@@ -6,7 +6,8 @@ import {readFamilyPrices} from './family-prices.js';
 import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
-import {recordFamilyWebEvent} from './family-web-analytics.js';
+import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
+import {familyCounter} from './family-web/direct.mjs';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 
@@ -38,21 +39,24 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','checkout','status']);
-let cached;
+const validMethods=new Set(['catalog','events','checkout','status','attribution']);
+let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   const hash=script?"'sha256-"+createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64')+"'":"'none'";
   const bytes=Buffer.from(html);
   return {hash,bytes,gzip:gzipSync(bytes,{level:3})};
 }
-function sendPage(req,res,document) {
+function sendPage(req,res,document,kind='page') {
   const zipped=/\bgzip\b/.test(req.headers['accept-encoding']||'');
   const bytes=zipped?document.gzip:document.bytes;
+  const csp=kind==='frame'
+    ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'`
+    : `default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`+(kind==='ads'?"; frame-src 'self'":'');
   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-length':bytes.length,
     'vary':'Accept-Encoding',...(zipped?{'content-encoding':'gzip'}:{}),'x-robots-tag':'noindex, nofollow',
     'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
-    'content-security-policy':`default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`});
+    'content-security-policy':csp});
   res.end(req.method==='HEAD'?undefined:bytes);
 }
 export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -66,7 +70,8 @@ ${live?'<p>Услугу оказывает ИП Спасский Никита А
 
 export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const path=url.pathname;
-  const site=['/family-menu','/family-menu/','/family-menu/terms'].includes(path);
+  const isolated=path==='/family-menu/metrics-frame';
+  const site=isolated||['/family-menu','/family-menu/','/family-menu/terms'].includes(path);
   const api=path.startsWith(endpoint)&&path.slice(endpoint.length);
   if(!site&&!validMethods.has(api))return false;
   const reply=(status,data)=>{json(res,status,data);return true;};
@@ -74,12 +79,17 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(!mode)return reply(404,{error:'Не найдено'});
   const origin=new URL(familyWebOrigin());
   if(mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
+  const ads=mode==='live'&&config.yandexMetrikaCounterId===familyCounter;
   if(site){
     if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
-    if(path.endsWith('/terms'))sendPage(req,res,page(familyTerms(mode==='live')));
+    if(isolated) {
+      if(!ads||url.search)return reply(404,{error:'Не найдено'});
+      frame??=page((await import('./family-web/build.mjs')).counterFrame());
+      sendPage(req,res,frame,'frame');
+    }else if(path.endsWith('/terms'))sendPage(req,res,page(familyTerms(mode==='live')));
     else {
-      if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode}))};
-      sendPage(req,res,cached.document);
+      if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads}))};
+      sendPage(req,res,cached.document,ads?'ads':'page');
     }
     return true;
   }
@@ -94,6 +104,11 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='checkout')limit();
   const data=await bodyJson(req,api==='checkout'?9000:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='attribution') {
+    if(mode!=='live' || (!ads && data.allow!==false))return reply(404,{error:'Не найдено'});
+    const ok=setFamilyAdvertisingConsent(data);
+    return reply(ok?200:400,{ok});
+  }
   if(api==='events'){
     const ok=recordFamilyWebEvent(data);
     return reply(ok?200:400,{ok});
@@ -107,5 +122,6 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(data.consent!==true)bad('Подтвердите условия доступа');
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
-  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform}));
+  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,
+    adVisit:ads?data.adVisit:undefined}));
 }

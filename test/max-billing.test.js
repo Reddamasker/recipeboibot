@@ -150,6 +150,7 @@ test('authenticated MAX checkout and real HTTP signed callback activate owner wi
     for (const name of ['offer', 'privacy']) {
       const legal = await fetch(base + '/' + name + '.html');
       assert.equal(legal.status, 200);
+      assert.equal(legal.headers.get('cache-control'), 'no-store');
       const content = await legal.text();
       assert.equal(content, paymentConsentDocuments[name].content);
       assert.equal(createHash('sha256').update(content).digest('hex'), paymentConsentDocuments[name].sha256);

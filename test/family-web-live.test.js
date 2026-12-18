@@ -15,7 +15,7 @@ Object.assign(process.env,{
   TELEGRAM_POLLING:'false',TEST_BOT_USERNAME:'',APP_URL:'https://recipeboibot.89-223-123-75.sslip.io',
   TELEGRAM_BOT_TOKEN:'isolated-fake-id',ROBOKASSA_MERCHANT_LOGIN:'fake-for-test',
   ROBOKASSA_PASSWORD1:'test-only-p1',ROBOKASSA_PASSWORD2:'test-only-p2',
-  ROBOKASSA_HASH_ALGORITHM:'md5',ROBOKASSA_TEST:'false',PAYMENT_TAX:'none'
+  ROBOKASSA_HASH_ALGORITHM:'md5',ROBOKASSA_TEST:'false',PAYMENT_TAX:'none',YANDEX_METRIKA_COUNTER_ID:'114158743'
 });
 const {familySiteRoute}=await import('../src/family-site.js');
 const {db}=await import('../src/db.js');
@@ -76,6 +76,62 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
   assert.equal(response.data.status,'pending');
   assert.equal(response.data.paymentUrl,origin+'/payment/start/'+response.data.id);
   assert.equal((await route(endpoint,order)).data.id,response.data.id);
+});
+
+test('only the isolated counter can load Yandex and neither document forwards the request URL',async()=>{
+  const page=await route('/family-menu/?return=hidden-order-id');
+  const frame=await route('/family-menu/metrics-frame');
+  assert.equal(frame.status,200);
+  assert.match(page.headers['content-security-policy'],/frame-src 'self'/);
+  assert.doesNotMatch(page.headers['content-security-policy'],/yandex/);
+  assert.doesNotMatch(page.text,/mc\.yandex|hidden-order-id/);
+  assert.match(frame.headers['content-security-policy'],/frame-ancestors 'self'; sandbox allow-scripts;/);
+  assert.doesNotMatch(frame.headers['content-security-policy'],/allow-same-origin|unsafe-inline|unsafe-eval/);
+  assert.equal(frame.headers['referrer-policy'],'no-referrer');
+  const script=frame.text.split('<script>')[1].split('</script>')[0];
+  assert.ok(frame.headers['content-security-policy'].includes(createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64')));
+  assert.doesNotThrow(()=>new Script(script));
+  assert.equal((await route('/family-menu/metrics-frame?return=x')).status,404);
+  assert.equal((await route('/family-menu/metrics-frame',null,{host:'localhost'})).status,404);
+});
+
+test('a consented click is linked exactly once, stays separate from the menu, and is erased on withdrawal',async()=>{
+  const visit=randomUUID(),url='/api/family-menu/attribution',pay='/api/family-menu/checkout';
+  const click={campaign:'ya-family-menu-202612',utm_source:'ya',utm_medium:'cpc',utm_campaign:'family_menu_search_202612',
+    yclid:'111000111000111000111',campaign_id:'123456789',ad_id:'1844674407370955161'};
+  const accept={visit,version:'family-ads-20261218-v1',allow:true,click};
+  const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+    checkoutKey:randomBytes(32).toString('hex'),basketCost:E.basket(state).cost};
+  const raw=await route(pay,{...order,adVisit:visit});
+  assert.equal(raw.status,200);
+  assert.equal((await route(url,accept,{origin:'https://other.invalid'})).status,403);
+  for(const other of [{version:'x'},{allow:1},{visit:'public'},{extra:'secret'},
+    ...[{utm_source:'other'},{campaign:'ya-my-recipes-202612'},{utm_campaign:'other'},{yclid:'123abc'},
+      {yclid:'1'.repeat(129)},{campaign_id:123},{ad_id:'-1'},{query:'secret'}].map(extra=>({click:{...click,...extra}}))]){
+    assert.equal((await route(url,{...accept,...other})).status,400);
+  }
+  assert.equal((await route(url,accept)).status,200);
+  assert.equal((await route(url,accept)).status,200);
+  assert.equal((await route(url,{...accept,click:{...click,yclid:'2'}})).status,400);
+  assert.equal((await route(pay,{...order,adVisit:visit})).data.id,raw.data.id);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_order_attribution').get().n,0);
+  const attributed={...order,checkoutKey:randomBytes(32).toString('hex'),adVisit:visit};
+  const response=await route(pay,attributed);
+  assert.equal(response.status,200);
+  assert.equal((await route(pay,attributed)).data.id,response.data.id);
+  const row=db.prepare('SELECT a.*,o.payload_json,o.consent_version AS terms FROM family_web_attribution a JOIN family_order_attribution l USING(visit) JOIN family_web_orders o ON o.id=l.order_id WHERE o.id=?').get(response.data.id);
+  assert.equal(row.yclid,click.yclid);
+  assert.equal(row.ad_id,click.ad_id);
+  assert.equal(row.terms,'family-live-20261218-v2');
+  assert.doesNotMatch(row.payload_json+JSON.stringify(response),/yclid|adVisit|campaign_id|1844674407370955161/);
+  const revoke={visit,version:accept.version,allow:false};
+  assert.equal((await route(url,revoke)).status,200);
+  assert.equal((await route(url,revoke)).status,200);
+  assert.equal((await route(url,accept)).status,400);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_order_attribution').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM family_web_attribution').get().n,0);
+  assert.equal((await route('/api/family-menu/status',{id:response.data.id,checkoutKey:attributed.checkoutKey})).status,200);
 });
 
 const source=readFileSync(new URL('../src/family-web/checkout.js',import.meta.url),'utf8');
