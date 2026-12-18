@@ -456,3 +456,26 @@
   .fm[data-page=setup] .fm-footer{padding-block:14px calc(11px + env(safe-area-inset-bottom))}
   .fm[data-page=setup] .fm-primary{min-height:50px}
 }
+
+.fm[data-page=setup] .family-symbol{width:30px;height:30px;flex:none;color:var(--review-accent);fill:none;stroke:none}
+.fm[data-page=setup] .fm-household{display:grid;gap:12px;margin:26px 0}
+.fm[data-page=setup] .fm-household>div{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:14px;min-height:84px;border-radius:20px;background:var(--review-card,#fff);border:1px solid var(--review-line)}
+.fm[data-page=setup] .fm-household strong{display:flex;align-items:center;gap:10px;font-size:15px}
+.fm[data-page=setup] .fm-household .fm-counter button{width:39px;height:39px;border-radius:50%}
+.fm[data-page=setup] .fm-household .fm-counter button:last-child{background:var(--review-accent);color:#fff}
+.fm[data-page=setup] .fm-tools .fm-tile{min-height:80px}
+.fm[data-page=setup] .fm-avoid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fm[data-page=setup] .fm-avoid .fm-tile{min-height:95px;flex-direction:column;justify-content:center;align-items:center;gap:5px;font-size:12px;padding:8px 4px;line-height:1.15}
+.fm[data-page=setup] .fm-avoid [aria-pressed=true] strong{text-decoration:line-through;color:var(--review-accent)}
+.fm[data-page=setup] .family-product{display:block;width:47px;height:47px;object-fit:contain;stroke:none;flex:none;border-radius:13px;background:#f2eff9}
+.fm[data-page=setup] .fm-pantry .family-product{width:32px;height:32px}
+.fm[data-page=setup] .fm-pantry .fm-stock{grid-template-columns:32px minmax(0,1fr) 64px 26px;gap:8px;min-height:64px;font-size:14px}
+.fm[data-page=setup] .fm-stock span small{display:block;font-size:11px;margin-top:3px}
+.fm[data-page=setup] .fm-stock input{width:100%;padding-inline:6px}
+@media(max-width:365px){
+  .fm[data-page=setup] .fm-household>div{padding-inline:8px}
+  .fm[data-page=setup] .fm-household strong{font-size:13px;gap:4px}
+  .fm[data-page=setup] .fm-household .family-symbol{width:24px;height:24px}
+  .fm[data-page=setup] .fm-pantry .fm-stock{grid-template-columns:24px minmax(0,1fr) 56px 23px;gap:4px;font-size:13px}
+  .fm[data-page=setup] .fm-pantry .family-product{width:24px;height:24px}
+}

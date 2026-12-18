@@ -4,6 +4,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { db } from './db.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
+import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
 
 export const FAMILY_INVOICE_FLOOR = 900_000_000_000;
 const TEST_ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
@@ -14,6 +15,7 @@ const CLAIM_TTL = 15 * 60_000;
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
 const sha = value => createHash('sha256').update(value).digest('hex');
 const enabled = config.testContour && config.botPlatform === 'telegram';
+export const familyMaxAvailable = () => familyCheckoutMode()==='test' && familyBridgeConfigured();
 
 export function familyCheckoutMode() {
   if (!enabled) return null;
@@ -45,7 +47,17 @@ if (enabled) db.exec(`CREATE TABLE IF NOT EXISTS family_web_orders (
   expires_at TEXT
 );
 CREATE INDEX IF NOT EXISTS family_web_orders_access ON family_web_orders(user_id,expires_at);
-CREATE INDEX IF NOT EXISTS family_web_orders_created ON family_web_orders(created_at);`);
+CREATE INDEX IF NOT EXISTS family_web_orders_created ON family_web_orders(created_at);
+CREATE TABLE IF NOT EXISTS family_web_max_orders (
+  order_id TEXT PRIMARY KEY REFERENCES family_web_orders(id) ON DELETE CASCADE,
+  owner_hash TEXT,
+  internal INTEGER NOT NULL DEFAULT 0 CHECK(internal IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS family_web_max_owner ON family_web_max_orders(owner_hash);`);
+
+function isMaxOrder(row) {
+  return !!db.prepare('SELECT 1 FROM family_web_max_orders WHERE order_id=?').get(row.id);
+}
 
 function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -78,13 +90,16 @@ const expired = (row, at) => row.paid_at
 
 function publicState(row, at) {
   const status = expired(row, at) ? 'expired' : row.claimed_at ? 'claimed' : row.paid_at ? 'paid' : 'pending';
-  return { id: row.id, mode: row.mode, status, priceRub: row.amount_kopeks / 100 };
+  return { id: row.id, mode: row.mode, status, priceRub: row.amount_kopeks / 100,
+    ...(isMaxOrder(row)?{platform:'max'}:{}) };
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram'} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
+  if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
+  if (platform==='max'&&!familyMaxAvailable()) throw error('Семейное меню в MAX временно недоступно',503);
   if (consent !== true) throw error('Подтвердите условия тестовой оплаты');
   const hash = browserHash(checkoutKey);
   const data = JSON.stringify(payload);
@@ -94,7 +109,8 @@ export function createFamilyCheckout({payload, consent, checkoutKey} = {}, at = 
       !data || Buffer.byteLength(data) > 8192) throw error('Проверьте параметры семейного меню');
   return transaction(() => {
     let order = db.prepare('SELECT * FROM family_web_orders WHERE browser_hash=?').get(hash);
-    if (order && (order.mode !== mode || order.payload_json !== data || expired(order, at))) {
+    if (order && (order.mode !== mode || order.payload_json !== data || expired(order, at) ||
+        isMaxOrder(order)!==(platform==='max'))) {
       throw error('Для нового меню начните новый заказ', 409);
     }
     if (!order) {
@@ -111,6 +127,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey} = {}, at = 
         VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,'family-test-20261218-v1',
           'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
+      if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
       order = db.prepare('SELECT * FROM family_web_orders WHERE id=?').get(id);
     }
     return { ...publicState(order, at), paymentUrl: mode === 'test' && !order.paid_at
@@ -161,7 +178,8 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
   return transaction(() => {
     const row = browserOrder(id, checkoutKey);
     const result = publicState(row, at);
-    if (result.status === 'claimed' && row.mode === 'test') result.botUrl = 'https://t.me/'+TEST_BOT;
+    if (result.status === 'claimed' && row.mode === 'test') result.botUrl = result.platform==='max'
+      ? 'https://max.ru/'+familyMaxBot+'?start=family_menu' : 'https://t.me/'+TEST_BOT;
     if (result.status !== 'paid') return result;
     const renew = !row.issued_at || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime();
     const issued = renew ? at.toISOString() : row.issued_at;
@@ -169,6 +187,7 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
     if (renew) db.prepare('UPDATE family_web_orders SET claim_hash=?, issued_at=? WHERE id=?')
       .run(sha(token), issued, id);
     if (row.mode === 'preview') result.claimToken = token;
+    else if(result.platform==='max') result.botUrl = 'https://max.ru/'+familyMaxBot+'?start=fm_'+token;
     else result.botUrl = 'https://t.me/'+TEST_BOT+'?start=fm_'+token;
     return result;
   });
@@ -183,7 +202,7 @@ export function claimFamilyCheckout(userId, token, at = new Date()) {
   return transaction(() => {
     const row = db.prepare('SELECT * FROM family_web_orders WHERE mode=? AND claim_hash=?')
       .get(mode,sha(token));
-    if (!row?.paid_at || !row.issued_at || !row.payload_json ||
+    if (!row?.paid_at || isMaxOrder(row) || !row.issued_at || !row.payload_json ||
         expired(row, at) || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime()) {
       throw error('Получите новую ссылку на странице оплаты', 410);
     }
@@ -202,4 +221,34 @@ export function getFamilyAccess(userId, at = new Date()) {
       AND payload_json IS NOT NULL AND expires_at>? ORDER BY paid_at DESC,inv_id DESC LIMIT 1`)
     .get(mode,userId,at.toISOString());
   return row ? access(row) : null;
+}
+
+// Separate owner records prevent an ID from another database being treated as
+// a local user. A MAX order cannot take the Telegram redemption path or vice versa.
+export function claimMaxFamilyOrder(owner,digest,internal,at) {
+  if (!familyMaxAvailable()) throw error('Недоступно',404);
+  return transaction(()=>{
+    const row=db.prepare(`SELECT o.*,m.owner_hash FROM family_web_orders o
+      JOIN family_web_max_orders m ON m.order_id=o.id
+      WHERE o.claim_hash=? AND o.mode='test' AND o.user_id IS NULL`).get(digest);
+    if (!row?.paid_at || !row.issued_at || !row.payload_json || expired(row,at) ||
+        Date.parse(row.issued_at)+CLAIM_TTL<=at.getTime()) throw error('Ссылка недоступна',410);
+    if (row.claimed_at && row.owner_hash!==owner) throw error('Меню уже привязано',409);
+    if (!row.claimed_at) {
+      db.prepare('UPDATE family_web_max_orders SET owner_hash=?,internal=? WHERE order_id=?')
+        .run(owner,internal?1:0,row.id);
+      db.prepare('UPDATE family_web_orders SET claimed_at=? WHERE id=?').run(at.toISOString(),row.id);
+    }
+    return access(row);
+  });
+}
+
+export function getMaxFamilyOrder(owner,at) {
+  if (!familyMaxAvailable()) return null;
+  const row=db.prepare(`SELECT o.id,o.expires_at,o.payload_json FROM family_web_orders o
+    JOIN family_web_max_orders m ON m.order_id=o.id WHERE m.owner_hash=? AND o.mode='test'
+    AND o.paid_at IS NOT NULL AND o.claimed_at IS NOT NULL AND o.user_id IS NULL
+    AND o.payload_json IS NOT NULL AND o.expires_at>? ORDER BY o.paid_at DESC,o.inv_id DESC LIMIT 1`)
+    .get(owner,at.toISOString());
+  return row?access(row):null;
 }

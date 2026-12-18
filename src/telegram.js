@@ -8,6 +8,8 @@ import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
 import { claimFamilyCheckout } from './family-checkout.js';
+import { familyMaxClient } from './family-max-bridge.js';
+import { resolveMaxFamily } from './max-family-access.js';
 import { recipePhotos } from './photo-sources.js';
 import { assertMaxDeliveryAvailable } from './max-api-error.js';
 import { config } from './config.js';
@@ -1409,14 +1411,29 @@ export async function handleMessage(message, updateId = null) {
   }
   const user = resolvePrivateTelegramUser(message.from);
   identifyProductUser(user.id);
-  if (config.testContour && config.botPlatform==='telegram' && /^\/start(?:@[A-Za-z0-9_]+)?\s+fm_/i.test(message.text||'')) {
+  const maxFamily=familyMaxClient() && message.platform==='max';
+  const reopen=maxFamily && /^\/start\s+family_menu$/.test(message.text||'');
+  if (reopen || ((maxFamily || (config.testContour && config.botPlatform==='telegram')) &&
+      /^\/start(?:@[A-Za-z0-9_]+)?\s+fm_/i.test(message.text||''))) {
     if(String(chatId)!==String(message.from.id))return;
     const token=message.text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+fm_([A-Za-z0-9_-]{43})$/)?.[1];
     let access;
-    try { access=claimFamilyCheckout(user.id,token); }
+    try {
+      if (maxFamily) {
+        const digest=message.familyMaxClaim || (token && createHash('sha256').update(token).digest('hex'));
+        if (!reopen && !digest) throw Object.assign(Error('Ссылка недоступна'),{status:410});
+        const result=await resolveMaxFamily(user,reopen?'':digest);
+        access=reopen?result.access:result;
+      } else access=claimFamilyCheckout(user.id,token);
+    }
     catch(error) {
+      if (maxFamily && error.status===503) {
+        await send(chatId,'Не удалось получить меню. Откройте ссылку со страницы оплаты ещё раз. Повторно платить не нужно.');
+        return;
+      }
       if(![404,409,410].includes(error.status))throw error;
       await send(chatId,error.status===409?'Это меню уже привязано к другому аккаунту.':
+        reopen?'В этом аккаунте нет активного семейного меню. Откройте MAX под тем же аккаунтом, что и при первом переходе.':
         'Ссылка недоступна. Вернитесь на страницу оплаты и обновите ссылку на меню.');
       return;
     }

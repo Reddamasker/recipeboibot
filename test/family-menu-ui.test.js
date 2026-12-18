@@ -54,7 +54,7 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices }={}) {
     }
   });
   ctx.window=ctx;
-  for (const name of ['family-menu-data.js','family-menu-engine.js','family-menu.js']) vm.runInContext(source(name),ctx);
+  for (const name of ['family-menu-data.js','family-menu-engine.js','family-menu-options.js','family-store-marks.js','family-menu.js']) vm.runInContext(source(name),ctx);
   const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
   const click=(fm,props={})=>handlers.click({target:{closest:()=>({dataset:{fm,...props}})}});
   const advance=n=>{for(let i=0;i<n;i++)click('next');};
@@ -73,7 +73,7 @@ test('all 13 networks are selectable, while a failed feed keeps the menu, swaps 
   assert.match(a.main.innerHTML,/Выбрано 13 из 13/);
   a.click('all-shops');a.advance(1);
   assert.match(a.controls['[role="alert"]'].textContent,/хотя бы один магазин/);
-  a.click('all-shops');a.advance(6);
+  a.click('all-shops');a.advance(7);
   assert.deepEqual(a.read().state.shops,Array.from({length:13},(_,i)=>i));
   assert.equal(a.main.innerHTML.match(/data-fm="store"/g).length,13);
   assert.match(a.main.innerHTML,/Нет итога/);
@@ -103,8 +103,9 @@ test('general catalog prices are marked before selection and in the week, budget
   const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
   prices.stores[9]={name:'ВкусВилл',items:{w:{size:0,cost:9800,general:true,label:'Морковь',u:'https://vkusvill.ru/goods/carrot/',age}}};
   const a=ui({prices});
-  assert.match(a.main.innerHTML,/Общие · 1\/21/);
-  a.click('shop',{i:'0'});a.click('shop',{i:'1'});a.click('shop',{i:'9'});a.advance(6);
+  assert.match(a.main.innerHTML,/Общие цены/);
+  assert.doesNotMatch(a.main.innerHTML,/1\/21|\d+ из \d+ цен/);
+  a.click('shop',{i:'0'});a.click('shop',{i:'1'});a.click('shop',{i:'9'});a.advance(7);
   assert.match(a.main.innerHTML,/Регион и наличие не подтверждены/);
   a.click('budget');
   assert.match(a.main.innerHTML,/Регион и наличие не подтверждены/);
@@ -123,7 +124,7 @@ test('shopping details keep the exact live product, price, URL and freshness wit
     e:{...pack,label:'Яйца',u:'javascript:alert(1)'}}};
   const a=ui({prices});
   a.click('shop',{i:'0'});a.click('shop',{i:'1'});a.click('shop',{i:'12'});
-  a.advance(6);
+  a.advance(7);
   assert.deepEqual(a.read().state.shops,[12]);
   a.click('groceries');
   assert.match(a.main.innerHTML,/Хлопья 400 г/);
@@ -139,7 +140,7 @@ test('shopping details keep the exact live product, price, URL and freshness wit
 test('family setup can skip and restore days, switch meals and synchronize the budget controls', () => {
   const a=ui();
   a.advance(1);
-  a.click('with-kids');a.click('with-kids');a.advance(1);
+  a.click('subtract',{field:'kids'});a.click('add',{field:'kids'});a.advance(1);
   a.click('cook-day',{i:'5'});
   a.click('lunch');
   a.click('cook-day',{i:'2'});a.click('cook-day',{i:'2'});
@@ -150,7 +151,7 @@ test('family setup can skip and restore days, switch meals and synchronize the b
   assert.equal(a.controls['#fm-limit'].value,7300);
   a.input({id:'fm-limit',valueAsNumber:4800});
   assert.equal(a.controls['#fm-budget-range'].value,4800);
-  a.advance(3);
+  a.advance(4);
   const {state,kids}=a.read();
   assert.equal(kids,1);
   assert.equal(state.limit,4800);
@@ -172,7 +173,7 @@ test('family form rejects missing shops, empty schedule and invalid budget, then
   a.input({id:'fm-limit',valueAsNumber:0});a.advance(1);
   assert.match(a.controls['[role="alert"]'].textContent,/Укажи сумму/);
   a.input({id:'fm-limit',valueAsNumber:7000});a.advance(1);
-  a.click('oven');a.click('avoid',{key:'c'});a.advance(1);
+  a.click('device',{key:'oven'});a.advance(1);a.click('avoid',{key:'c'});a.advance(1);
   a.input({dataset:{stock:'r'},value:'500',valueAsNumber:500});a.advance(1);
   assert.equal(a.main.dataset.page,'week');
   const {state}=a.read();
@@ -188,7 +189,7 @@ test('family form rejects missing shops, empty schedule and invalid budget, then
 
 test('swaps affect both baskets, undo restores the week and checks stay scoped by user, platform and store', () => {
   const a=ui();
-  a.advance(6);
+  a.advance(7);
   const before=a.read();
   a.click('swap',{i:'2'});a.back.fn();
   assert.ok(a.events.some(([kind,outcome])=>kind==='swap'&&outcome==='cancelled'));
@@ -222,7 +223,7 @@ test('swaps affect both baskets, undo restores the week and checks stay scoped b
 
 test('week feed, day-specific swap, recipe sections and budget navigation preserve the right plan', () => {
   const a=ui();
-  a.advance(6);
+  a.advance(7);
   const before=a.read();
   assert.equal(a.main.innerHTML.match(/class="fm-day-group"/g).length,7);
   assert.equal(a.main.innerHTML.match(/data-fm="recipe"/g).length,21);
@@ -253,15 +254,15 @@ test('week feed, day-specific swap, recipe sections and budget navigation preser
 test('an impossible edit keeps the prior plan, and native back cancels an unfinished setup', () => {
   const a=ui({platform:'max'});
   assert.equal(a.back.visible,true);
-  a.advance(6);const before=a.read();
-  a.click('edit');a.advance(4);
+  a.advance(7);const before=a.read();
+  a.click('edit');a.advance(5);
   for (const key of ['o','m','e','s','r','g']) a.click('avoid',{key});
   a.advance(2);
   assert.equal(a.main.dataset.page,'setup');
   assert.match(a.controls['[role="alert"]'].textContent,/не хватает блюд/);
   assert.deepEqual(a.read(),before);
   assert.ok(a.events.some(([kind,outcome])=>kind==='generate'&&outcome==='error'));
-  for(let i=0;i<6;i++)a.back.fn();
+  for(let i=0;i<7;i++)a.back.fn();
   assert.equal(a.main.dataset.page,'week');assert.deepEqual(a.read(),before);
   a.destroy();
 });

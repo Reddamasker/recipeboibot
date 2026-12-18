@@ -24,6 +24,22 @@ const patterns = {
   k:/^капуста(?!.*(?:китай|пекин|цветн|брюс|кольраби|кваш|марин|красно|брокк|морск|морков|кейл|кимчи|салат))/,
   y:/^сметана(?:\s|$)/
 };
+const extraPatterns = {
+  cheese:/^сыр (?:полутвердый|"голландский")(?!.*(?:копчен|плавлен|добавк|трюфел|перц|трав|олив|плесен|медов|сырный продукт))/,
+  cucumber:/^огур(?:ец|цы)(?!.*(?:солен|марин|ассорти|консерв|салат|резан|томат))/,
+  mushroom:/^(?:грибы )?шампиньон(?=.*зам(?:орож|\.))(?!.*(?:смесь|соус|овощ|куриц|масл))/,
+  beet:/^(?=.*(?:вареная|отварная))(?:отварная |вареная )?свекла(?!.*(?:марин|заправ|майонез|чеснок|салат|уксус))/,
+  beans:/^фасоль (?=.*(?:белая|красная))(?=.*(?:консервирован|в собственном соку|\(без доб\. сахара\)))(?!.*(?:томат|барбекю|чили|приправ|соус|овощ))/,
+  peas:/^горошек (?=.*зелен)(?=.*замор)(?!.*(?:смесь|соус))/,
+  beef:/^(?=.*говя)(?:мякоть|бедро|говядина мякоть)(?!.*(?:фарш|маринад|запеч|на кости))/,
+  pork:/^эскалоп (?:из )?свин(?!.*(?:маринад|панир|соус|копчен))/,
+  broccoli:/^(?:капуста )?брокколи(?=.*зам(?:ор|\.))(?!.*(?:смесь|соус|цветн|сливк))/,
+  cauliflower:/^(?:капуста цветная|цветная капуста)(?=.*замор)(?!.*(?:смесь|соус|брокколи|сливк))/,
+  pepper:/^перец (?=.*(?:сладк|болгарск|рамиро))(?!.*(?:остр|жгуч|чили|консерв|фаршир|молот|сушен))/,
+  pumpkin:/^тыква(?:\s|$)(?!.*(?:семеч|каша|запеч|оцук|сушен|смесь|пюре))/,
+  spinach:/^шпинат[ ,](?=.*замор)(?!.*(?:смесь|сливк|соус|пюре))/,
+  flour:/^мука (?=.*пшенич)(?!.*(?:ржан|цельнозерн|рисов|самоподним|смесь|пицц))/
+};
 function packSize(k, text) {
   const m = [...text.toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)\s*(кг|мл|г|л|шт)(?![а-яё])/g)].at(-1);
   if (!m || (k==='e' ? m[2]!=='шт' : k==='m'||k==='v' ? !['л','мл'].includes(m[2]) : !['г','кг'].includes(m[2]))) return null;
@@ -32,7 +48,7 @@ function packSize(k, text) {
 }
 export function matches(k, label) {
   const s = label.toLowerCase().replaceAll('ё','е');
-  return patterns[k]?.test(s) && !/(?:\d\s*[xх×*]\s*\d|по карте|при покупке|нет в наличии|от \d+ шт)/.test(s);
+  return (patterns[k]||extraPatterns[k])?.test(s) && !/(?:\d\s*[xх×*]\s*\d|по карте|при покупке|нет в наличии|от \d+ шт)/.test(s);
 }
 
 export function parseComparison(html, k, u) {
@@ -48,6 +64,9 @@ export function parseComparison(html, k, u) {
     if (shop<0 || !matches(k,label)) continue;
     const weighted = /₽\/кг/.test(price);
     const loose = weighted && /на вес/.test(price);
+    // New menu alternatives must have an explicit sale unit. A whole pumpkin
+    // cannot be billed as a loose 100 g piece and "~1 kg" is not a fixed pack.
+    if (Object.hasOwn(extraPatterns,k) && (/[~≈]/.test(label+price) || (loose && !['cucumber','pepper','beef'].includes(k)))) continue;
     const size = loose ? 0 : packSize(k, weighted ? price.split('·').at(-1) : label);
     if (size === null || (weighted && !loose && !price.includes('·'))) continue;
     const cost = loose ? Math.round(Number(row.match(/data-ppu="([\d.]+)"/)?.[1]) * 100)

@@ -6,11 +6,8 @@
   const { items, dishes, photos, minutes, guide } = D;
   const { stores, days, menus } = engine;
   const fullDays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
-  const groups = [
-    ['Овощи и фрукты', 'atzwpuk'], ['Мясо и рыба', 'cf'], ['Молочные продукты и яйца', 'mesy'],
-    ['Хлеб и крупы', 'obrlqg'], ['Масло и приправы', 'vh']
-  ];
-  const stepNames = ['Магазины', 'Семья', 'Расписание', 'Бюджет', 'Вкусы', 'Запасы'];
+  const O = globalThis.FamilyOptions, groups=O.groups;
+  const stepNames = ['Магазины', 'Семья', 'Расписание', 'Бюджет', 'Вкусы', 'Исключения', 'Запасы'];
   const styles = [['any', 'Без разницы', 8], ['quick', 'Побыстрее', 1], ['simple', 'Попроще', 10], ['variety', 'Поразнообразнее', 11]];
   const rubles = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const price = cents => Number.isSafeInteger(cents) ? rubles.format(cents / 100) + ' ₽' : 'Нет цены';
@@ -30,7 +27,7 @@
           !valid(s.limit, 1, 999999) || !valid(row.adults, 1, 6) || !valid(row.kids, 0, 6 - row.adults) ||
           !Array.isArray(s.shops) || !s.shops.includes(s.store) || new Set(s.shops).size!==s.shops.length ||
           !s.shops.every(i => valid(i, 0, stores.length - 1)) ||
-          !Array.isArray(s.excluded) || !s.excluded.every(k => Object.hasOwn(items, k)) ||
+          (s.devices!==undefined&&!engine.validDevices(s.devices)) || !Array.isArray(s.excluded) || !s.excluded.every(k => Object.hasOwn(items, k)) ||
           !Object.entries(s.home).every(([k,n]) => Object.hasOwn(items,k) && valid(n,0,99999)) ||
           !Array.isArray(row.checked) || !row.checked.every(k => typeof k === 'string') ||
           !Number.isSafeInteger(row.week) || !Number.isFinite(new Date(row.week).getTime())) return null;
@@ -86,13 +83,13 @@
       : !hasPrices ? 'Сейчас цены недоступны. Меню и список покупок можно составить без расчёта стоимости.'
       : (priceScope ? priceScope + '. ' : '') + 'Цена и наличие зависят от адреса. Данные старше семи дней в расчёт не входят.') + '</p>';
     const shortStatus = b => b.status==='stale' ? 'Цены устарели' : b.status==='unavailable' ? 'Нет цен'
-      : b.missing ? b.found+' из '+b.required+' цен' : price(b.cost);
+      : b.missing ? 'Не все цены' : price(b.cost);
     const sourceIssue = {size:'Неизвестна фасовка',unavailable:'Нет данных о товаре',price:'Нет цены',
       date:'Дата цены не подтверждена',source:'Не подтверждён источник',stale:'Цена устарела'};
     function coverageNote(b) {
       if (!b.missing) return '';
       const body = b.status==='unavailable' ? 'Для этой корзины нет цен.' :
-        'Актуальные цены есть у '+b.found+' из '+b.required+' позиций.' + (b.stale?' Устарело цен — '+b.stale+'.':'');
+        'Для части продуктов нет актуальных цен.';
       return `<p class="fm-shortfall">${body} Итог за неделю пока неизвестен.</p>`;
     }
     function snapshot() {
@@ -153,29 +150,7 @@
       };
       return `<svg class="r-icon fm-setup-icon" viewBox="0 0 24 24" aria-hidden="true">${paths[kind]}</svg>`;
     };
-    function setupShopMark(i) {
-      // Local monochrome signs also work when the offline preview has no network.
-      const petal = '<path fill="none" stroke="currentColor" stroke-width="4.3" d="M24 19 18.5 13.5A7.8 7.8 0 1 1 29.5 13.5Z"/>';
-      const label = (name,size,y=32) => `<text x="24" y="${y}" fill="white" text-anchor="middle" font-family="ReviewInter,Arial,sans-serif" font-size="${size}" font-weight="900" letter-spacing="-1">${name}</text>`;
-      const square = '<rect x="3" y="3" width="42" height="42" rx="8"/>';
-      const circle = '<circle cx="24" cy="24" r="22"/>';
-      const marks = [
-        '<circle cx="23" cy="26" r="19.7"/><path d="M34 14H17.2l-3.4 14.2C19 25 27 24.7 27 30c0 3-2.4 4.7-5.8 4.7-2.8 0-5.3-1.1-7.5-3.2l-3.2 4.7c2.6 2.7 6.6 4.2 10.6 4.2 7.2 0 12.2-4.1 12.2-10.8 0-5.6-4.5-9.3-11.9-8l.6-2.5h10.2Z" fill="white"/><path d="M22 12C25 3 35 1 46 2c-4 9-11 13-24 10Z" stroke="white" stroke-width="2.4"/>',
-        [0,90,180,270].map(angle=>`<g transform="rotate(${angle} 24 24)">${petal}</g>`).join(''),
-        '<path d="M5 31V16Q5 6 15 6H42M43 17v15q0 10-10 10H6M15 31V17h3l6 8 6-8h3v14" fill="none" stroke="currentColor" stroke-width="5"/>',
-        circle+label('Д',29,33),
-        '<path d="M3 17q8 6 15 4C20 8 32 6 39 15l8 3-7 4C37 40 23 43 12 33L3 32l7-5z"/><circle cx="32" cy="16" r="3" fill="white"/><path d="M12 20q4 13 14 8l-3-7" fill="white"/>',
-        '<rect x="1" y="14" width="46" height="20" rx="10"/><g fill="white"><circle cx="10" cy="24" r="5.3"/><circle cx="24" cy="24" r="5.3"/><circle cx="38" cy="24" r="5.3"/></g>',
-        listBy(12,j=>`<ellipse cx="24" cy="9" rx="3.3" ry="7" transform="rotate(${30*j} 24 24)"/>`)+'<circle cx="24" cy="24" r="9" fill="white"/><circle cx="24" cy="24" r="7"/>',
-        '<path d="m2 32 21-9 12-14 3 7 9-2-6 7c-5 14-13 18-21 17l-12 5 9-10Z"/><circle cx="35" cy="19" r="2" fill="white"/><path d="m7 29 24-18-8 12Z" opacity=".6"/>',
-        '<rect x="0" y="9" width="48" height="30" rx="3"/>'+label('METRO',12,28),
-        '<path d="M2 9h8l8 22 5-15h7L20 40h-6ZM22 9h8l6 17 6-17h6L37 40h-5Z"/>',
-        square+label('АВ',22,31),
-        '<path d="M12 43c9-8 24-20 24-31 0-11-17-8-22 4-5 13 6 18 23 22M8 32l29-15" stroke="currentColor" fill="none" stroke-width="6" stroke-linecap="round"/>',
-        circle+'<path d="M32 17a11 11 0 1 0 0 14M26 24h15M37 18h8" stroke="white" stroke-width="5" fill="none" stroke-linecap="round"/>'
-      ];
-      return `<span class="fm-mark"><svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">${marks[i]}</svg></span>`;
-    }
+    function setupShopMark(i) { return globalThis.FamilyStoreMark(i); }
     function setupShops() {
       example ??= E.generate(E.fresh());
       const shop = st.shops.includes(st.store) ? st.store : st.shops[0];
@@ -187,26 +162,23 @@
           <div><small>Пример на троих</small><strong>${showPrice?price(basket.cost)+' за неделю':'Меню и список покупок'}</strong>
           <p>${showPrice?stores[shop]+' · 21 приём пищи':'7 дней · 21 приём пищи'}</p></div>
         </aside>` +
-        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. У каждой сети указано, сколько цен доступно.') +
+        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. Сравним стоимость там, где известны все цены.') +
         `<div class="fm-choose-all"><strong aria-live="polite">Выбрано ${selection} из ${stores.length}</strong>
           ${button('all-shops',selection===stores.length?'Снять выбор':'Выбрать все','fm-text')}</div>
         <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
           const info = availability[i];
-            const text = !info.missing ? 'Все цены' : info.found ? `${info.found} из ${info.required} цен` : info.stale ? 'Устарели' : 'Нет цен';
-          return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong><small>${i===9 && general && info.found ? 'Общие · '+info.found+'/'+info.required : text}</small>`+tick(st.shops.includes(i)),
+          const text = !info.found ? (info.stale?'Устарели':'Нет цен') : i===9 && general ? 'Общие цены' : '';
+          return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong>${text?`<small>${text}</small>`:''}`+tick(st.shops.includes(i)),
             'fm-tile', `data-i="${i}" ${selected(st.shops.includes(i))}`);
         }).join('')}</div>` + (general ? generalNote : '') + note;
     }
     function setupPeople() {
       const n = household();
       return `<h2 class="fm-title">Для кого готовим?</h2>
-        <section class="fm-setup-card fm-adults"><h3>Взрослые</h3>
-          ${stepper('adults','взрослые',adults,1,6-kids)}
+        <section class="fm-household">
+          <div><strong>${O.icon('adults')}Взрослые</strong>${stepper('adults','взрослые',adults,1,6-kids)}</div>
+          <div><strong>${O.icon('kids')}Дети</strong>${stepper('kids','дети',kids,0,6-adults)}</div>
           <p class="fm-hint">До шести человек вместе с детьми</p>
-        </section>
-        <section class="fm-setup-card fm-children">
-          ${button('with-kids',`<strong>Есть дети?</strong><span class="fm-switch" aria-hidden="true"></span>`,'fm-switch-row',`role="switch" aria-checked="${Boolean(kids)}" ${!kids && adults===6?'disabled':''}`)}
-          ${kids?`<div><span>Сколько детей</span>${stepper('kids','дети',kids,0,6-adults)}</div>`:''}
         </section>
         <aside class="fm-tip">${setupIcon('family')}<div><strong>На всю семью — ${portions(n)}</strong><p>На следующем шаге можно изменить порции для каждого приёма пищи.</p></div></aside>`;
     }
@@ -248,42 +220,41 @@
       return `Около ${qty(Math.round(st.limit/n),'₽')} на семью в день`;
     }
     function setupTaste() {
-      const moods = {any:['tray','На твой вкус'],quick:['lightning','Быстро'],simple:['pan','Поменьше продуктов'],variety:['varied','Больше разнообразия']};
-      const popular = ['m','e','f','c','s','b'];
-      const chip = k=>button('avoid',esc(items[k].name),'fm-chip',`data-key="${k}" ${selected(st.excluded.includes(k))}`);
+      const tile=(action,key,name,active)=>button(action,O.icon(key)+`<strong>${esc(name)}</strong>`+tick(active),
+        'fm-tile',`data-key="${key}" ${selected(active)}`);
       return question('Какое меню хочется?', 'Выбери, что важнее на этой неделе.') +
-        `<div class="fm-setup-grid fm-moods">${styles.map(([key]) => button('style',setupIcon(moods[key][0]) + `<strong>${moods[key][1]}</strong>`,
-          'fm-tile',`data-key="${key}" ${selected((st.style || 'any')===key)}`)).join('')}</div>
+        `<div class="fm-setup-grid fm-moods">${styles.map(([key,name])=>tile('style',key,name,(st.style||'any')===key)).join('')}</div>
         <h3 class="fm-subtitle">На чём готовишь?</h3>
-        <div class="fm-setup-grid fm-moods">
-          ${button('with-oven',setupIcon('oven')+'<strong>Плита и духовка</strong>','fm-tile',selected(!st.noOven))}
-          ${button('oven',setupIcon('pan')+'<strong>Только плита</strong>','fm-tile',selected(st.noOven))}
-        </div>
-        <h3 class="fm-subtitle">Что исключить?</h3><p class="fm-hint">Пропустим блюда с этими продуктами.</p>
-        <div class="fm-flex">${popular.map(chip).join('')}</div>
-        <details class="fm-details" data-open="avoid" ${st.excluded.some(k=>!popular.includes(k))?'open':''}>
-          <summary>Другие продукты${st.excluded.length?' · исключено '+st.excluded.length:''}${ico('down')}</summary>
-          <div class="fm-flex">${Object.keys(items).filter(k=>!popular.includes(k)).map(chip).join('')}</div>
-        </details>
-        <p class="fm-fine">При аллергии проверь состав на упаковке.</p>`;
+        <p class="fm-hint">Выбери всё, чем пользуешься. Подберём блюда под твою технику.</p>
+        <div class="fm-setup-grid fm-moods fm-tools">${Object.entries(E.equipment).map(([key,name])=>tile('device',key,name,E.devices(st).includes(key))).join('')}</div>`;
+    }
+    function setupExclude(){
+      const tile=k=>button('avoid',O.product(k)+`<strong>${esc(O.label(k))}</strong>`+tick(st.excluded.includes(k)),
+        'fm-tile',`data-key="${k}" ${selected(st.excluded.includes(k))}`);
+      return question('Что исключить?', 'Пропустим блюда с выбранными продуктами. При аллергии проверь состав на упаковке.')+
+        `<div class="fm-choose-all"><strong aria-live="polite">Исключено · ${st.excluded.length}</strong>
+        ${button('clear-avoid','Сбросить','fm-text',st.excluded.length?'':'disabled')}</div>`+
+        groups.map(([name,keys])=>`<h3 class="fm-subtitle">${name}</h3><div class="fm-setup-grid fm-avoid">${keys.map(tile).join('')}</div>`).join('');
     }
     function setupHome() {
-      const available = Object.entries(items).filter(([k])=>!st.excluded.includes(k));
-      const row = ([k,item]) => `<label class="fm-stock"><span>${esc(item.name)}</span><input type="number" min="0" max="99999" step="1" inputmode="numeric" data-stock="${k}" value="${st.home[k]||''}" placeholder="0"><small>${item.unit}</small></label>`;
-      const common = ['e','m','r','v','h'];
-      const mainRows = available.filter(([k])=>common.includes(k)).map(row).join('');
-      const otherRows = available.filter(([k])=>!common.includes(k)).map(row).join('');
-      return question('Что уже есть дома?', 'Укажи запасы, которые можно использовать на этой неделе. Остальное оставь пустым.') +
-        (mainRows?`<div class="fm-setup-card fm-pantry">${mainRows}</div>`:'') +
-        (otherRows?`<details class="fm-details" data-open="stock" ${!mainRows || available.some(([k])=>!common.includes(k) && st.home[k])?'open':''}>
-        <summary>Другие продукты${ico('down')}</summary><div class="fm-setup-card fm-pantry">${otherRows}</div></details>`:'') +
+      const row=k=>{
+        const {unit,factor,value,max}=E.stockUnit(k,st.home[k]);
+        return `<label class="fm-stock">${O.product(k)}<span>${esc(items[k].name)}${factor>1?`<small>1 шт. ≈ ${factor} г</small>`:''}</span>
+          <input type="number" min="0" max="${max}" step="1" inputmode="numeric" data-stock="${k}" data-factor="${factor}" value="${value||''}" placeholder="0"><small>${unit}</small></label>`;
+      };
+      return question('Что уже есть дома?', 'Укажи запасы на неделю. Остальное оставь пустым.')+
+        groups.map(([name,keys],i)=>{
+          const allowed=keys.filter(k=>!st.excluded.includes(k));
+          return allowed.length?`<details class="fm-details" data-open="pantry-${i}" ${i===0||allowed.some(k=>st.home[k])?'open':''}>
+            <summary>${name}${ico('down')}</summary><div class="fm-setup-card fm-pantry">${allowed.map(row).join('')}</div></details>`:'';
+        }).join('')+
         `<aside class="fm-tip">${ico('calendar')}<div><strong>${range(week)} · ${qty(st.limit,'₽')}</strong><p>${portions(sum(st.counts.flat()))}. Вычтем запасы из списка покупок.</p></div></aside>`;
     }
     function setup() {
       return `<div class="fm-steps">
         <div class="fm-progress" aria-hidden="true">${listBy(stepNames.length,i=>`<i class="${i<=step?'on':''}"></i>`)}</div>
         <p><span>${stepNames[step]}</span>Шаг ${step+1} из ${stepNames.length}</p>
-        </div>${[setupShops,setupPeople,setupMeals,setupLimit,setupTaste,setupHome][step]()}`;
+        </div>${[setupShops,setupPeople,setupMeals,setupLimit,setupTaste,setupExclude,setupHome][step]()}`;
     }
     function storeOptions() {
       return `<div class="fm-store-options">${st.shops.map(i => {
@@ -336,7 +307,7 @@
       const dates = weekDates(week), b = E.basket(st), shares = E.mealShares(st);
       const balance = b.missing ? null : st.limit*100-b.cost;
       const active = b.rows.filter(r=>r.remaining>0).length;
-      const budget = b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Цены на ${b.found} из ${b.required} позиций</small>` :
+      const budget = b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Не все цены известны</small>` :
         `<span>Бюджет</span><strong>${qty(st.limit,'₽')}</strong>
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
@@ -369,6 +340,7 @@
     function recipe() {
       const id = st.plan[day][meal], n = st.counts[day][meal], cost = E.mealShares(st)?.[day][meal];
       const [name, ingredients] = dishes[id];
+      const method=E.cooking(st,id);
       const showGuide = recipePane === 'instructions';
       return `<div class="fm-hero">${photo(id,'fm-food')}${button('back',ico('left'),'fm-round','aria-label="Назад к меню"')}</div>
         <div class="fm-dish-title"><p>${fullDays[day]} · ${menus[meal]}</p><h1 class="fm-title">${esc(name)}</h1></div>
@@ -382,7 +354,7 @@
             ${button('ingredients','Ингредиенты','',selected(!showGuide))}
             ${button('instructions','Приготовление','',selected(showGuide))}
           </div>
-          ${showGuide ? `<ol class="fm-guide">${guide[id].replace(/\.\s+(?=[А-ЯЁ])/g,'.\n').split('\n').map(s=>`<li>${esc(s)}</li>`).join('')}</ol>` :
+          ${showGuide ? `<p class="fm-hint">${esc(method?.title||'')}</p><ol class="fm-guide">${(method?.guide||guide[id]).replace(/\.\s+(?=[А-ЯЁ])/g,'.\n').split('\n').map(s=>`<li>${esc(s)}</li>`).join('')}</ol>` :
             `<div class="fm-ingredients">${Object.entries(ingredients).map(([k,q])=>`<div><span>${esc(items[k].name)}</span><strong>${qty(q*n,items[k].unit)}</strong></div>`).join('')}</div>`}
         </div>`;
     }
@@ -466,7 +438,7 @@
           nav.map(([name,icon,label])=>button(name,icon+`<span>${label}</span>`,'',name===page?'aria-current="page"':'')).join('')
         }</nav></footer>`;
       }
-      const current = page === 'setup' ? ['next', step===5 ? 'Составить меню' : 'Дальше']
+      const current = page === 'setup' ? ['next', step===6 ? 'Составить меню' : 'Дальше']
         : page === 'recipe' ? ['swap','Заменить блюдо']
         : page === 'swap' ? ['confirm','Заменить блюдо']
         : ['back',fromOffer==='groceries' ? 'К покупкам' : fromOffer==='budget' ? 'К бюджету' : 'К меню на неделю'];
@@ -531,9 +503,10 @@
       if (!step && !st.shops.length) return alertUser('Выбери хотя бы один магазин.');
       if (step===2 && !st.counts.flat().some(Boolean)) return alertUser('Выбери хотя бы один приём пищи.');
       if (step===3 && !valid(st.limit,1,999999)) return alertUser('Укажи сумму от 1 до 999 999 ₽ без копеек.');
-      if (step===5) {
+      if (step===4 && !E.validDevices(E.devices(st))) return alertUser('Выбери хотя бы один прибор.');
+      if (step===6) {
         const bad = [...main.querySelectorAll('[data-stock]')].find(el=>!el.checkValidity());
-        if (bad) { const details = bad.closest('details'); if (details) details.open = true; bad.focus(); return alertUser('Введи целое число от 0 до 99 999.'); }
+        if (bad) { const details = bad.closest('details'); if (details) details.open = true; bad.focus(); return alertUser('Введи целое число от 0 до '+bad.max+'.'); }
         return generate(false);
       }
       step++; draw();
@@ -635,7 +608,6 @@
           if (!st.shops.includes(st.store)) st.store = st.shops[0] ?? 0;
           break;
         case 'add': case 'subtract': return setCount(field, fm==='add'?1:-1);
-        case 'with-kids': return setCount('kids',kids?-kids:1);
         case 'cook-day':
           if (pausedDays.has(i)) {
             st.counts[i]=pausedDays.get(i);pausedDays.delete(i);
@@ -660,9 +632,12 @@
         }
         case 'limit': st.limit=i; break;
         case 'style': st.style=key; break;
-        case 'oven': st.noOven=true; break;
-        case 'with-oven': st.noOven=false; break;
-        case 'avoid': st.excluded = st.excluded.includes(key) ? st.excluded.filter(k=>k!==key) : [...st.excluded,key]; break;
+        case 'device': E.toggleDevice(st,key);break;
+        case 'clear-avoid': st.excluded=[];break;
+        case 'avoid':
+          st.excluded = st.excluded.includes(key) ? st.excluded.filter(k=>k!==key) : [...st.excluded,key];
+          if (st.excluded.includes(key)) delete st.home[key];
+          break;
         case 'calendar': return toggleCalendar(main.querySelector('#fm-weekdays').hidden);
         case 'day': {
           day=i;toggleCalendar(false);
@@ -747,7 +722,7 @@
       }
       if (el.dataset.stock) {
         if (!el.value) delete st.home[el.dataset.stock];
-        else if (el.checkValidity()) st.home[el.dataset.stock]=el.valueAsNumber;
+        else if (el.checkValidity()) st.home[el.dataset.stock]=el.valueAsNumber*Number(el.dataset.factor||1);
       }
     }
     function onChange({target:el}) {

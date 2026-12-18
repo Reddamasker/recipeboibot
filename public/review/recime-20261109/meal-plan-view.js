@@ -42,13 +42,13 @@
       </div>
     </article>`;
   }
-  function render({days = [], entries = [], weekLabel = '', loading = false, tipDismissed = false} = {}) {
+  function render({days = [], entries = [], weekLabel = '', loading = false, tipDismissed = false, showFamily = true} = {}) {
     const renderId = ++rendering, rows = Array.isArray(entries) ? entries : [], calendar = Array.isArray(days) ? days : [];
     let index = 0;
     const populated = rows.length > 0;
     const tip = populated && !tipDismissed ? `<aside class="mp-tip"><button type="button" class="mp-tip-close" data-review="plan-tip-dismiss" aria-label="Скрыть подсказку">${icon('close')}</button><h2>Действия с блюдами</h2><p>Смахни блюдо влево или вправо, чтобы открыть действия.</p></aside>` : '';
-    const smartButton = `<button type="button" class="mp-magic" data-review="plan-magic">${icon('calendar')}<span>Умный план на неделю</span>${icon('right')}</button>
-      <button type="button" class="mp-family" data-review="family-menu"><span><strong>Семейное меню</strong><small>Неделя с ценами и списком покупок</small></span>${icon('right')}</button>`;
+    const smartButton = `<button type="button" class="mp-magic" data-review="plan-magic">${icon('calendar')}<span>Умный план на неделю</span>${icon('right')}</button>` +
+      (showFamily ? `<button type="button" class="mp-family" data-review="family-menu"><span><strong>Семейное меню</strong><small>Неделя с ценами и списком покупок</small></span>${icon('right')}</button>` : '');
     const body = populated ? `<div class="mp-empty-actions">${smartButton}</div>` + tip + `<div class="mp-days">${calendar.map(day => {
       const items = rows.filter(entry => entry.date === day.key);
       return `<section class="mp-day${day.isToday?' is-today':''}" aria-label="${esc(day.weekday)} ${esc(day.dateLabel)}"><header class="mp-day-heading"><h2><span>${esc(day.weekday)}</span><small>${esc(day.dateLabel)}</small></h2><button type="button" class="mp-day-add" data-review="plan-add" data-date="${esc(day.key)}" aria-label="Добавить на ${esc(day.dateLabel)}">${icon('plus')}</button></header>${items.length?items.map(entry => entryMarkup(entry,index++,renderId)).join(''):'<p class="mp-day-empty">Ничего не запланировано</p>'}</section>`;

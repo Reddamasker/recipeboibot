@@ -104,5 +104,64 @@
     "bakaleya/bobovye/chechevitsa-mistral-450-g",
     "bakaleya/bobovye/chechevitsa-natsional-450-g",
     "bakaleya/bobovye/chechevitsa-agro-alyans-450-g"
+  ],
+  "cheese": [
+    "molochka/syr/syir-polutverdyiy-belebeevskiy-190-g",
+    "molochka/syr/syir-polutverdyiy-brest-litovsk-180-g",
+    "molochka/syr/syir-polutverdyiy-brest-litovsk-200-g",
+    "molochka/syr/syir-polutverdyiy-lamber-230-g"
+  ],
+  "cucumber": [
+    "ovoshchi/ogurcy/ogurtsyi",
+    "ovoshchi/ogurcy/ogurtsyi-korotkoplodnyie",
+    "ovoshchi/ogurcy/ogurtsyi-sredneplodnyie"
+  ],
+  "mushroom": [
+    "zamorozka/zamorozka-ovoshchi-griby/shampinonyi-4-sezona-400-g"
+  ],
+  "beet": [
+    "ovoshchi/svekla-dmitrovskie-ovoshhi-500-g",
+    "ovoshchi/svekla-global-village-500-g",
+    "ovoshchi/svekla-miratorg-500-g"
+  ],
+  "beans": [
+    "bakaleya/konservy/fasol/fasol-bondyuel-400-g",
+    "bakaleya/konservy/fasol/fasol-globus-400-g"
+  ],
+  "peas": [
+    "zamorozka/zamorozka-ovoshchi-griby/goroshek-4-sezona-400-g",
+    "zamorozka/zamorozka-ovoshchi-griby/goroshek-bondyuel-400-g",
+    "zamorozka/zamorozka-ovoshchi-griby/goroshek-premier-of-taste-400-g"
+  ],
+  "beef": [
+    "myaso-i-ptica/myaso/govyadina-bedro-miratorg-800-g",
+    "myaso-i-ptica/myaso/govyadina-myakot-myaso-est-600-g"
+  ],
+  "pork": [
+    "myaso-i-ptica/myaso/svinina-eskalop-cherkizovo-400-g",
+    "myaso-i-ptica/myaso/svinina-eskalop-miratorg-400-g",
+    "myaso-i-ptica/myaso/svinina-eskalop-ostankino-400-g"
+  ],
+  "broccoli": [
+    "zamorozka/zamorozka-ovoshchi-griby/kapusta-brokkoli-4-sezona-400-g",
+    "zamorozka/zamorozka-ovoshchi-griby/kapusta-brokkoli-morozko-green-400-g"
+  ],
+  "cauliflower": [
+    "zamorozka/zamorozka-ovoshchi-griby/kapusta-tsvetnaya-bondyuel-400-g"
+  ],
+  "pepper": [
+    "ovoshchi/perec/perets",
+    "ovoshchi/perec/perets-ramiro"
+  ],
+  "pumpkin": [
+    "ovoshchi/tykva/tyikva"
+  ],
+  "spinach": [
+    "zamorozka/zamorozka-ovoshchi-griby/shpinat-kraski-leta-400-g",
+    "zamorozka/zamorozka-ovoshchi-griby/shpinat-premiere-of-taste-400-g"
+  ],
+  "flour": [
+    "bakaleya/muka-smesi-dlya-vypechki/muka-makfa-1-kg",
+    "bakaleya/muka-smesi-dlya-vypechki/muka-makfa-2-kg"
   ]
 }

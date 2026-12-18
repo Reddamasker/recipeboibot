@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import '../../public/family-menu-data.js';
 import '../../public/family-menu-engine.js';
+import '../../public/family-menu-options.js';
+import {withExtraPrices} from '../family-prices.js';
 
 const read=file=>fs.readFileSync(path.resolve(import.meta.dirname,file));
 const text=file=>read(file).toString('utf8');
@@ -14,12 +16,13 @@ const asset=file=>{
 const json=value=>JSON.stringify(value).replaceAll('<','\\u003c');
 
 export function build({online=false}={}) {
-  const snapshot=JSON.parse(text('moscow-20261218.json'));
+  const snapshot=withExtraPrices(JSON.parse(text('moscow-20261218.json')),Date.parse('2026-12-18T12:00:00Z'));
   const engine=FamilyMenuEngine.withPrices(snapshot,Date.parse(snapshot.asOf));
   const state=engine.fresh(), example=engine.basket(state,6);
   if(snapshot.region!=='Москва'||engine.stores.length!==13||example.cost!==474400 ||
      example.a!==370100 || example.b!==104300)throw Error('Review the example and screenshots before changing the snapshot.');
   const images=Object.fromEntries(FamilyMenuData.photos.map((url,i)=>[i,online?url:asset('../../public'+url)]));
+  const ingredients=Object.fromEntries(Object.entries(FamilyOptions.assets).map(([k,url])=>[k,online?url:asset('../../public'+url)]));
   const files={
     regular:'../../public/assets/landing-20261109/inter.woff2',bold:'assets/semibold.woff2',
     display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',
@@ -28,7 +31,8 @@ export function build({online=false}={}) {
   const page=text('index.html').replace('{{style}}',()=>text('page.css')+'\n'+text('quiz.css'))
     .replace(/\{\{asset:([\w-]+)\}\}/g,(_,name)=>asset(files[name]||'assets/'+name+'.webp'));
   const scripts=[text('../../public/family-menu-data.js'),text('../../public/family-menu-engine.js'),
-    'const snapshot='+json(snapshot)+', pictures='+json(images)+';',text('marks.js'),text('page.js'),
+    'const snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
+    text('../../public/family-store-marks.js'),text('marks.js'),text('page.js'),
     online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');
   return page.replace('{{script}}',()=>scripts);

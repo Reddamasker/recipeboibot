@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../public/family-menu-data.js';
+import '../public/family-menu-options.js';
 
 const pub = fileURLToPath(new URL('../public/', import.meta.url));
 const file = resolve(process.argv[2] || 'data/family-menu.html');
@@ -48,7 +49,8 @@ const output = ['<!doctype html><html lang="ru"><head><meta charset="utf-8">',
   '<title>Семейное меню · Твои рецепты</title><style>', css, '</style></head>',
   '<body><div class="app-shell review-shell" id="app"><main class="fm" aria-label="Семейное меню"></main></div>',
   '<script>', 'globalThis.FamilyMenuData = ' + JSON.stringify(data) + ';',
-  read('family-menu-engine.js'), read('family-menu.js'), helpers, boot, '</script></body></html>'].join('\n');
+  read('family-menu-engine.js'),read('family-menu-options.js'),read('family-store-marks.js'),
+  'globalThis.FamilyIngredientAssets='+JSON.stringify(Object.fromEntries(Object.entries(FamilyOptions.assets).map(([k,url])=>[k,dataURL(url.slice(1),'image/webp')])))+';',read('family-menu.js'), helpers, boot, '</script></body></html>'].join('\n');
 mkdirSync(dirname(file), {recursive:true});
 writeFileSync(file, output);
 console.log(file);

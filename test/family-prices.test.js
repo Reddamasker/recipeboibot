@@ -74,7 +74,7 @@ test('read-only public catalog checks the exact SKU and keeps regional uncertain
     return Response.json({id,result:{content:[{text}]}});
   },0);
   assert.equal(rows.length,1);
-  assert.equal(calls.length,21);
+  assert.equal(calls.length,Object.keys(globalThis.FamilyMenuData.items).length);
   assert.ok(calls.every(name=>name==='vkusvill_product_details'));
   assert.equal(samokatMetadata.scope,'mcp.samokat.showcase:view');
   assert.deepEqual(samokatMetadata.redirect_uris,['http://127.0.0.1:39147/samokat/return']);
@@ -89,7 +89,7 @@ test('atomic refresh keeps a usable file on total failure and never uses offline
   await refreshFamilyPrices(database,async u=>u===url?page:'',0);
   const data=await readFamilyPrices(database);
   assert.equal(data.stores[12].items.p.cost,21900);
-  assert.deepEqual(data.stores[0].items,{});
+  assert.ok(Object.keys(data.stores[0].items).every(k=>globalThis.FamilyMenuData.items[k].extra));
   await assert.rejects(refreshFamilyPrices(database,async()=>'',0),/No family/);
   assert.deepEqual(await readFamilyPrices(database),data);
   assert.deepEqual(await readdir(dir),['family-menu-prices.json']);

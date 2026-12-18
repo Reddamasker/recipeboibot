@@ -108,9 +108,10 @@ test('loose goods respect minimum order grams after deducting pantry stock', () 
   assert.equal(onion().excess,0);
 });
 
-test('family fixture has local photos, executable recipes and two sourced prices per item', () => {
-  assert.equal(Object.keys(items).length, 21);
-  for (const item of Object.values(items)) {
+test('family fixture has local photos, executable recipes and two sourced prices per control item', () => {
+  const control=Object.values(items).filter(item=>!item.extra);
+  assert.equal(control.length, 21);
+  for (const item of control) {
     assert.equal(item.s.length, 2);
     for (const pack of item.s) {
       assert.ok(pack.cost > 0 && pack.age.includes('2026'));

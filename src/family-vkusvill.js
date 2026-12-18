@@ -2,7 +2,12 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {matches, moscowDate} from './family-price-parser.js';
 
 // Public, non-personalized product details. No customer data or address.
-const skus = {"o":64315,"m":17525,"a":15846,"e":73760,"b":113571,"t":65012,"s":185,"r":59756,"z":619,"c":488,"w":18735,"p":1713,"u":605,"l":36616,"f":127588,"q":20268,"g":17699,"v":37147,"h":103071,"k":602,"y":14526};
+const skus = {
+  o:64315, m:17525, a:15846, e:73760, b:113571, t:65012, s:185, r:59756, z:619, c:488, w:18735, p:1713,
+  u:605, l:36616, f:127588, q:20268, g:17699, v:37147, h:103071, k:602, y:14526,
+  cheese:49722, cucumber:28740, mushroom:73794, beet:16073, beans:108684, peas:29706, beef:112931,
+  pork:39792, broccoli:16122, cauliflower:16127, pepper:25052, pumpkin:17081, spinach:19658, flour:43204
+};
 
 export function vkusvillOffer(k, item, age) {
   if (!item || item.id!==skus[k] || item.price?.currency!=='RUB' || !Number.isFinite(item.price.current) ||
@@ -10,7 +15,7 @@ export function vkusvillOffer(k, item, age) {
   const label = String(item.name || '').replaceAll('&nbsp;',' ').trim();
   if (!matches(k,label)) return;
   let size;
-  if (item.unit==='кг' && 'atzwpukc'.includes(k)) size=0;
+  if (item.unit==='кг' && ('atzwpukc'.includes(k) || k==='beef')) size=0;
   else if (item.unit==='шт' && item.weight?.unit==='кг') {
     // SKU 37147 lists one litre on the retailer page and 1 in the generic weight field.
     if (k==='v' && item.weight.value===1) size=1000;

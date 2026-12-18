@@ -43,17 +43,23 @@
   }
   async function continuePaid(result,id,run) {
     let href=result.botUrl;
+    const max=result.platform==='max', messenger=max?'MAX':'Telegram';
     if(local && result.mode==='preview') {
       if(result.status==='paid')await request('/preview/family-claim',{token:result.claimToken});
       href='/preview/family-menu';
-    } else if(result.mode!=='test' || (result.status==='paid'
-      ? !/^https:\/\/t\.me\/recipeboi_test_bot\?start=fm_[A-Za-z0-9_-]{43}$/.test(href)
-      : href!=='https://t.me/recipeboi_test_bot')) throw Error('Неверный переход');
+    } else {
+      const expected=max?'https://max.ru/id500912857935_bot':'https://t.me/recipeboi_test_bot';
+      const prefix=expected+'?start=fm_';
+      const valid=result.status==='paid'
+        ? typeof href==='string' && href.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(href.slice(prefix.length))
+        : href===expected+(max?'?start=family_menu':'');
+      if(result.mode!=='test'||!valid)throw Error('Неверный переход');
+    }
     if(run!==generation)return;
     const go=()=>{track('redirect');location.assign(href);};
     panel('Ваше меню готово',local?'Открываем меню в локальной копии тестового бота. Списаний нет.':
-      'Открываем Telegram. Нажмите «Старт», затем «Открыть моё меню». Не пересылайте эту ссылку другим людям.',
-      [[local?'Открыть моё меню':'Перейти в Telegram',go],['Обновить ссылку',()=>resume(id)]]);
+      'Открываем '+messenger+'. Запустите бота и нажмите «Открыть моё меню». Не пересылайте эту ссылку другим людям.',
+      [[local?'Открыть моё меню':'Перейти в '+messenger,go],['Обновить ссылку',()=>resume(id)]]);
     if(result.status==='paid')setTimeout(()=>{if(generation===run&&pay.open)go();},950);
   }
   async function resume(id,failed=false,simulate=false) {

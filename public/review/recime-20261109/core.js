@@ -3446,13 +3446,13 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
         const input = JSON.parse(new TextDecoder().decode(bytes));
         if (!input || typeof input !== 'object' || Array.isArray(input)) continue;
         const route = {};
-        if (['menu', 'dinner', 'collection', 'discover', 'meal-plan', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
+        if (['menu', 'dinner', 'collection', 'discover', 'meal-plan', 'family-menu', 'offer', 'benefits', 'pricing', 'feedback', 'notifications', 'results', 'request', 'search', 'add', 'promo', 'checkout', 'payment-result', 'trial-onboarding', 'trial-guide', 'tastes', 'import-errors'].includes(input.view)) route.view = input.view;
         if (route.view === 'discover' && typeof input.chatRef === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.chatRef)) {
           route.chatRef = input.chatRef;
           if (input.generated === '1') route.generated = '1';
           if (typeof input.dish === 'string' && /^[a-z0-9_-]{1,100}$/i.test(input.dish)) route.dish = input.dish;
         }
-        const entries = { discover:['welcome','today','dish','find','products'], collection:['welcome','social'], 'meal-plan':['week','draft'] };
+        const entries = { discover:['welcome','today','dish','find','products'], collection:['welcome','social'], 'meal-plan':['week','draft'], 'family-menu':['family'] };
         if (entries[route.view]?.includes(input.entry)) route.entry = input.entry;
         if (route.view === 'discover' && input.entry === 'catalog' && typeof input.dish === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(input.dish)) {
           route.entry = 'catalog';
@@ -5839,7 +5839,7 @@ async function boot() {
       setTrialOnboardingStep(null);
       setRoute(generatedSelectionRoute(firstRecipeReopen) || { view: 'collection', recipe: firstRecipeReopen }, { replace: true });
       await render();
-    } else if (welcome || routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
+    } else if (welcome || routeParams.get('view')==='family-menu' || routeParams.get('view')==='discover' && routeParams.has('chatRef')) await render();
     else if (state.payment?.firstRecipe?.awaitingTrial && !state.payment.active) await render();
     else if (['menu','trial-guide','tastes','notifications'].includes(routeParams.get('view')) || routeParams.has('recipe') || maxRecipeLaunch || maxPaymentLaunch || maxAccessLaunch || !await resumePendingTrialTastePreferences()) await render();
     window.miniProbe?.('view-rendered');

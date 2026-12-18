@@ -4,6 +4,84 @@
   const menus = ['Завтрак', 'Обед', 'Ужин'];
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const pool = [[0, 1, 2, 3, 4, 16, 17], [5, 6, 7, 8, 10, 11, 13, 14, 17, 18, 19, 20], [8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20]];
+  for (const [j,extra] of (globalThis.FamilyMenuData.extraPool||[]).entries()) pool[j].push(...extra);
+  const equipment = {stove:'Плита',oven:'Духовка',airfryer:'Аэрогриль',multi:'Мультиварка',microwave:'Микроволновка',grill:'Электрогриль',steam:'Пароварка'};
+  const devices = s => s.devices ?? (s.noOven?['stove']:['stove','oven']);
+  const validDevices = a => Array.isArray(a) && a.length>0 && a.length<=Object.keys(equipment).length &&
+    new Set(a).size===a.length && a.every(x=>typeof x==='string' && Object.hasOwn(equipment,x));
+  // Each alternative has its own instructions. A selected appliance is never
+  // inferred from another one, including an air fryer vs a conventional oven.
+  const cookedFish='Разморозьте филе в холодильнике. Нарежьте картофель тонкими дольками.';
+  const bakedChicken='Нарежьте курицу и картофель небольшими кусочками. Перемешайте с маслом, солью и сметаной.';
+  const fryFish=cookedFish+' Сбрызните картофель маслом и готовьте до полуготовности. Добавьте посоленную рыбу со сметаной. Готовьте до полной готовности рыбы и картофеля.';
+  const dryHeat={
+    1:'Взбейте яйца с молоком и солью. Нарежьте томаты, выложите в смазанную маслом жаропрочную форму, влейте яичную смесь. Запекайте до полного схватывания. Подайте с хлебом.',
+    4:'В смазанную маслом небольшую жаропрочную форму разбейте яйца, посолите и запекайте до полного схватывания. Подрумяньте хлеб и подайте с яйцами и томатами.',
+    9:fryFish,15:bakedChicken+' Разложите в жаропрочной форме в один слой и запекайте до полной готовности курицы и картофеля.',
+    12:'Натрите картофель и лук, отожмите. Смешайте с яйцом и солью. Выложите тонкими лепёшками на смазанную маслом форму. Запекайте с обеих сторон до готовности. Подайте со сметаной.',
+    20:'Тонко нарежьте картофель, лук и капусту, посолите. Выложите в смазанную маслом форму с крышкой. Запекайте до мягкости овощей.'
+  };
+  const alternative={
+    oven:dryHeat,airfryer:dryHeat,
+    multi:{
+      0:'В чашу добавьте хлопья, молоко и воду по инструкции на пачке. Выберите режим «Молочная каша». Добавьте яблоко перед подачей.',
+      1:'Готовьте на режиме «Выпечка» в смазанной маслом чаше. Добавьте томаты и яйца, взбитые с молоком и солью. Дождитесь полного схватывания. Подайте с хлебом.',
+      3:'Промойте рис, добавьте воду, молоко и кусочки яблока. Готовьте на режиме «Молочная каша» до мягкости риса.',
+      16:'Поместите хлопья и воду в чашу по инструкции на пачке. Выберите режим «Каша». В готовую кашу добавьте тёртое яблоко.',
+      8:'В режиме «Жарка» обжарьте на масле курицу с морковью и луком. Добавьте промытый рис, соль и воду. В режиме «Плов» доведите рис и курицу до готовности.',
+      17:'Слегка обжарьте лук и морковь в масле на режиме «Жарка». Добавьте промытую гречку, соль и воду. Доведите до готовности на режиме «Крупы».',
+      18:'Порежьте овощи, добавьте масло, промытый рис, соль и воду. Готовьте в чаше в режиме «Крупы» до мягкости.',
+      13:'В режиме «Жарка» обжарьте лук, морковь и нарезанную курицу на масле. Добавьте капусту, соль и немного воды. В режиме «Тушение» готовьте до полной готовности курицы и овощей.',
+      5:'Положите в чашу нарезанные курицу, картофель, лук и морковь. Залейте водой, посолите. Используйте режим «Суп» до полной готовности курицы и овощей. Подайте с хлебом.'
+    },
+    microwave:{
+      0:'В глубокой посуде для СВЧ соедините хлопья, молоко и воду. Готовьте по инструкции на упаковке короткими интервалами, перемешивая. Добавьте яблоко.',
+      16:'В глубокой посуде для СВЧ залейте хлопья водой. Готовьте по инструкции на упаковке, перемешивая. Добавьте яблоко.',
+      1:'Смешайте взбитые яйца, молоко, соль и нарезанные томаты в смазанной маслом посуде для СВЧ. Готовьте короткими интервалами, перемешивая до полного схватывания. Подайте с хлебом.',
+      17:'В посуде для СВЧ прогрейте лук и морковь с маслом. Всыпьте промытую гречку, залейте водой и посолите. Готовьте под неплотной крышкой до мягкости крупы, периодически перемешивая.',
+      18:'Нарежьте овощи, добавьте масло и промытый рис в глубокую посуду для СВЧ. Посолите и залейте водой. Готовьте под неплотной крышкой до мягкости, периодически перемешивая.',
+      20:'Тонко нарежьте овощи. Добавьте масло, соль и немного воды. Готовьте в посуде для СВЧ под неплотной крышкой до мягкости, несколько раз перемешайте.'
+    },
+    grill:{
+      4:'Подсушите хлеб на гриле. На сплошной пластине с бортиками разогрейте масло. Готовьте яйца с солью до полного схватывания. Подайте с хлебом и томатами.',
+      12:'Натрите лук и картофель, отожмите и смешайте с яйцом и солью. Смажьте пластины маслом. Обжарьте тонкие лепёшки до готовности и подайте со сметаной.',
+      15:bakedChicken+' На разогретых пластинах сначала приготовьте картофель, затем курицу до полной готовности. Для готового блюда используйте чистую тарелку.',
+      9:cookedFish+' Смажьте маслом, посолите и приготовьте картофель на гриле до мягкости. Затем обжарьте филе до полной готовности. Подайте со сметаной.'
+    },
+    steam:{
+      1:'В смазанную маслом форму поместите томаты. Залейте яйцами, взбитыми с молоком и солью. Готовьте на пару до полного схватывания. Подайте с хлебом.',
+      9:cookedFish+' Начните готовить картофель на пару. Когда он станет мягче, добавьте филе. Доведите до полной готовности. Добавьте масло, соль и сметану при подаче.',
+      15:'Нарежьте картофель и курицу. Картофель положите в верхнюю корзину, курицу в нижнюю. Готовьте на пару до полной готовности обоих продуктов. Подавайте с маслом, солью и сметаной.',
+      18:'Поместите промытый рис, воду, нарезанные овощи, соль и масло в чашу для риса. Установите в пароварку и готовьте до мягкости риса.'
+    }
+  };
+  function cooking(s,id) {
+    const original=globalThis.FamilyMenuData.guide[id];
+    const type=globalThis.FamilyMenuData.extraEquipment?.[id] || (id===2?'none':[9,15].includes(id)?'oven':'stove');
+    if(type==='none')return {title:'Без готовки',guide:original};
+    const available=devices(s);
+    // Prefer a selected specialist appliance for supported dishes, retaining
+    // the original method when the family accepts the standard pair.
+    const device=available.find(d=>d!=='oven'&&alternative[d]?.[id]) ||
+      (available.includes(type)?type:available.find(d=>alternative[d]?.[id]));
+    if(!device)return null;
+    return {title:equipment[device],guide:device===type?original:alternative[device][id]};
+  }
+  // Home quantities are converted only at input. The original gram amounts
+  // remain authoritative for legacy plans, meals, prices and package rounding.
+  const pieceWeights={a:160,t:120,z:300,p:150,w:80,u:100,k:1000,b:400,cucumber:120,pepper:150,beet:120};
+  function stockUnit(k,amount=0) {
+    const weight=pieceWeights[k];
+    if(!weight||amount%weight!==0)return {unit:items[k].unit,factor:1,value:amount,max:99999};
+    return {unit:'шт.',factor:weight,value:amount/weight,max:Math.floor(99999/weight)};
+  }
+  function toggleDevice(s,key) {
+    if(!Object.hasOwn(equipment,key))return;
+    const a=devices(s);
+    s.devices=a.includes(key)?a.filter(x=>x!==key):[...a,key];
+    s.noOven=!s.devices.includes('oven');
+  }
+
   function fresh() {
     return { counts: week.map(() => [3, 3, 3]), plan: week.map(d => d.slice()), home: {}, limit: 5900,
       store: 0, shops: [0, 1], missing: false, excluded: [], noOven: false, style: 'any' };
@@ -77,7 +155,7 @@
         [k,normalize(item, demo ? item.s[i] : available?.[k],snapshot,today,demo)]));
     });
     const availability = catalog.map(store=>{
-      const values = Object.values(store);
+      const values = Object.entries(store).filter(([k])=>!items[k].extra).map(([,row])=>row);
       return coverage(values.length,values.filter(row=>!row.issue).length,values.filter(row=>row.issue==='stale').length);
     });
     const info = { demo, date:dayLabel(snapshot), region:typeof prices?.region==='string'?prices.region.slice(0,100):'', availability };
@@ -124,11 +202,16 @@
     }
 
     function allowed(state, id) {
-      return !(state.noOven && (id === 9 || id === 15))
+      return !!cooking(state,id)
+        && Object.keys(dishes[id][1]).every(k=>!items[k].extra || !catalog[state.store]?.[k]?.issue)
         && !state.excluded.some(k => Object.hasOwn(dishes[id][1], k));
     }
+    function mealPool(state,slot) {
+      // When there is no hob, also offer the compatible hot mains at lunch.
+      return slot===1&&!devices(state).includes('stove')?[...pool[slot],9,12,15]:pool[slot];
+    }
     function choices(state, day, slot) {
-      return pool[slot].filter(id => allowed(state, id) && !state.plan[day].some((n, j) => state.counts[day][j] && n === id));
+      return mealPool(state,slot).filter(id => allowed(state, id) && !state.plan[day].some((n, j) => state.counts[day][j] && n === id));
     }
 
     function cheaper(state, shop, slots) {
@@ -154,6 +237,7 @@
     function pickDinner(state, shop = state.store) { return cheaper(state, shop, [2]); }
 
     function generate(state, seed = 0) {
+      if (!validDevices(devices(state))) throw Error('Выберите хотя бы один прибор для готовки.');
       if (!Array.isArray(state.counts) || state.counts.length !== 7
         || state.counts.some(r => !Array.isArray(r) || r.length !== 3 || r.some(n => !Number.isInteger(n) || n < 0 || n > 30))
         || !state.counts.some(r => r.some(Boolean))) throw Error('Выберите хотя бы один приём пищи и укажите число порций.');
@@ -169,9 +253,12 @@
       const used = new Map();
       next.plan.forEach((day, i) => day.forEach((original, j) => {
         if (!next.counts[i][j]) return;
-        const candidates = pool[j].filter(id => allowed(next, id)
+        const options=mealPool(next,j);
+        let candidates = options.filter(id => allowed(next, id)
           && !day.some((n, slot) => slot < j && next.counts[i][slot] && id === n));
-        if (!candidates.length) throw Error('Для выбранных условий не хватает блюд. Измените набор приёмов пищи или исключения.');
+        // A single appliance may have only one suitable meal for this slot.
+        if (!candidates.length) candidates=options.filter(id=>allowed(next,id));
+        if (!candidates.length) throw Error('Для этих условий не хватает блюд. Проверьте выбранную технику, исключения и приёмы пищи.');
         const rotation = (i + j + Math.abs(Math.trunc(seed))) % candidates.length;
         const order = candidates.slice(rotation).concat(candidates.slice(0, rotation));
         const score = id => {
@@ -224,7 +311,7 @@
       return result;
     }
 
-    return Object.freeze({ fresh, need, basket, mealShares, pickDinner, choices, generate, days, menus, stores, info, withPrices });
+    return Object.freeze({ equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, days, menus, stores, info, withPrices });
   }
 
   globalThis.FamilyMenuEngine = withPrices();

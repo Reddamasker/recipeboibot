@@ -3,11 +3,10 @@
   const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
   const D=FamilyMenuData, E=FamilyMenuEngine.withPrices(snapshot,Date.parse(snapshot.asOf)), state=E.fresh();
   const names=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
-  const colors=['#d62528','#158a46','#db2340','#ec671b','#da8209','#bf2026','#eab000','#db213d','#124587','#178744','#467337','#315eee','#f24673'];
   const rub=n=>Number.isSafeInteger(n)?(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽':'—';
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const icon=id=>`<svg aria-hidden="true"><use href="#${id}"/></svg>`;
-  const mark=i=>`<span class="icon" style="color:${colors[i]}">${setupShopMark(i)}</span>`;
+  const mark=i=>`<span class="icon">${setupShopMark(i)}</span>`;
   let count=3, shop=6, day=0;
   $('#shop').innerHTML=E.stores.map((name,i)=>`<option value="${i}">${name}</option>`).join('');
   $('#marks').innerHTML=[0,1,2,6,7,9,12,3,4,5,8,10,11].map(i=>
@@ -24,7 +23,7 @@
     $('#date').textContent=names[day];
     $('#store').innerHTML=mark(shop)+E.stores[shop];
     $('#status').textContent=b.missing?'Цены на продукты':'Продукты на семь дней';
-    $('#total').textContent=b.missing?`${b.found} из ${b.required}`:rub(b.cost);
+    $('#total').textContent=b.missing?'Не все цены':rub(b.cost);
     $('#split').textContent=b.missing?'Для итога не хватает цен. Посмотрите список или выберите другую сеть.':
       `Сейчас ${rub(b.a)} · К пятнице ${rub(b.b)}`;
     $('#region').textContent=(shop===9?'Общие цены «ВкусВилла». Город и наличие не подтверждены.':
@@ -56,7 +55,7 @@
         <a target="_blank" rel="noopener noreferrer" href="${esc(pack.u)}">${new URL(pack.u).hostname}</a> · ${esc(pack.age)}`;
       return `<li><span>${D.items[r.k].name}<small>${desc}</small></span><b>${r.missing?'—':rub(r.a+r.b)}</b></li>`;
     });
-    show(`<div class="inside"><h2 id="title">Список покупок</h2><p>${E.stores[shop]} · ${b.missing?`Есть цены на ${b.found} из ${b.required}`:rub(b.cost)}</p>
+    show(`<div class="inside"><h2 id="title">Список покупок</h2><p>${E.stores[shop]} · ${b.missing?'Не все цены известны':rub(b.cost)}</p>
       <p class="fine">${esc($('#region').textContent)}${shop===12?' Для капусты 1–1,5 кг взят минимальный вес.':''}</p>
       <ul>${lines.join('')}</ul></div>`);
   }

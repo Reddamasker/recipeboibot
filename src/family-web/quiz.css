@@ -160,3 +160,58 @@
   #family-quiz .fq-family{margin:20px 0}
   #family-quiz .fq-money{margin:18px 0}
 }
+
+/* The same visual language as the ingredient picker in the Mini App. */
+#family-quiz .fq-stores .fq-tile{min-height:88px;gap:7px}
+#family-quiz .fq-mark,#family-quiz .fq-mark .fm-mark{display:grid;place-items:center;line-height:0;border:none}
+#family-quiz .fq-mark svg{width:38px;height:38px}
+#family-quiz .fq-household{display:grid;gap:12px;margin:26px 0 8px}
+#family-quiz .fq-household .fq-row{min-height:90px;padding:12px 15px;border-radius:20px;border:1px solid var(--line);background:#fff;box-shadow:var(--fq-shadow)}
+#family-quiz .fq-household .fq-row>span{display:flex;align-items:center;gap:12px}
+#family-quiz .family-symbol{display:block;color:var(--berry);width:32px;height:32px;fill:none;stroke:none;flex:none}
+#family-quiz .fq-household .family-symbol{width:43px;height:43px;padding:8px;background:var(--pink);border-radius:14px}
+#family-quiz .fq-household .fq-row:nth-child(even) .family-symbol{background:var(--lav);color:#7854a2}
+#family-quiz .fq-household button{border-radius:50%;width:42px;height:42px}
+#family-quiz .fq-household button:last-child{background:var(--berry);color:white}
+#family-quiz .fq-household output{width:32px;font-size:21px}
+#family-quiz .fq-flavours .fq-tile{padding:10px 4px;gap:4px;min-height:105px;font-size:14px}
+#family-quiz .fq-flavours .fq-tile>svg{border-radius:14px;background:#f9e6ed;width:41px;height:41px;padding:6px;margin-bottom:3px}
+#family-quiz .fq-flavours .fq-tile:nth-child(2)>svg{background:#ffefd6;color:#ae6218}
+#family-quiz .fq-flavours .fq-tile:nth-child(3)>svg{background:#e5f4ec;color:#367559}
+#family-quiz .fq-flavours .fq-tile:nth-child(4)>svg{background:#f0e9fa;color:#6942a0}
+#family-quiz .fq-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#family-quiz .fq-tools .fq-tile{flex-direction:row;gap:8px;justify-content:flex-start;padding:11px 6px 11px 12px;min-height:64px;font-size:13px;border-radius:15px}
+#family-quiz .fq-tools .family-symbol{width:28px;height:28px}
+#family-quiz .fq-tools .fq-tick{width:13px;height:13px;top:3px;right:4px}
+#family-quiz .fq-tile[aria-pressed=true]{background:#fff5f8}
+#family-quiz .family-product{display:block;width:48px;height:48px;object-fit:contain;stroke:none;flex:none;border-radius:14px;background:#f2eff9}
+#family-quiz .fq-exclude .fq-tile{min-height:97px;gap:5px;font-size:13px;padding:7px 4px 10px}
+#family-quiz .fq-exclude .fq-tile[aria-pressed=true] b{text-decoration:line-through;color:var(--berry)}
+#family-quiz .fq-pantry .fq-stock{grid-template-columns:36px minmax(0,1fr) 63px 26px;gap:9px;min-height:67px;line-height:1.28}
+#family-quiz .fq-stock .family-product{width:36px;height:36px;border-radius:10px}
+#family-quiz .fq-stock small{display:block;font-size:11px;margin-top:3px;font-weight:400}
+#family-quiz .fq-stock input{width:100%;padding:10px 6px}
+#family-quiz .fq-offer{background:white;border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:13px}
+#family-quiz .fq-offer h3{margin:0 0 6px}
+#family-quiz .fq-offer p{font-size:14px;line-height:1.42;color:var(--muted);margin:5px 0}
+#family-quiz .fq-destination{margin-top:14px;font-size:14px}
+#family-quiz .fq-destination .fq-tile{min-height:46px;font-size:15px;border-radius:13px}
+#family-quiz .fq-destination .fq-tick{display:none}
+#family-quiz .fq-bottom .fq-consent{margin:0 0 12px;line-height:1.35;font-size:13px}
+#family-quiz .fq-bottom:has(.fq-consent){background:white;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:365px){
+  #family-quiz .fq-household .fq-row{padding:9px 10px;min-height:77px}
+  #family-quiz .fq-household .fq-row>span{gap:6px}
+  #family-quiz .fq-household .family-symbol{width:32px;height:32px;padding:5px}
+  #family-quiz .fq-household button{width:37px;height:37px}
+  #family-quiz .fq-tools .fq-tile{font-size:12px;padding:6px;gap:4px}
+  #family-quiz .fq-tools .family-symbol{width:23px}
+  #family-quiz .fq-exclude .fq-tile{font-size:11px}
+  #family-quiz .fq-pantry .fq-stock{grid-template-columns:27px minmax(0,1fr) 56px 23px;gap:5px;font-size:13px}
+  #family-quiz .fq-pantry .family-product{width:27px;height:27px}
+}
+@media(max-height:600px){
+  #family-quiz .fq-bottom .fq-consent{font-size:12px;margin-bottom:7px}
+  #family-quiz .fq-bottom .fq-main{min-height:44px}
+  #family-quiz .fq-bottom{padding-bottom:10px}
+}

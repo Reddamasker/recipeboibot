@@ -3,7 +3,9 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus} from './family-checkout.js';
+import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable} from './family-checkout.js';
+import {existsSync} from 'node:fs';
+import pathModule from 'node:path';
 import {recordFamilyWebEvent} from './family-web-analytics.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
@@ -11,10 +13,13 @@ import '../public/family-menu-engine.js';
 const integer=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const keys=new Set(Object.keys(globalThis.FamilyMenuData.items));
+// Expose MAX only after the receiving app has passed the signed readiness probe.
+const maxReady=()=>familyMaxAvailable() && existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-max.ready'));
 const bad=(message='Проверьте параметры меню')=>{throw Object.assign(Error(message),{status:400});};
 export function validatedFamilyMenu(body,prices,now=Date.now()) {
   if(!object(body)||!object(body.state)||!integer(body.adults,1,6)||!integer(body.kids,0,6-body.adults))bad();
-  const {counts,shops,store,limit,home,excluded,noOven,style,plan}=body.state;
+  const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=body.state;
+  if(devices!==undefined&&(!globalThis.FamilyMenuEngine.validDevices(devices)||noOven!==!devices.includes('oven')))bad();
   if(!Array.isArray(counts)||counts.length!==7||counts.some(row=>!Array.isArray(row)||row.length!==3||row.some(n=>!integer(n,0,6)))||
      !counts.some(row=>row.some(Boolean))||!Array.isArray(shops)||!integer(shops.length,1,13)||
      shops.some(n=>!integer(n,0,12))||new Set(shops).size!==shops.length||!shops.includes(store)||
@@ -24,7 +29,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
   if(!prices || prices.region!=='Москва')bad('Цены недоступны');
   const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
   let state;
-  try {state=E.generate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style});}
+  try {state=E.generate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style,...(devices?{devices}:{})});}
   catch {bad('Для этих условий не получается собрать меню');}
   const basket=E.basket(state);
   if(basket.missing||state.store!==store||JSON.stringify(state.plan)!==JSON.stringify(plan)||basket.cost!==body.basketCost)
@@ -52,9 +57,9 @@ function sendPage(req,res,document) {
 }
 const terms=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Условия тестового семейного доступа</title><style>body{background:#fcfafc;color:#302537;max-width:640px;margin:6vh auto;padding:22px;font:18px/1.6 system-ui}a,h1{color:#a63e5d}h1{line-height:1.15}</style>
-<h1>Тест семейного меню</h1><p>Разовый тестовый платёж 349 ₽ открывает меню, рецепты и список покупок на 30 дней для одной семьи в одном аккаунте тестового Telegram-бота. Автопродления и реального списания нет. Продукты и доставка оплачиваются отдельно в магазине.</p>
+<h1>Тест семейного меню</h1><p>Разовый тестовый платёж 349 ₽ открывает меню, рецепты и список покупок на 30 дней для одной семьи в одном аккаунте выбранного мессенджера. Автопродления и реального списания нет. Продукты и доставка оплачиваются отдельно в магазине.</p>
 <p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
-<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и нажмите «Старт» в Telegram. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом.</p>
+<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и запустите бота. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере.</p>
 <p><a href="/privacy.html">Конфиденциальность</a> · <a href="/family-menu/">Вернуться на сайт</a></p></html>`;
 
 export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
@@ -76,7 +81,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='catalog'&&req.method==='GET'){
     const prices=await readFamilyPrices(config.databasePath);
     // This date is the observation clock for freshness, each quote keeps its own date.
-    return prices?reply(200,{...prices,asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
+    return prices?reply(200,{...prices,maxAvailable:maxReady(),asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
   }
   if(req.method!=='POST')return reply(405,{error:'Метод не поддерживается'});
   if(req.headers.origin!==new URL(config.appUrl).origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
@@ -91,5 +96,6 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='status')return reply(200,familyCheckoutStatus(data.id,data.checkoutKey));
   if(data.consent!==true)bad('Подтвердите условия тестовой оплаты');
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
-  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey}));
+  if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
+  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform}));
 }

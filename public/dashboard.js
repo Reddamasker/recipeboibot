@@ -501,11 +501,13 @@ function renderProductAnalytics(data) {
     table('Как переслать рецепт боту',['Открыли, аккаунтов','Увидели инструкцию','Ошибка загрузки','95% показов быстрее'],guide?[[guide.opened,guide.visible,guide.errors,seconds(guide.p95)]]:[],guide?'Сбор с '+new Date(guide.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Показ подтверждается после загрузки кадров.':'Данные этой версии недоступны.',true);
     if(a.platform==='telegram' && a.familyWeb){
       const f=a.familyWeb,v=f.visits;
-      table('Семейное меню на сайте · '+(f.preview?'локальная проверка':'тестовый Telegram'),['Этап','Количество'],[
+      table('Семейное меню на сайте · '+(f.preview?'локальная проверка':'тестовая касса'),['Этап','Количество'],[
         ['Визиты с видимой страницей',v.view],['Открыли анкету',v.quiz],['Увидели расчёт',v.calculated],
-        ['Нажали кнопку оплаты',v.checkout],['Увидели ожидание подтверждения',v.waiting],['Начали переход в Telegram',v.redirect],
+        ['Нажали кнопку оплаты',v.checkout],['Увидели ожидание подтверждения',v.waiting],['Начали переход в бот',v.redirect],
         ['Закрыли анкету или отказались от оплаты',v.cancel],['Столкнулись с ошибкой',v.error],
         ['Создано заказов',f.created],['Подтверждено тестовых оплат',f.paid],['Заказов привязано к боту',f.claimed],
+        ...['telegram','max'].filter(k=>f[k]).map(k=>[(k==='max'?'MAX':'Telegram')+' · заказы / оплаты / привязки',
+          [f[k].created,f[k].paid,f[k].claimed].join(' / ')]),
         ['От анкеты до расчёта, медиана / 95%',seconds(f.calculation.p50)+' / '+seconds(f.calculation.p95)],
         ['От заказа до подтверждения, медиана / 95%',seconds(f.confirmation.p50)+' / '+seconds(f.confirmation.p95)],
         ['Повторно доставлено событий',f.retries],['Известные потери событий',f.dropped],['Ошибки записи с запуска сервера',f.writeFailures]

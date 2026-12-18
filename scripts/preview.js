@@ -7,7 +7,7 @@ process.env.DINNER_IMAGES_ENABLED = 'false';
 process.env.OPENAI_API_KEY = 'local-preview-disabled';
 if (process.env.FAMILY_CHECKOUT_PREVIEW==='1') {
   const {existsSync,copyFileSync,mkdirSync}=await import('node:fs');
-  const folder='data/family-checkout-preview';
+  const folder='data/family-checkout-preview-'+(Number(process.env.UI_TEST_PORT)||3220);
   mkdirSync(folder,{recursive:true});
   const source=existsSync('data/family-menu-prices.json')?'data/family-menu-prices.json':'src/family-web/moscow-20261218.json';
   copyFileSync(source,folder+'/family-menu-prices.json');
