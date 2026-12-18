@@ -89,7 +89,7 @@ test('atomic refresh keeps a usable file on total failure and never uses offline
   await refreshFamilyPrices(database,async u=>u===url?page:'',0);
   const data=await readFamilyPrices(database);
   assert.equal(data.stores[12].items.p.cost,21900);
-  assert.ok(Object.keys(data.stores[0].items).every(k=>globalThis.FamilyMenuData.items[k].extra));
+  assert.ok(Object.keys(data.stores[0].items).every(k=>globalThis.FamilyMenuData.items[k].extra || ['h','l'].includes(k)));
   await assert.rejects(refreshFamilyPrices(database,async()=>'',0),/No family/);
   assert.deepEqual(await readFamilyPrices(database),data);
   assert.deepEqual(await readdir(dir),['family-menu-prices.json']);

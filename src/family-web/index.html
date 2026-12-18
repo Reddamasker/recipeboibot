@@ -36,9 +36,10 @@
           <button class="button" data-start-quiz>Собрать меню <svg><use href="#arrow"/></svg></button>
           <a class="more" href="#example">Посмотреть пример <svg><use href="#chevron"/></svg></a>
         </div>
-        <p class="fine">Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.</p>
+        <p class="fine">{{price-note}}</p>
+        <button id="resume-order" type="button" class="link" hidden>Проверить оплату и открыть меню</button>
       </div>
-      <div class="phones" aria-label="Экраны тестового бота">
+      <div class="phones" aria-label="Экраны семейного меню">
         <div class="phone left"><img alt="Куриный суп с картофелем, ингредиенты на три порции" src="{{asset:recipe-soup}}"></div>
         <div class="phone right"><img alt="Список покупок на неделю в два захода" src="{{asset:shopping}}"></div>
         <div class="phone front"><img alt="Меню на неделю в Ленте. На покупки уйдёт 4 744 рубля" src="{{asset:week}}"></div>
@@ -54,7 +55,7 @@
       <div class="controls">
         <p class="eyebrow">Меню и цены</p>
         <h2>Сколько стоит<br>ваша неделя?</h2>
-        <p>Поменяйте магазин или число порций и сравните стоимость одного и того же меню.</p>
+        <p>Сравните пример недели по ценам на 18 декабря. Если для вашей сети не хватает цен, выберите другую или соберите своё меню.</p>
         <div class="fields">
           <label>Магазин<span class="select"><select id="shop"></select><svg><use href="#chevron"/></svg></span></label>
           <div><span id="servings">Порций на блюдо</span><div class="stepper" role="group" aria-labelledby="servings">
@@ -103,10 +104,10 @@
     <p class="eyebrow">Вопросы и ответы</p>
     <h2>Перед первой неделей</h2>
     <details><summary>Нужно ли добавлять свои рецепты?</summary><p>Нет. В семейном меню уже есть готовые блюда. Свою коллекцию можно собрать позже.</p></details>
-    <details><summary>Почему в примере получилось 4 744 ₽?</summary><p>Это две закупки в «Ленте» на три порции каждого блюда. На первую уходит 3 701 ₽, на вторую — 1 043 ₽. Расчёт учитывает целые упаковки и не вычитает домашние запасы. В боте вы сможете их отметить.</p></details>
+    <details><summary>Почему в примере получилось 4 744 ₽?</summary><p>Это две закупки в «Ленте» на три порции каждого блюда. На первую уходит 3 701 ₽, на вторую — 1 043 ₽. В примере учтены целые упаковки. В анкете можно отметить домашние запасы и пересчитать стоимость.</p></details>
     <details><summary>Что если в моём магазине есть не все цены?</summary><p>Покажем известные цены и товары, для которых данных пока нет. Итог за неделю появится, когда известна стоимость каждой позиции. Для сравнения можно выбрать другую сеть.</p></details>
     <details><summary>Сумма на кассе будет такой же?</summary><p>Стоимость ориентировочная. Цены зависят от адреса, наличия и скидок. Доставка и сборка заказа в сумму не входят. В примере использованы данные на 18 декабря 2026 года. Источник и дата есть у каждого найденного товара.</p></details>
-    <details><summary>Сколько стоит семейный доступ?</summary><p>349 ₽ за 30 дней на семью, без автопродления. Продукты оплачиваются отдельно в магазине. Сейчас оплата тестовая, деньги с карты не списываются.</p></details>
+    <details><summary>Сколько стоит семейный доступ?</summary><p>349 ₽ за 30 дней на семью, без автопродления. Продукты оплачиваются отдельно в магазине. {{payment-note}}</p></details>
     <details><summary>Где я получу меню?</summary><p>Ответьте на вопросы здесь, посмотрите расчёт и оплатите доступ на сайте. После подтверждения оплаты откроется выбранный мессенджер. Запустите бота и нажмите «Открыть моё меню». Повторно заполнять анкету не нужно.</p></details>
   </section>
   <section class="wrap end">
@@ -116,7 +117,7 @@
     <p class="fine">Анкета и оплата на сайте. Готовое меню в выбранном мессенджере.</p>
   </section>
 </main>
-<footer class="wrap"><a class="brand" href="#top"><img alt="" src="{{asset:avatar}}" width="36" height="36">Твои рецепты</a><a href="#top">Наверх</a></footer>
+<footer class="wrap"><a class="brand" href="#top"><img alt="" src="{{asset:avatar}}" width="36" height="36">Твои рецепты</a>{{legal}}<a href="#top">Наверх</a></footer>
 <dialog id="reader" aria-labelledby="title"><form method="dialog"><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></form><div id="content"></div></dialog>
 <dialog id="payment" aria-labelledby="pay-title"><div class="inside"><p class="eyebrow">Семейный доступ</p><h2 id="pay-title"></h2><p id="pay-message" role="status"></p><div id="pay-actions"></div></div></dialog>
 <script>{{script}}</script>

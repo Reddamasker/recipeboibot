@@ -7,7 +7,7 @@ import { validPickAction, pickReport, validPickReport } from './recipe-pick-anal
 import { picksEnabled } from './recipe-picks.js';
 import { validFilterAction, filterReport, validFilterReport } from './catalog-filter-analytics.js';
 import { db } from './db.js';
-import { familyWebReport } from './family-web-analytics.js';
+import { familyWebReport, familyWebReportEnabled } from './family-web-analytics.js';
 import { config } from './config.js';
 import { trialReminderReport } from './trial-reminders.js';
 import { trialDigestReport } from './trial-digest-store.js';
@@ -533,6 +533,6 @@ export function productReport(cohort, campaign = false, at = new Date().toISOStr
     catalogGeneration:catalogGenerationReport(events,provider,db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_generation_since'").get()?.value,at,detail,
       db.prepare("SELECT value FROM product_analytics_metadata WHERE key='catalog_cover_since'").get()?.value),
     catalogJourney: campaign && !catalogCampaign ? null : catalogJourneyReport(rows,{campaign:catalogCampaign,at}),
-    ...(!campaign && config.testContour && config.botPlatform==='telegram' ? {familyWeb:familyWebReport(at)} : {}),
+    ...(!campaign && config.botPlatform==='telegram' && familyWebReportEnabled() ? {familyWeb:familyWebReport(at)} : {}),
     health:health(events),publicHealth:campaign?null:health(rows.filter(r=>!r.user_id)),writeFailures };
 }

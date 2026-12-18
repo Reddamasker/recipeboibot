@@ -32,7 +32,7 @@
   const photo=id=>pictures[id]?`<img src="${pictures[id]}" alt="">`:'';
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
-  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount}={}) {
+  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,live=false}={}) {
     const current=document.getElementById('family-quiz');
     if(current?.open) return;
     const timestamp=Date.parse(prices?.asOf);
@@ -179,10 +179,11 @@
         <p>Все рецепты, замена блюд и список покупок с учётом запасов. Продукты и доставка оплачиваются отдельно.</p>
         ${prices.maxAvailable===true?`<div class="fq-destination"><strong>Где открыть меню?</strong><div class="fq-pairs">
           ${['telegram','max'].map(x=>tile('platform:'+x,'<b>'+(x==='max'?'MAX':'Telegram')+'</b>',platform===x)).join('')}
-        </div></div>`:'<p>После подтверждения меню откроется в тестовом боте Telegram.</p>'}
+        </div></div>`:live?'<p>После оплаты откроется бот «Твои рецепты» в Telegram.</p>':'<p>После подтверждения меню откроется в тестовом боте Telegram.</p>'}
+        ${live?'<p>Доступ закрепится за одним аккаунтом. После оплаты вернитесь в эту вкладку, чтобы открыть меню.</p>':''}
         </section>`;
     }
-    const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a> на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.</span></label>`;
+    const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 349 ₽ за 30 дней, без автопродления.':' на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
     function render(reset=true){
       const offset=reset?0:body.scrollTop;
@@ -195,7 +196,7 @@
         <div class="fq-stage"><b>${sections[step]}</b><span>Шаг ${step+1} из ${sections.length}</span></div>`:''}`;
       body.innerHTML=views[step]();
       const canPay=step===7&&!E.basket(generated).missing;
-      const action=step===6?'Рассчитать меню':canPay?'Тестовая оплата · 349 ₽':step===7?'Выбрать другой магазин':'Далее';
+      const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 349 ₽':'Тестовая оплата · 349 ₽'):step===7?'Выбрать другой магазин':'Далее';
       bottom.innerHTML=`<p hidden role="alert"></p>${canPay?consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>`;
       if(step===3) budgetUpdate();
       if(open) for(const el of body.querySelectorAll('details')) el.open=open.has(el.dataset.section);
@@ -247,7 +248,7 @@
       const button=bottom.querySelector('[data-fq=pay]');
       dialog.setAttribute('aria-busy','true');
       for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=true;
-      button.textContent='Открываем тестовую оплату…';
+      button.textContent=live?'Открываем оплату…':'Открываем тестовую оплату…';
       try{
         await onPay({state:generated,adults,kids,consent:true,platform});
         paid=true;
@@ -256,8 +257,8 @@
         paying=false;
         dialog.removeAttribute('aria-busy');
         for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=false;
-        button.textContent='Повторить тестовую оплату · 349 ₽';
-        error(reason?.message||'Не удалось открыть тестовую оплату. Попробуйте ещё раз.');
+        button.textContent=live?'Вернуться к оплате · 349 ₽':'Повторить тестовую оплату · 349 ₽';
+        error(reason?.message||'Не удалось открыть оплату. Попробуйте ещё раз.');
       }
     }
     function number(field,delta){

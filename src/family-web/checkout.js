@@ -2,12 +2,17 @@
 (() => {
   const $=s=>document.querySelector(s), pay=$('#payment');
   const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-  const local=location.hostname==='127.0.0.1' && location.protocol==='http:';
+  const live=familyPageMode==='live' && location.origin==='https://dishfinder.ru';
+  const local=familyPageMode==='preview' && location.hostname==='127.0.0.1' && location.protocol==='http:';
+  const sandbox=familyPageMode==='test' && location.origin==='https://recipeboibot-test.89-223-123-75.sslip.io';
+  const offline=familyPageMode==='offline' && location.protocol==='file:';
+  const validOrder=(o,id)=>o && o.id===id && uuid.test(id) && o.mode===familyPageMode && o.priceRub===349 &&
+    (o.platform===undefined||o.platform==='telegram'||o.platform==='max') && (live||local||sandbox);
   const base='/api/family-menu/', prefix='fw-checkout:';
   const track=name=>window.familyTrack?.(name);
   let generation=0, opening=false;
   async function request(path,data) {
-    const response=await fetch(path,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000),
+    const response=await fetch(path,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000),
       ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
     if(!response.ok)throw Error('Сервис временно недоступен. Попробуйте ещё раз.');
     return response.json();
@@ -48,12 +53,12 @@
       if(result.status==='paid')await request('/preview/family-claim',{token:result.claimToken});
       href='/preview/family-menu';
     } else {
-      const expected=max?'https://max.ru/id500912857935_bot':'https://t.me/recipeboi_test_bot';
-      const prefix=expected+'?start=fm_';
+      const expected=max?'https://max.ru/id500912857935_bot':live?'https://t.me/Recipeboibot':'https://t.me/recipeboi_test_bot';
+      const prefix=expected+(live?'?start=fl_':'?start=fm_');
       const valid=result.status==='paid'
         ? typeof href==='string' && href.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(href.slice(prefix.length))
-        : href===expected+(max?'?start=family_menu':'');
-      if(result.mode!=='test'||!valid)throw Error('Неверный переход');
+        : href===expected+(live||max?'?start=family_menu':'');
+      if(!(live||sandbox)||!valid)throw Error('Неверный переход');
     }
     if(run!==generation)return;
     const go=()=>{track('redirect');location.assign(href);};
@@ -66,17 +71,21 @@
     const run=++generation;
     try{
       const checkoutKey=uuid.test(id)&&sessionStorage.getItem(prefix+id);
-      if(!checkoutKey) {
-        panel('Откройте вкладку с заказом','Для защиты вашего меню проверить оплату можно только в браузере, где вы начали заказ.',[back]);
+      if(!/^[a-f0-9]{64}$/.test(checkoutKey)) {
+        panel('Откройте вкладку с заказом','Проверить оплату можно в той же вкладке, где вы начали заказ.'+(live?' Если она закрыта, напишите на damasker83@gmail.com. Повторно платить не нужно.':''),[back]);
         return;
       }
       const params={id,checkoutKey};
-      const status=()=>request(base+'status',params);
+      const status=async()=>{
+        const order=await request(base+'status',params);
+        if(!validOrder(order,id))throw Error('Неверный заказ');
+        return order;
+      };
       let result=await status();
       if(run!==generation)return;
       if(result.status==='pending' && failed) {
         track('cancel');
-        panel('Оплата не завершена','Меню пока не передано в бот. Вы можете вернуться к оплате того же заказа.',
+        panel('Оплата не завершена','Меню пока не передано в бот. Если деньги списались, проверьте статус. Повторно платить не нужно.',
           [['Вернуться к оплате',()=>local?resume(id,false,true):location.assign('/payment/start/'+id)],['Проверить статус',()=>resume(id)],back]);
         return;
       }
@@ -105,10 +114,10 @@
   }
   function begin(prices,source) {
     let key=null,previous='';
-    window.startFamilyQuiz({prices,
+    window.startFamilyQuiz({prices,live,
       ...(source.hasAttribute('data-use-example')?{initialCount:Number($('#people').value),initialShop:Number($('#shop').value)}:{}),
       onPay:async data=>{
-        if(location.protocol==='file:')throw Error('Для тестовой оплаты откройте сайт в браузере по ссылке на тестовый сервер.');
+        if(!(live||sandbox||local))throw Error('В файле доступен только пример меню. Оплата отключена.');
         const value=JSON.stringify(data);
         if(!key||previous!==value) {
           key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -119,10 +128,12 @@
           sessionStorage.removeItem(prefix+'probe');
           track('checkout');
           const basketCost=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf)).basket(data.state).cost;
-          const order=await request(base+'checkout',{...data,basketCost,checkoutKey:key});
-          if(!uuid.test(order.id)||order.priceRub!==349)throw Error('Неверная сумма заказа');
+          const order=await request(base+'checkout',{...data,basketCost,checkoutKey:key,...(live?{checkoutMode:'live'}:{})});
+          if(!validOrder(order,order?.id)||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
           sessionStorage.setItem(prefix+order.id,key);
-          if(order.mode==='test'&&order.status==='pending') {
+          sessionStorage.setItem(prefix+'latest',order.id);
+          setRecovery();
+          if((live||sandbox)&&order.status==='pending') {
             if(order.paymentUrl!==location.origin+'/payment/start/'+order.id)throw Error('Неверный адрес кассы');
             location.assign(order.paymentUrl);
             return;
@@ -142,7 +153,8 @@
     opening=true;
     button.setAttribute('aria-busy','true');
     try{
-      const prices=location.protocol==='file:'?snapshot:await request(base+'catalog');
+      if(!(live||sandbox||local||offline))throw Error('Неверная версия страницы');
+      const prices=offline?snapshot:await request(base+'catalog');
       if(!prices?.stores||prices.region!=='Москва')throw Error('Нет цен');
       begin(prices,button);
     }catch{
@@ -150,7 +162,17 @@
       panel('Не удалось загрузить цены','Проверьте соединение и попробуйте ещё раз.',[['Повторить',()=>{pay.close();button.click();}],back]);
     }finally{opening=false;button.removeAttribute('aria-busy');}
   }));
+  function setRecovery(){
+    const button=$('#resume-order');
+    try {
+      const id=sessionStorage.getItem(prefix+'latest');
+      button.hidden=!uuid.test(id)||!sessionStorage.getItem(prefix+id);
+      button.onclick=()=>resume(id);
+    }catch{button.hidden=true;}
+  }
   function returned(){
+    if(!(live||sandbox||local))return;
+    setRecovery();
     const query=new URLSearchParams(location.search);
     if(query.has('return'))void resume(query.get('return'),query.get('failed')==='1');
   }

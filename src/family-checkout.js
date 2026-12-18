@@ -6,19 +6,33 @@ import { db } from './db.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
 
+// All three databases use a single merchant. Preserve every existing test
+// invoice in [900B, 1T) and reserve a separate, lower range for live orders.
+export const LIVE_FAMILY_INVOICE_FLOOR = 800_000_000_000;
 export const FAMILY_INVOICE_FLOOR = 900_000_000_000;
 const TEST_ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
 const TEST_BOT = 'recipeboi_test_bot';
+const LIVE_ORIGIN = 'https://dishfinder.ru';
+const LIVE_BOT = 'Recipeboibot';
 const PRICE = 34900;
 const DAY = 86_400_000;
 const CLAIM_TTL = 15 * 60_000;
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
 const sha = value => createHash('sha256').update(value).digest('hex');
-const enabled = config.testContour && config.botPlatform === 'telegram';
-export const familyMaxAvailable = () => familyCheckoutMode()==='test' && familyBridgeConfigured();
+const live = process.env.FAMILY_LIVE_ENABLED === '1' && config.production &&
+  config.botPlatform === 'telegram' && !config.testContour && !config.testBotUsername &&
+  !!config.telegramToken && config.telegramToken !== 'local-preview-only' &&
+  config.robokassaConfigured && !config.robokassaTest && process.env.FAMILY_CHECKOUT_PREVIEW !== '1' &&
+  config.appUrl === 'https://recipeboibot.89-223-123-75.sslip.io';
+const enabled = live || (config.testContour && config.botPlatform === 'telegram');
+const invoiceFloor = live ? LIVE_FAMILY_INVOICE_FLOOR : FAMILY_INVOICE_FLOOR;
+const invoiceCeiling = live ? FAMILY_INVOICE_FLOOR : MAX_INVOICE_FLOOR;
+export const familyWebOrigin = () => live ? LIVE_ORIGIN : config.appUrl;
+export const familyMaxAvailable = () => (live || familyCheckoutMode()==='test') && familyBridgeConfigured(live);
 
 export function familyCheckoutMode() {
   if (!enabled) return null;
+  if (live) return 'live';
   if (config.robokassaConfigured && config.robokassaTest && config.appUrl === TEST_ORIGIN &&
       config.testBotUsername === TEST_BOT && process.env.FAMILY_CHECKOUT_PREVIEW !== '1') return 'test';
   if (!config.production && process.env.FAMILY_CHECKOUT_PREVIEW === '1' &&
@@ -29,9 +43,9 @@ export function familyCheckoutMode() {
 }
 
 if (enabled) db.exec(`CREATE TABLE IF NOT EXISTS family_web_orders (
-  inv_id INTEGER PRIMARY KEY CHECK(inv_id >= ${FAMILY_INVOICE_FLOOR} AND inv_id < ${MAX_INVOICE_FLOOR}),
+  inv_id INTEGER PRIMARY KEY CHECK(inv_id >= ${invoiceFloor} AND inv_id < ${invoiceCeiling}),
   id TEXT NOT NULL UNIQUE,
-  mode TEXT NOT NULL CHECK(mode IN ('test','preview')),
+  mode TEXT NOT NULL CHECK(mode IN (${live ? "'live'" : "'test','preview'"})),
   browser_hash TEXT NOT NULL UNIQUE,
   payload_json TEXT,
   amount_kopeks INTEGER NOT NULL CHECK(amount_kopeks = ${PRICE}),
@@ -100,7 +114,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
   if (platform==='max'&&!familyMaxAvailable()) throw error('Семейное меню в MAX временно недоступно',503);
-  if (consent !== true) throw error('Подтвердите условия тестовой оплаты');
+  if (consent !== true) throw error(live ? 'Подтвердите условия оплаты' : 'Подтвердите условия тестовой оплаты');
   const hash = browserHash(checkoutKey);
   const data = JSON.stringify(payload);
   if (!payload?.state || !Array.isArray(payload.state.plan) || payload.state.plan.length !== 7 ||
@@ -120,29 +134,31 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
         .run(at.toISOString(), new Date(at.getTime() - 30 * DAY).toISOString());
       const id = randomUUID();
       let invId;
-      do { invId = randomInt(FAMILY_INVOICE_FLOOR, MAX_INVOICE_FLOOR); }
+      do { invId = randomInt(invoiceFloor, invoiceCeiling); }
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,'family-test-20261218-v1',
-          'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261218-v1':'family-test-20261218-v1',
+          live ? 'Принимаю условия доступа и публичную оферту. 349 ₽ за 30 дней, без автопродления.'
+            : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
       if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
       order = db.prepare('SELECT * FROM family_web_orders WHERE id=?').get(id);
     }
-    return { ...publicState(order, at), paymentUrl: mode === 'test' && !order.paid_at
-      ? TEST_ORIGIN + '/payment/start/' + order.id : null };
+    return { ...publicState(order, at), paymentUrl: mode !== 'preview' && !order.paid_at
+      ? familyWebOrigin() + '/payment/start/' + order.id : null };
   });
 }
 
 // Used only by the existing signed provider form. The return URL carries a public
 // order UUID, never the independent browser credential or a Telegram claim token.
-export function familyPaymentOrder(id, at) {
-  if (familyCheckoutMode() !== 'test') return null;
-  const row = db.prepare("SELECT * FROM family_web_orders WHERE id=? AND mode='test'").get(id);
+export function familyPaymentOrder(id, at = new Date()) {
+  const mode = familyCheckoutMode();
+  if (mode !== 'test' && mode !== 'live') return null;
+  const row = db.prepare('SELECT * FROM family_web_orders WHERE id=? AND mode=?').get(id,mode);
   if (!row) return null;
   if (row.paid_at || expired(row, at)) throw error('Ссылка на оплату недоступна', 410);
-  return { id:row.id, inv_id:row.inv_id, amount_kopeks:PRICE, kind:'family', is_test:1, auto_renew:0 };
+  return { id:row.id, inv_id:row.inv_id, amount_kopeks:PRICE, kind:'family', is_test:live?0:1, auto_renew:0 };
 }
 
 function markPaid(invId, mode, evidence, at) {
@@ -156,10 +172,13 @@ function markPaid(invId, mode, evidence, at) {
 }
 
 // Called by billing.js only after its ResultURL password or JWS certificate check.
-export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws}, at) {
-  if (familyCheckoutMode() !== 'test' || amount !== PRICE || (!jws && contour !== 'test') ||
+export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws}, at = new Date()) {
+  const mode=familyCheckoutMode();
+  if ((mode !== 'test' && mode !== 'live') || amount !== PRICE ||
+      !Number.isSafeInteger(invId) || invId < invoiceFloor || invId >= invoiceCeiling ||
+      (jws !== true && contour !== (live ? 'production' : 'test')) ||
       !/^[0-9a-f]{64}$/.test(signatureHash)) throw error('Неверное подтверждение семейной оплаты');
-  transaction(() => markPaid(invId, 'test', signatureHash, at));
+  transaction(() => markPaid(invId, mode, signatureHash, at));
   return 'OK'+invId;
 }
 
@@ -178,8 +197,9 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
   return transaction(() => {
     const row = browserOrder(id, checkoutKey);
     const result = publicState(row, at);
-    if (result.status === 'claimed' && row.mode === 'test') result.botUrl = result.platform==='max'
-      ? 'https://max.ru/'+familyMaxBot+'?start=family_menu' : 'https://t.me/'+TEST_BOT;
+    const bot = result.platform==='max' ? 'https://max.ru/'+familyMaxBot : 'https://t.me/'+(live?LIVE_BOT:TEST_BOT);
+    if (result.status === 'claimed' && row.mode !== 'preview')
+      result.botUrl = bot + (live || result.platform==='max' ? '?start=family_menu' : '');
     if (result.status !== 'paid') return result;
     const renew = !row.issued_at || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime();
     const issued = renew ? at.toISOString() : row.issued_at;
@@ -187,8 +207,7 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
     if (renew) db.prepare('UPDATE family_web_orders SET claim_hash=?, issued_at=? WHERE id=?')
       .run(sha(token), issued, id);
     if (row.mode === 'preview') result.claimToken = token;
-    else if(result.platform==='max') result.botUrl = 'https://max.ru/'+familyMaxBot+'?start=fm_'+token;
-    else result.botUrl = 'https://t.me/'+TEST_BOT+'?start=fm_'+token;
+    else result.botUrl = bot+'?start='+(live?'fl_':'fm_')+token;
     return result;
   });
 }
@@ -230,7 +249,7 @@ export function claimMaxFamilyOrder(owner,digest,internal,at) {
   return transaction(()=>{
     const row=db.prepare(`SELECT o.*,m.owner_hash FROM family_web_orders o
       JOIN family_web_max_orders m ON m.order_id=o.id
-      WHERE o.claim_hash=? AND o.mode='test' AND o.user_id IS NULL`).get(digest);
+      WHERE o.claim_hash=? AND o.mode=? AND o.user_id IS NULL`).get(digest,familyCheckoutMode());
     if (!row?.paid_at || !row.issued_at || !row.payload_json || expired(row,at) ||
         Date.parse(row.issued_at)+CLAIM_TTL<=at.getTime()) throw error('Ссылка недоступна',410);
     if (row.claimed_at && row.owner_hash!==owner) throw error('Меню уже привязано',409);
@@ -246,9 +265,9 @@ export function claimMaxFamilyOrder(owner,digest,internal,at) {
 export function getMaxFamilyOrder(owner,at) {
   if (!familyMaxAvailable()) return null;
   const row=db.prepare(`SELECT o.id,o.expires_at,o.payload_json FROM family_web_orders o
-    JOIN family_web_max_orders m ON m.order_id=o.id WHERE m.owner_hash=? AND o.mode='test'
+    JOIN family_web_max_orders m ON m.order_id=o.id WHERE m.owner_hash=? AND o.mode=?
     AND o.paid_at IS NOT NULL AND o.claimed_at IS NOT NULL AND o.user_id IS NULL
     AND o.payload_json IS NOT NULL AND o.expires_at>? ORDER BY o.paid_at DESC,o.inv_id DESC LIMIT 1`)
-    .get(owner,at.toISOString());
+    .get(owner,familyCheckoutMode(),at.toISOString());
   return row?access(row):null;
 }

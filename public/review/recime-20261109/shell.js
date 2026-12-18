@@ -500,7 +500,7 @@
     if(ui.planTipDismissed===undefined){try{ui.planTipDismissed=localStorage.getItem('recipe-menu-swipe-tip:'+state.me.id)==='hidden';}catch{ui.planTipDismissed=false;}}
     const days=dates.map(day=>({key:dateKey(day),weekday:day.toLocaleDateString('ru-RU',{weekday:'long',timeZone:'UTC'}),dateLabel:day.toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'}),isToday:dateKey(day)===localDate()}));
     const content=MealPlanReference.render({days,entries,weekLabel:(ui.week===0?'Эта неделя ':'')+fmt(dates[0])+' – '+fmt(dates[6])+' '+dates[6].getUTCFullYear(),loading:!ui.workspace,tipDismissed:ui.planTipDismissed,
-      showFamily:state.me?.platform==='max'?state.me.familyAccess===true:!!state.me?.testContour});
+      showFamily:state.me?.familyAccess===true || !!state.me?.testContour});
     setMarkup(content.replace('<p class="mp-sr-only"',workspaceNotice()+'<p class="mp-sr-only"'));ui.disposePlanner=MealPlanReference.mount(root);workspaceStarted();
   }
   function groceries(){
@@ -1141,8 +1141,7 @@
     const visit=beginWelcome(params);
     if(view==='family-menu'){
       const maxFamily=state.me?.platform==='max';
-      if ((maxFamily && !state.me.familyAccess && params.get('entry')!=='family') ||
-          (!maxFamily && !state.me?.testContour)) {
+      if (!state.me?.testContour && !state.me?.familyAccess && params.get('entry')!=='family') {
         setRoute({view:'meal-plan'},{replace:true});return render();
       }
       window.ImportFailuresView?.clear();root.classList.remove('import-failures');
@@ -1153,7 +1152,7 @@
       const main=root.querySelector('.fm'), tracking=window.FamilyMenuAnalytics;
       const priceFlow=tracking?.start('prices');
       main.textContent='Загружаем цены в Москве…';
-      const needsAccess=maxFamily || (state.me?.testContour&&state.me?.platform==='telegram');
+      const needsAccess=maxFamily || state.me?.platform==='telegram';
       const [priceResult,accessResult]=await Promise.allSettled([
         maxFamily?null:api('/api/family-menu/prices',{signal:AbortSignal.timeout(8000)}),
         needsAccess?api('/api/family-menu/access',{signal:AbortSignal.timeout(8000)}):null
@@ -1161,7 +1160,7 @@
       const result=maxFamily?accessResult.value?.prices:priceResult.value,prices=result?.region==='Москва'&&Array.isArray(result.stores)?result:null;
       const access=accessResult.value?.access;
       if(!main.isConnected||main!==root.querySelector('.fm')){tracking?.end(priceFlow,'cancelled');return;}
-      if(needsAccess&&(maxFamily||params.get('entry')==='family')&&!access){
+      if(needsAccess&&(!state.me?.testContour||params.get('entry')==='family')&&!access){
         tracking?.end(priceFlow,'error');
         main.innerHTML='<p>Не удалось открыть оплаченное меню. Проверьте подключение и срок доступа.</p><button class="fm-primary" type="button">Попробовать ещё раз</button>';
         main.querySelector('button').onclick=()=>void render();

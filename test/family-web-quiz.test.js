@@ -52,8 +52,25 @@ test('family website requires consent and transfers exactly the generated Lenta 
   assert.deepEqual(q.events,['calculated']);
   assert.equal(q.dialog.open,false);
 });
+test('live offer has one-off terms, no fake payment labels and still needs affirmative consent',async()=>{
+  const q=form({live:true,prices:{...prices,maxAvailable:true}});
+  q.next(7);
+  assert.match(q.footer.innerHTML,/Оплатить 349 ₽/);
+  assert.match(q.footer.innerHTML,/href="\/offer.html"/);
+  assert.match(q.footer.innerHTML,/href="\/family-menu\/terms"/);
+  assert.match(q.footer.innerHTML,/349 ₽ за 30 дней, без автопродления/);
+  assert.doesNotMatch(q.footer.innerHTML+q.body.innerHTML,/тестов|без списания/i);
+  q.click('platform:max');q.click('pay');
+  assert.equal(q.orders.length,0);
+  q.consent.checked=true;q.click('pay');q.click('pay');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(q.orders.length,1);
+  assert.equal(q.orders[0].platform,'max');
+});
 test('incomplete prices block the offer and a changed network recomputes budget replacements',async()=>{
-  const q=form({initialShop:0,initialCount:4});
+  const incomplete=structuredClone(prices);
+  incomplete.stores[0].items={};
+  const q=form({initialShop:0,initialCount:4,prices:incomplete});
   q.next(7);
   assert.match(q.footer.innerHTML,/Выбрать другой магазин/);
   q.next(1);

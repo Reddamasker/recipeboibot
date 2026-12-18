@@ -15,7 +15,9 @@ const asset=file=>{
 };
 const json=value=>JSON.stringify(value).replaceAll('<','\\u003c');
 
-export function build({online=false}={}) {
+export function build({online=false,mode=online?'test':'offline'}={}) {
+  if(online?!['test','preview','live'].includes(mode):mode!=='offline')throw Error('Unknown family checkout environment');
+  const live=mode==='live';
   const snapshot=withExtraPrices(JSON.parse(text('moscow-20261218.json')),Date.parse('2026-12-18T12:00:00Z'));
   const engine=FamilyMenuEngine.withPrices(snapshot,Date.parse(snapshot.asOf));
   const state=engine.fresh(), example=engine.basket(state,6);
@@ -29,9 +31,12 @@ export function build({online=false}={}) {
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
   const page=text('index.html').replace('{{style}}',()=>text('page.css')+'\n'+text('quiz.css'))
+    .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 349 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
+    .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
+    .replace('{{legal}}',online?'<a href="/family-menu/terms">Условия доступа</a><a href="/privacy.html">Конфиденциальность</a>':'')
     .replace(/\{\{asset:([\w-]+)\}\}/g,(_,name)=>asset(files[name]||'assets/'+name+'.webp'));
   const scripts=[text('../../public/family-menu-data.js'),text('../../public/family-menu-engine.js'),
-    'const snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
+    'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
     text('../../public/family-store-marks.js'),text('marks.js'),text('page.js'),
     online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');

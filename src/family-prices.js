@@ -3,18 +3,19 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { stores, moscowDate, parseCenza, parseComparison, parseHistory, parseLavka } from './family-price-parser.js';
-import { specialPrices } from './family-prices-special.js';
+import { specialPrices, magnitCourgette, parseMagnitCourgette } from './family-prices-special.js';
 import { vkusvillOffers } from './family-vkusvill.js';
 import products from './family-price-sources.json' with { type: 'json' };
 import extraOffers from './family-extra-offers-20261218.json' with { type: 'json' };
 
 // Static inventory. No user-provided address, product, cookie or URL leaves the bot.
 const history = {"200":"g","201":"g","224":"q","225":"q","236":"v","237":"v","247":"m","248":"m","258":"m","264":"w","294":"t","297":"t","398":"a","399":"a","415":"u","416":"u","565":"t"};
-const cenza = {grechka:'g',ris:'r','kurinaya-grudka':'c',yajca:'e',pomidory:'t',kartofel:'p','maslo-podsolnechnoe':'v',makarony:'q'};
+const cenza = {grechka:'g',ris:'r','kurinaya-grudka':'c',yajca:'e',pomidory:'t',kartofel:'p','maslo-podsolnechnoe':'v',makarony:'q',
+  chechevica:'l', morkov:'w', mintaj:'f', sol:'h', moloko:'m', smetana:'y', tvorog:'s', luk:'u', ogurcy:'cucumber', 'sladkij-perec':'pepper'};
 const lavka = {
-  ovoshchi_griby_i_zelen:'tzwpuk', milk_products:'me', Frukty_i_yagody:'a',
+  ovoshchi_griby_i_zelen:[...'tzwpuk','cucumber','pepper','beet','pumpkin'], milk_products:'me', Frukty_i_yagody:'a',
   kefir_smetana_tvorog:'sy', 'ves-hleb-i-lepeshki-msk-spb':'b', frozen_fish:'f',
-  beef_pork:'c', makarony_krupy_muka:'rqgl', hlopya_i_myusli:'o', oils_sauces_spices:'vh'
+  beef_pork:['c','beef','pork'], makarony_krupy_muka:[...'rqgl','flour'], hlopya_i_myusli:'o', oils_sauces_spices:'vh', cheese:['cheese']
 };
 const hosts = new Set(['shopoclick.ru','vkusvill.ru','samokat.ru','cenza.io','inflationindex.ru','lavka.yandex.ru','msk-dom.svetoforonline.ru']);
 const soldByWeight = new Set([...'atzwpukcf','cucumber','pepper','beef']);
@@ -22,7 +23,7 @@ const file = database => path.join(path.dirname(database),'family-menu-prices.js
 const allowed = value => {
   try {
     const url = new URL(value);
-    return url.protocol==='https:' && hosts.has(url.host) && !url.username && !url.password;
+    return url.href===magnitCourgette || (url.protocol==='https:' && hosts.has(url.host) && !url.username && !url.password);
   } catch { return false; }
 };
 
@@ -52,6 +53,7 @@ export async function collectPrices(read = readOfferPage, now = Date.now(), paus
   }
   for (const [n,k] of Object.entries(history)) tasks.push(['https://inflationindex.ru/product/'+n,k,parseHistory]);
   for (const [category,k] of Object.entries(cenza)) tasks.push(['https://cenza.io/ceny/'+category,k,parseCenza]);
+  tasks.push([magnitCourgette,'z',(html,k,url)=>parseMagnitCourgette(html,k,url,moscowDate(now))]);
   for (const [cat,ks] of Object.entries(lavka)) tasks.push(['https://lavka.yandex.ru/catalog/grocery/category/'+cat,ks,
     (html,keys)=>parseLavka(html,keys,moscowDate(now))]);
   const total = tasks.length;
@@ -143,8 +145,8 @@ export async function refreshFamilyPrices(database, read = readOfferPage, pause 
   return {total,failed,special,offers:offers.length,items:snapshot.stores.map(s=>Object.keys(s.items).length)};
 }
 
-// Only the test polling process calls this. No network work in API requests,
-// preview, import workers, production or the MAX bridge.
+// One scheduler per Telegram application. Only public offers are read.
+// No network work in requests, preview, import workers or the MAX bridge.
 export function scheduleFamilyPrices(database,log) {
   async function tick() {
     try {

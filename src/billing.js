@@ -4,7 +4,7 @@ import { db } from './db.js';
 import { recordProduct } from './product-analytics.js';
 import { config } from './config.js';
 import { MAX_INVOICE_FLOOR, paymentContour, invoiceBelongsToContour } from './payment-routing.js';
-import { FAMILY_INVOICE_FLOOR, familyPaymentOrder, confirmSignedFamilyPayment } from './family-checkout.js';
+import { LIVE_FAMILY_INVOICE_FLOOR, familyPaymentOrder, confirmSignedFamilyPayment, familyWebOrigin } from './family-checkout.js';
 import { getSubscriptionAccess, getTrialStatus, getFirstRecipeStatus, hasUsedTrialOrPromo, monthsAfter, getPendingFirstRecipe, unlockFirstRecipe } from './subscriptions.js';
 import { promoQuote, reservedPromoOrder, reservePromo, consumePromo } from './promos.js';
 import { publicSubscriptionPlans, subscriptionPeriodLabel, subscriptionPlan } from './plans.js';
@@ -109,7 +109,7 @@ function reserveInvoiceNamespace() {
 function assertNextInvoiceNamespace() {
   const next = Number(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='payment_orders'").get()?.seq || 0) + 1;
   assertInvoiceNamespace(next);
-  if (config.testContour && config.botPlatform === 'telegram' && next >= FAMILY_INVOICE_FLOOR) throw error('Платёжная нумерация исчерпана', 409);
+  if (config.botPlatform === 'telegram' && next >= LIVE_FAMILY_INVOICE_FLOOR) throw error('Платёжная нумерация исчерпана', 409);
 }
 reserveInvoiceNamespace();
 
@@ -297,7 +297,7 @@ function receiptFor(order) {
 function returnUrls(order) {
   const id = encodeURIComponent(order.id);
   if (order.kind === 'family') {
-    const successUrl = `${config.appUrl}/family-menu/?return=${id}`;
+    const successUrl = `${familyWebOrigin()}/family-menu/?return=${id}`;
     return { successUrl, failUrl: successUrl + '&failed=1' };
   }
   return { successUrl: `${config.appUrl}/payment/success?order=${id}`, failUrl: `${config.appUrl}/payment/fail?order=${id}` };
@@ -347,7 +347,7 @@ export function paymentRedirectDocument(id, at = new Date()) {
     if (Date.parse(order.updated_at) < at.getTime() - 24 * 60 * 60 * 1000) throw error('Срок ссылки на оплату истёк', 410);
   }
   const fields = paymentFields(order).map(([name, value]) => `<input type="hidden" name="${html(name)}" value="${html(value)}">`).join('');
-  if (order.is_test === 0) recordProduct(order.user_id, 'provider_handoff', {step:'checkout',detail:{orderId:order.id}});
+  if (order.kind !== 'family' && order.is_test === 0) recordProduct(order.user_id, 'provider_handoff', {step:'checkout',detail:{orderId:order.id}});
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Переход к оплате</title><body><main><h1>Переходим к защищённой оплате</h1><p>Если страница не открылась автоматически, нажмите кнопку.</p><form id="pay" method="post" action="${PAYMENT_ACTION}">${fields}<button type="submit">Перейти к оплате</button></form></main><script>document.getElementById('pay').submit()</script></body></html>`;
 }
 
@@ -367,7 +367,7 @@ const parameter = (params, name) => params[name] ?? params[name.toLowerCase()] ?
 
 function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, opKey, contour, jws = false }, at = new Date()) {
   assertInvoiceNamespace(invId);
-  if (config.testContour && config.botPlatform === 'telegram' && invId >= FAMILY_INVOICE_FLOOR) {
+  if (config.botPlatform === 'telegram' && invId >= LIVE_FAMILY_INVOICE_FLOOR) {
     return confirmSignedFamilyPayment({invId, amount: parseAmount(outSum), signatureHash, contour, jws}, at);
   }
   const order = db.prepare('SELECT * FROM payment_orders WHERE inv_id=?').get(invId);

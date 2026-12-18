@@ -81,7 +81,12 @@ test('partial and dated feeds retain missing items, discard unsafe values and ne
   assert.equal(row('a').issue,'date');
   assert.equal(live.mealShares(st),null);
   assert.equal(live.pickDinner(st),null);
-  assert.deepEqual(live.generate(st).plan,st.plan);
+  const replacement=live.generate(st);
+  const adapted=live.basket(replacement);
+  assert.equal(adapted.missing,false);
+  assert.ok(adapted.cost>0);
+  for (const row of adapted.rows) assert.ok(!row.issue && !row.missing);
+  assert.deepEqual(live.basket(st),b,'the original incomplete comparison must still show no total');
   const old=withPrices(feed(),Date.UTC(2026,11,25,21)).basket(st);
   assert.equal(old.status,'stale');
   assert.equal(old.stale,old.required);

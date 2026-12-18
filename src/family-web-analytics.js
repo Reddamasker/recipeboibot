@@ -6,6 +6,7 @@ import { familyCheckoutMode } from './family-checkout.js';
 const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error'];
 const validId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const mode=familyCheckoutMode();
+export const familyWebReportEnabled=()=>!!mode;
 const counters={writeFailures:0};
 if(mode) {
   db.exec(`CREATE TABLE IF NOT EXISTS family_web_events (
@@ -66,7 +67,7 @@ export function familyWebReport(at=new Date().toISOString()) {
   const claimed=paid.filter(o=>o.claimed_at && o.claimed_at>=o.paid_at && o.claimed_at<=at);
   const byPlatform=inMax=>({created:orders.filter(o=>o.in_max===inMax).length,
     paid:paid.filter(o=>o.in_max===inMax).length,claimed:claimed.filter(o=>o.in_max===inMax).length});
-  return {trackingSince,preview:mode==='preview'?1:0,visits,calculation:timing(calculation),
+  return {trackingSince,preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
     created:orders.length,paid:paid.length,claimed:claimed.length,telegram:byPlatform(0),max:byPlatform(1),
     confirmation:timing(paid.map(o=>Date.parse(o.paid_at)-Date.parse(o.created_at))),
     retries,dropped:[...losses.values()].reduce((a,b)=>a+b,0),writeFailures:counters.writeFailures};

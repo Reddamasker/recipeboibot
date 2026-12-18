@@ -16,9 +16,9 @@ const day=86400000;
 test('extra offers are actual priced SKUs or Moscow comparison rows with no synthetic fallback',()=>{
   const keys=Object.keys(data.items).filter(k=>data.items[k].extra);
   assert.equal(keys.length,14);
-  assert.equal(offers.length,72);
+  assert.equal(offers.length,100);
   assert.equal(new Set(offers.map(({shop,k})=>shop+'-'+k)).size,offers.length);
-  assert.deepEqual([...new Set(offers.map(row=>row.k))].sort(),keys.sort());
+  assert.deepEqual([...new Set(offers.map(row=>row.k).filter(k=>data.items[k].extra))].sort(),keys.sort());
   for (const {age,shop,k,label,size,cost,u,general} of offers) {
     assert.ok(matches(k,label),label);
     assert.ok(size>0 || (size===0 && ['cucumber','pepper','beef'].includes(k)));
@@ -27,11 +27,20 @@ test('extra offers are actual priced SKUs or Moscow comparison rows with no synt
     if(shop===9) {
       assert.equal(general,true);
       assert.match(u,/^https:\/\/vkusvill\.ru\/goods\/[\w-]+\/$/);
+    } else if (shop===11) {
+      assert.match(u,/^https:\/\/lavka\.yandex\.ru\/good\/[\w-]+$/);
+    } else if (shop===5) {
+      assert.match(u,/^https:\/\/msk-dom\.svetoforonline\.ru\/muka-pshenichnaya-vs-ladya-2kg\//);
+    } else if (shop===2 && k==='z') {
+      assert.equal(u,'https://magnit.ru/product/3412080003-kabachki?shopCode=777788&shopType=1');
+    } else if ([0,10].includes(shop)&&u.startsWith('https://cenza.io/')) {
+      assert.match(u,/^https:\/\/cenza\.io\/ceny\/(morkov|sladkij-perec|mintaj|sol|chechevica)$/);
     } else {
       assert.ok(sources[k].some(slug=>u==='https://shopoclick.ru/items/produkty/'+slug));
     }
   }
   for (const [k,name] of [
+    ['h','Соль морская для ванн 500 г'],['h','Соль с пряностями и овощами 400 г'],
     ['mushroom','Смесь 4 Сезона Шампиньон де Пари с курицей и овощами 600 г'],
     ['cheese','Сыр полутвёрдый с трюфелем 190 г'],['beans','Фасоль красная в томатном соусе консервированная 400 г'],
     ['pepper','Перец жгучий красный 100 г'],['flour','Мука ржаная 1 кг'],
@@ -56,8 +65,13 @@ test('dated supplements preserve the control week, prefer refreshed prices and e
   copy.stores[6].items.cheese=fresh;
   assert.deepEqual(withExtraPrices(copy,now+day).stores[6].items.cheese,fresh);
   const expanded=engine.withPrices(feed,now), before=engine.withPrices(control,now);
-  assert.deepEqual(expanded.info.availability,before.info.availability);
-  for(const i of expanded.stores.keys())assert.deepEqual(expanded.basket(expanded.fresh(),i),before.basket(before.fresh(),i));
+  assert.deepEqual(expanded.info.availability.map(row=>row.found),[21,21,21,16,13,9,21,21,21,21,11,20,21]);
+  assert.equal(expanded.basket(expanded.fresh(),0).cost,502488);
+  assert.equal(expanded.basket(expanded.fresh(),2).cost,549962);
+  for(const i of expanded.stores.keys()){
+    const old=before.basket(before.fresh(),i);
+    if(!old.missing)assert.deepEqual(expanded.basket(expanded.fresh(),i),old);
+  }
 });
 
 test('all additional dishes can be selected, excluded and priced without gaps in each recipe',()=>{

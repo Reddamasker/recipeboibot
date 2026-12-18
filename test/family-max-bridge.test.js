@@ -87,7 +87,7 @@ test('MAX open_app payload selects the family route only, never a forged account
 
 // A fresh node process has an actual independent MAX database and its own API.
 // Local loopback carries the signed bridge, MAX delivery is intercepted in memory.
-async function exerciseMax() {
+async function exerciseMax(live=false) {
   const {default:assert}=await import('node:assert/strict');
   const {createHash}=await import('node:crypto');
   const localFetch=globalThis.fetch;
@@ -95,7 +95,7 @@ async function exerciseMax() {
   const requests=[],outgoing=[];
   globalThis.fetch=async (url,options)=>{
     const target=new URL(url);
-    if(target.origin==='https://recipeboibot-test.89-223-123-75.sslip.io') {
+    if(target.origin===(live?'https://recipeboibot.89-223-123-75.sslip.io':'https://recipeboibot-test.89-223-123-75.sslip.io')) {
       assert.equal(target.pathname,'/api/internal/family-max');
       assert.equal(target.search,'');
       assert.equal(options.redirect,'error');
@@ -118,7 +118,7 @@ async function exerciseMax() {
   const {familyCheckoutMode}=await import('./src/family-checkout.js');
   const {maxStore}=await import('./src/max-store.js');
   assert.equal(familyCheckoutMode(),null);
-  assert.deepEqual(await probeFamilyMaxBridge(),{ok:true,prices:true,stores:13});
+  assert.deepEqual(await probeFamilyMaxBridge(live),{ok:true,prices:true,stores:13});
   const send=body=>localFetch(base+'/api/internal/family-max',{method:'POST',headers:{'content-type':'application/json'},body});
   assert.equal((await send(requests[0])).status,404);
   assert.equal((await send(JSON.stringify({...JSON.parse(requests[0]),op:'access'}))).status,404);
@@ -134,7 +134,7 @@ async function exerciseMax() {
     assert.equal(me.familyAccess,undefined);
     assert.equal((await api('family-menu/access')).status,404);
     assert.equal((await api('family-menu/prices')).status,404);
-    await assert.rejects(queryFamilyMax(me.id,false,'',async()=>Response.json({result:{access:{}},signature:'0'.repeat(64)})),{status:503});
+    await assert.rejects(queryFamilyMax(me.id,false,'',async()=>Response.json({result:{access:{}},signature:'0'.repeat(64)}),live),{status:503});
     const deliver=async(user_id,payload)=>{
       const event={update_type:'bot_started',timestamp:Date.now(),user:{user_id},chat_id:user_id+1,payload};
       enqueueMaxUpdate(event);
@@ -145,7 +145,7 @@ async function exerciseMax() {
       maxStore.complete(item.eventId);
       assert.equal(JSON.stringify(outgoing).includes(token),false);
     };
-    await deliver(uid,'fm_'+token);
+    await deliver(uid,(live?'fl_':'fm_')+token);
     assert.equal((await (await api('me')).json()).familyAccess,true);
     const button=outgoing[0].attachments[0].payload.buttons[0][0];
     assert.equal(button.type,'open_app');
@@ -157,17 +157,18 @@ async function exerciseMax() {
     assert.equal(access.access.payload.state.home.m,250);
     assert.equal(access.prices.stores.length,13);
     assert.equal((await api('family-menu/access',uid+4)).status,404);
-    await deliver(uid+4,'fm_'+token);
+    await deliver(uid+4,(live?'fl_':'fm_')+token);
     assert.match(outgoing.at(-1).text,/другому аккаунту/);
     const duplicate=JSON.parse(requests.find(row=>JSON.parse(row).op==='claim'));
     assert.equal(duplicate.digest,createHash('sha256').update(token).digest('hex'));
     assert.equal(duplicate.internal,false);
     assert.ok(!requests.some(r=>r.includes(me.id)||r.includes('max:')||r.includes('Fixture')));
-    db.prepare('DELETE FROM family_max_access WHERE user_id=?').run(me.id);
+    const table=live?'family_live_max_access':'family_max_access';
+    db.prepare('DELETE FROM '+table+' WHERE user_id=?').run(me.id);
     await deliver(uid,'family_menu');
     assert.equal((await (await api('me')).json()).familyAccess,true);
     assert.equal(deleteUserData(me.id),true);
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM family_max_access').get().n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
     assert.equal((await api('family-menu/access')).status,404);
     await deliver(uid,'family_menu');
     assert.match(outgoing.at(-1).text,/нет активного/);
@@ -218,4 +219,76 @@ test('independent MAX accepts signed paid website access, restores it, excludes 
   assert.equal(familyWebReport().claimed,1,'ordinary MAX claim is counted once even after reopening');
   assert.equal(familyWebReport().max.claimed,1);
   assert.equal(familyWebReport().telegram.claimed,0);
+});
+
+// Two independent databases and both real server handlers. All identities and
+// payment signatures are generated for this fixture. Network is loopback only.
+async function exerciseWebsite() {
+  const {default:assert}=await import('node:assert/strict');
+  const {createHash,randomBytes}=await import('node:crypto');
+  const {createServer}=await import('./src/server.js');
+  const {db}=await import('./src/db.js');
+  const {createFamilyCheckout,confirmSignedFamilyPayment,familyCheckoutStatus}=await import('./src/family-checkout.js');
+  const {familyWebReport}=await import('./src/family-web-analytics.js');
+  const {handleMessage}=await import('./src/telegram.js');
+  const {makeTelegramInitData}=await import('./src/security.js');
+  const app=createServer();
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+app.address().port;
+  const localFetch=globalThis.fetch, sent=[];
+  globalThis.fetch=async (url,options)=>{
+    assert.ok(String(url).endsWith('/sendMessage'));
+    sent.push(JSON.parse(options.body));
+    return Response.json({ok:true,result:{message_id:1}});
+  };
+  const order=platform=>{
+    const state={...FamilyMenuEngine.fresh(),store:6,shops:[6],home:{m:250}};
+    const checkoutKey=randomBytes(32).toString('hex');
+    const {id}=createFamilyCheckout({payload:{state,adults:2,kids:1},consent:true,checkoutKey,platform});
+    const {inv_id:invId}=db.prepare('SELECT inv_id FROM family_web_orders WHERE id=?').get(id);
+    confirmSignedFamilyPayment({invId,amount:34900,signatureHash:createHash('sha256').update(id).digest('hex'),contour:'production'});
+    const link=new URL(familyCheckoutStatus(id,checkoutKey).botUrl);
+    const payload=link.searchParams.get('start');
+    assert.match(payload,/^fl_[a-zA-Z0-9_-]{43}$/);
+    return payload;
+  };
+  try {
+    const user={id:981922,first_name:'Fixture'},payload=order('telegram');
+    const api=endpoint=>localFetch(base+'/api/'+endpoint,{headers:{
+      authorization:'tma '+makeTelegramInitData(user,process.env.TELEGRAM_BOT_TOKEN)}});
+    assert.equal((await api('family-menu/access')).status,403);
+    const message={from:user,chat:{type:'private',id:user.id}};
+    await handleMessage({...message,text:'/start '+payload.replace('fl_','fm_')});
+    assert.equal((await api('family-menu/access')).status,403);
+    await handleMessage({...message,text:'/start '+payload});
+    await handleMessage({...message,text:'/start family_menu'});
+    assert.ok(!JSON.stringify(sent).includes(payload));
+    assert.match(sent.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,/view=family-menu&entry=family/);
+    assert.equal((await (await api('me')).json()).familyAccess,true);
+    assert.equal((await (await api('family-menu/access')).json()).access.payload.state.home.m,250);
+    assert.equal((await (await api('family-menu/prices')).json()).stores.length,13);
+    const {execFile}=await import('node:child_process');
+    const {promisify}=await import('node:util');
+    const {default:path}=await import('node:path');
+    await promisify(execFile)(process.execPath,['--input-type=module','-e','await ('+exerciseMax.toString()+')(true)'],{
+      timeout:20000,env:{...process.env,BOT_PLATFORM:'max',TELEGRAM_BOT_TOKEN:'',FAMILY_LIVE_ENABLED:'0',
+        MAX_BOT_TOKEN:'local-max-test',MAX_BOT_USERNAME:'id500912857935_bot',MAX_WEBHOOK_SECRET:'x'.repeat(40),
+        MAX_API_ORIGIN:'https://platform-api2.max.ru',APP_URL:'https://recipeboibot-max.89-223-123-75.sslip.io',
+        ROBOKASSA_MERCHANT_LOGIN:'',ROBOKASSA_PASSWORD1:'',ROBOKASSA_PASSWORD2:'',
+        FAMILY_TEST_ORIGIN:base,FAMILY_TEST_CLAIM:order('max').slice(3),
+        DATABASE_PATH:path.join(path.dirname(process.env.DATABASE_PATH),'max-live.sqlite')}
+    }).catch(error=>{throw Error('Live MAX check failed: '+error.stderr?.slice(-1000));});
+    const report=familyWebReport();
+    assert.equal(report.live,1);
+    assert.equal(report.max.claimed,1);
+    assert.equal(report.telegram.claimed,1);
+  }finally{app.close();db.close();}
+}
+test('live-only MAX and Telegram can redeem and reopen signed orders without sharing account IDs',async()=>{
+  writeFileSync(path.join(dir,'family-menu-prices.json'),JSON.stringify(prices));
+  await promisify(execFile)(process.execPath,['--input-type=module','-e',exerciseMax.toString()+'\nawait ('+exerciseWebsite.toString()+')()'],{
+    timeout:30000,env:{...process.env,TEST_CONTOUR:'false',TEST_BOT_USERNAME:'',NODE_ENV:'production',
+      APP_URL:'https://recipeboibot.89-223-123-75.sslip.io',FAMILY_LIVE_MAX_BRIDGE_KEY:rand(),FAMILY_MAX_BRIDGE_KEY:'',
+      FAMILY_LIVE_ENABLED:'1',ROBOKASSA_TEST:'false',DATABASE_PATH:path.join(dir,'website-live.sqlite')}
+  }).catch(error=>{throw Error('Live site check failed: '+error.stderr?.slice(-1500));});
 });

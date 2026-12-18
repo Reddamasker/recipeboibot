@@ -1,9 +1,9 @@
-// Anonymous public routes on the test host only. User-specific reads stay behind Mini App authentication.
+// Anonymous public routes. User-specific reads stay behind Mini App authentication.
 import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable} from './family-checkout.js';
+import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent} from './family-web-analytics.js';
@@ -55,11 +55,13 @@ function sendPage(req,res,document) {
     'content-security-policy':`default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`});
   res.end(req.method==='HEAD'?undefined:bytes);
 }
-const terms=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Условия тестового семейного доступа</title><style>body{background:#fcfafc;color:#302537;max-width:640px;margin:6vh auto;padding:22px;font:18px/1.6 system-ui}a,h1{color:#a63e5d}h1{line-height:1.15}</style>
-<h1>Тест семейного меню</h1><p>Разовый тестовый платёж 349 ₽ открывает меню, рецепты и список покупок на 30 дней для одной семьи в одном аккаунте выбранного мессенджера. Автопродления и реального списания нет. Продукты и доставка оплачиваются отдельно в магазине.</p>
+export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Условия семейного доступа</title><style>body{background:#fcfafc;color:#302537;max-width:640px;margin:6vh auto;padding:22px;font:18px/1.6 system-ui}a,h1{color:#a63e5d}h1{line-height:1.15}</style>
+<h1>${live?'Семейное меню':'Тест семейного меню'}</h1>
+<p>${live?'Разовый платёж 349 ₽':'Разовый тестовый платёж 349 ₽'} открывает семейное меню, рецепты, замены блюд и список покупок на 30 дней с подтверждения оплаты для одной семьи в одном аккаунте выбранного мессенджера. ${live?'Автопродления нет.':'Автопродления и реального списания нет.'} Продукты и доставка оплачиваются отдельно в магазине. Этот доступ не меняет личную подписку в боте.</p>
 <p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
-<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и запустите бота. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере.</p>
+<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и запустите бота. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере. Ссылка действует 15 минут. Получить новую можно в той же вкладке.</p>
+${live?'<p>Услугу оказывает ИП Спасский Никита Алексеевич на условиях <a href="/offer.html">публичной оферты</a>. Если не удалось получить меню или вы хотите отказаться от услуги, напишите на <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a>. Укажите дату и номер платежа из чека. Не отправляйте реквизиты карты или ссылку на меню.</p>':''}
 <p><a href="/privacy.html">Конфиденциальность</a> · <a href="/family-menu/">Вернуться на сайт</a></p></html>`;
 
 export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
@@ -68,13 +70,16 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const api=path.startsWith(endpoint)&&path.slice(endpoint.length);
   if(!site&&!validMethods.has(api))return false;
   const reply=(status,data)=>{json(res,status,data);return true;};
-  if(!familyCheckoutMode())return reply(404,{error:'Не найдено'});
+  const mode=familyCheckoutMode();
+  if(!mode)return reply(404,{error:'Не найдено'});
+  const origin=new URL(familyWebOrigin());
+  if(mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
   if(site){
     if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
-    if(path.endsWith('/terms'))sendPage(req,res,page(terms));
+    if(path.endsWith('/terms'))sendPage(req,res,page(familyTerms(mode==='live')));
     else {
-      if(!cached||!config.production)cached=page((await import('./family-web/build.mjs')).build({online:true}));
-      sendPage(req,res,cached);
+      if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode}))};
+      sendPage(req,res,cached.document);
     }
     return true;
   }
@@ -84,7 +89,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
     return prices?reply(200,{...prices,maxAvailable:maxReady(),asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
   }
   if(req.method!=='POST')return reply(405,{error:'Метод не поддерживается'});
-  if(req.headers.origin!==new URL(config.appUrl).origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
+  if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
   if(api==='checkout')limit();
   const data=await bodyJson(req,api==='checkout'?9000:1024);
@@ -94,7 +99,12 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
     return reply(ok?200:400,{ok});
   }
   if(api==='status')return reply(200,familyCheckoutStatus(data.id,data.checkoutKey));
-  if(data.consent!==true)bad('Подтвердите условия тестовой оплаты');
+  // Do not open the till during a rollout. Removing the marker stops new sales,
+  // leaving paid returns, receipts and already-issued links operational.
+  if(mode==='live' && !existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-sales.ready')))
+    return reply(503,{error:'Продажи временно приостановлены. Ваши настройки сохранены в этой вкладке.'});
+  if((mode==='live')!==(data.checkoutMode==='live'))bad('Обновите страницу для проверки условий доступа');
+  if(data.consent!==true)bad('Подтвердите условия доступа');
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform}));

@@ -7,7 +7,7 @@ import { acceptChatImports, enqueueImport, bindResolvedSource, changeImport, ret
 import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
-import { claimFamilyCheckout } from './family-checkout.js';
+import { claimFamilyCheckout, getFamilyAccess, familyCheckoutMode } from './family-checkout.js';
 import { familyMaxClient } from './family-max-bridge.js';
 import { resolveMaxFamily } from './max-family-access.js';
 import { recipePhotos } from './photo-sources.js';
@@ -1412,19 +1412,25 @@ export async function handleMessage(message, updateId = null) {
   const user = resolvePrivateTelegramUser(message.from);
   identifyProductUser(user.id);
   const maxFamily=familyMaxClient() && message.platform==='max';
-  const reopen=maxFamily && /^\/start\s+family_menu$/.test(message.text||'');
-  if (reopen || ((maxFamily || (config.testContour && config.botPlatform==='telegram')) &&
-      /^\/start(?:@[A-Za-z0-9_]+)?\s+fm_/i.test(message.text||''))) {
+  const tgFamily=config.botPlatform==='telegram' && (config.testContour || familyCheckoutMode()==='live');
+  const familyCommand=message.text?.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(family_menu|f[ml]_.*)$/i)?.[1];
+  const reopen=familyCommand==='family_menu';
+  if ((maxFamily || tgFamily) && familyCommand) {
     if(String(chatId)!==String(message.from.id))return;
-    const token=message.text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+fm_([A-Za-z0-9_-]{43})$/)?.[1];
+    const live=familyCommand.startsWith('fl_');
+    const token=familyCommand.match(/^f[ml]_([A-Za-z0-9_-]{43})$/)?.[1];
     let access;
     try {
       if (maxFamily) {
         const digest=message.familyMaxClaim || (token && createHash('sha256').update(token).digest('hex'));
         if (!reopen && !digest) throw Object.assign(Error('Ссылка недоступна'),{status:410});
-        const result=await resolveMaxFamily(user,reopen?'':digest);
+        const result=await resolveMaxFamily(user,reopen?'':digest,fetch,live);
         access=reopen?result.access:result;
-      } else access=claimFamilyCheckout(user.id,token);
+      } else {
+        if (!reopen && live!==(familyCheckoutMode()==='live')) throw Object.assign(Error('Ссылка недоступна'),{status:404});
+        access=reopen?getFamilyAccess(user.id):claimFamilyCheckout(user.id,token);
+        if (!access) throw Object.assign(Error('Ссылка недоступна'),{status:404});
+      }
     }
     catch(error) {
       if (maxFamily && error.status===503) {
@@ -1432,8 +1438,9 @@ export async function handleMessage(message, updateId = null) {
         return;
       }
       if(![404,409,410].includes(error.status))throw error;
-      await send(chatId,error.status===409?'Это меню уже привязано к другому аккаунту.':
-        reopen?'В этом аккаунте нет активного семейного меню. Откройте MAX под тем же аккаунтом, что и при первом переходе.':
+      await send(chatId,error.existingLive?'В этом аккаунте уже есть оплаченное меню. Его можно открыть в разделе «Меню».':
+        error.status===409?'Это меню уже привязано к другому аккаунту.':
+        reopen?'В этом аккаунте нет активного семейного меню. Войдите под тем же аккаунтом, что и при первом переходе.':
         'Ссылка недоступна. Вернитесь на страницу оплаты и обновите ссылку на меню.');
       return;
     }

@@ -1,5 +1,6 @@
 import { startImportWorker } from './import-queue.js';
 import { scheduleFamilyPrices } from './family-prices.js';
+import { familyCheckoutMode } from './family-checkout.js';
 import { processQueuedImport, deliverQueuedImport } from './telegram.js';
 import { assertConfig, config } from './config.js';
 import { createServer } from './server.js';
@@ -43,7 +44,7 @@ const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate
 server.listen(config.port, '0.0.0.0', () => {
   log('info', 'server_started', { port: config.port, appUrlConfigured: Boolean(config.appUrl) });
   startBillingScheduler();
-  if (config.testContour && config.botPlatform === 'telegram' && config.telegramPolling) scheduleFamilyPrices(config.databasePath, log);
+  if ((config.testContour || familyCheckoutMode()==='live') && config.botPlatform === 'telegram' && config.telegramPolling) scheduleFamilyPrices(config.databasePath, log);
   startImportFailureCleanup();
   startDirectScheduler();
   startJourneyEnrichmentScheduler();

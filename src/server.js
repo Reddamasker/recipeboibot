@@ -1,7 +1,7 @@
 import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { readFamilyPrices } from './family-prices.js';
-import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder } from './family-checkout.js';
+import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder, familyCheckoutMode } from './family-checkout.js';
 import { familyBridgePath, receiveFamilyBridge } from './family-max-bridge.js';
 import { hasMaxFamilyAccess, resolveMaxFamily } from './max-family-access.js';
 import { familySiteRoute } from './family-site.js';
@@ -456,18 +456,20 @@ async function api(request, response, url) {
   }
   if (request.method === 'GET' && url.pathname === '/api/family-menu/access') {
     if (config.botPlatform==='max' && hasMaxFamilyAccess(user.id)) return json(response,200,await resolveMaxFamily(user));
-    if (!config.testContour || config.botPlatform!=='telegram') return json(response,404,{error:'Не найдено'});
-    return json(response,200,{access:getFamilyAccess(user.id)});
+    if (config.botPlatform!=='telegram') return json(response,404,{error:'Не найдено'});
+    const access=getFamilyAccess(user.id);
+    if (!config.testContour && !access) return json(response,404,{error:'Не найдено'});
+    return json(response,200,{access});
   }
   if (request.method === 'GET' && url.pathname === '/api/family-menu/prices') {
-    if (!config.testContour) return json(response, 404, { error: 'Не найдено' });
+    if (!config.testContour && !getFamilyAccess(user.id)) return json(response, 404, { error: 'Не найдено' });
     const data = await readFamilyPrices(config.databasePath);
     return data ? json(response, 200, data) : json(response, 503, { error: 'Цены временно недоступны' });
   }
   if (request.method === 'GET' && url.pathname === '/api/me') {
     const botUsername = config.botPlatform === 'max' ? config.maxBotUsername : config.testContour ? config.testBotUsername : 'Recipeboibot';
     return json(response, 200, { id: user.id, displayName: user.display_name, username: user.username, chatStarted: Boolean(user.is_allowed), legacyRecipeFlowsEnabled: config.legacyRecipeFlowsEnabled, testContour: config.testContour, platform: config.botPlatform, botUsername, botUrl: `${config.botPlatform === 'max' ? 'https://max.ru' : 'https://t.me'}/${botUsername}`,
-      ...(hasMaxFamilyAccess(user.id)?{familyAccess:true}:{}) });
+      ...(hasMaxFamilyAccess(user.id) || (familyCheckoutMode()==='live' && getFamilyAccess(user.id))?{familyAccess:true}:{}) });
   }
   if (request.method === 'GET' && url.pathname === '/api/notifications/schedule') return json(response, 200, {...getNotificationSchedule(user.id),dailyDigest:config.legacyDinnerNotificationsEnabled && Boolean(digestMember(user.id))});
   if (request.method === 'PUT' && url.pathname === '/api/notifications/schedule') return json(response, 200, saveNotificationSchedule(user.id, await bodyJson(request, 2000)));
@@ -795,7 +797,8 @@ async function handleRequest(request, response) {
         const result=request.method==='POST' && familyMaxAvailable() && !url.search &&
           request.headers['content-type']==='application/json' &&
           await receiveFamilyBridge(await bodyJson(request,1024),{
-            claim:claimMaxFamilyOrder,access:getMaxFamilyOrder,prices:()=>readFamilyPrices(config.databasePath)
+            claim:claimMaxFamilyOrder,access:getMaxFamilyOrder,prices:()=>readFamilyPrices(config.databasePath),
+            live:familyCheckoutMode()==='live'
           });
         return result?json(response,200,result):json(response,404,{error:'Не найдено'});
       }

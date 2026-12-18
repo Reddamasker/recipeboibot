@@ -5,6 +5,7 @@ const pantry = 'bakaleya-i-drugie-produkti/';
 const vegetables = pantry+'ovoshchi,-frukti,-suhofrukti/';
 const dairy = 'molochnaya-produktsiya/';
 const products = [
+  ['flour','0138158','muka-pshenichnaya-vs-ladya-2kg/muka-pshenichnaya-vs-ladya-2kg.htm',/^Мука пшеничная в\/с ЛАДЬЯ 2кг$/i],
   ['k','0001576',vegetables+'kapusta-svezhaya-bk,-ves.,-rossiya.htm',/^Капуста свежая б\/к/i],
   ['a','0000555',vegetables+'yabloko-fasovannoe-sezonnoe,-kalibr-65-.htm',/^Яблоко фасованное сезонное/i],
   ['u','0002909',vegetables+'luk-ves.-ot-2kg.htm',/^Лук вес.*от\s*2\s*кг/i],
@@ -59,4 +60,26 @@ export async function specialPrices(read) {
     for (const result of results) if (result.status==='fulfilled' && result.value) rows.push(result.value);
   }
   return rows;
+}
+
+export const magnitCourgette = 'https://magnit.ru/product/3412080003-kabachki?shopCode=777788&shopType=1';
+
+// The generic URL may show a different city. Require this branch and the
+// matching pack in both the structured product and visible checkout price.
+export function parseMagnitCourgette(html,k,url,age) {
+  if (k!=='z'||url!==magnitCourgette||!/<title>Кабачки[^<]*\| г Москва, ул Псковская, д 6<\/title>/.test(html)) return [];
+  const heading=html.match(/<h1\b[^>]*>([\s\S]{1,700}?)<\/h1>/)?.[1]?.replace(/<[^>]*>/g,'').trim();
+  if (!/^Кабачки\s+700\s*г$/.test(heading||'')) return [];
+  const visible=html.match(/data-test-id="v-product-detail-price-current"[^>]*>\s*<span[^>]*>([\d.,]+)\s*₽<\/span>/)?.[1];
+  if(!visible)return [];
+  for(const [,body] of html.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
+    let p;
+    try { p=JSON.parse(body); } catch { continue; }
+    const o=p?.offers;
+    if(p?.['@type']!=='Product'||p.name!=='Кабачки'||p.sku!=='3412080003'||Number(p.weight)!==0.7||
+       o?.['@type']!=='Offer'||o.priceCurrency!=='RUB'||o.availability!=='https://schema.org/InStock'||
+       !(o.price>0)||Number(visible.replace(',','.'))!==Number(o.price)) continue;
+    return [{shop:2,k,size:700,cost:Math.round(Number(o.price)*100),label:'Кабачки 700 г',age,u:url}];
+  }
+  return [];
 }

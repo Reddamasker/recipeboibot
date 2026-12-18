@@ -5,6 +5,7 @@
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const pool = [[0, 1, 2, 3, 4, 16, 17], [5, 6, 7, 8, 10, 11, 13, 14, 17, 18, 19, 20], [8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20]];
   for (const [j,extra] of (globalThis.FamilyMenuData.extraPool||[]).entries()) pool[j].push(...extra);
+  const fallback = globalThis.FamilyMenuData.fallbackPool || [[],[],[]];
   const equipment = {stove:'Плита',oven:'Духовка',airfryer:'Аэрогриль',multi:'Мультиварка',microwave:'Микроволновка',grill:'Электрогриль',steam:'Пароварка'};
   const devices = s => s.devices ?? (s.noOven?['stove']:['stove','oven']);
   const validDevices = a => Array.isArray(a) && a.length>0 && a.length<=Object.keys(equipment).length &&
@@ -211,7 +212,45 @@
       return slot===1&&!devices(state).includes('stove')?[...pool[slot],9,12,15]:pool[slot];
     }
     function choices(state, day, slot) {
-      return mealPool(state,slot).filter(id => allowed(state, id) && !state.plan[day].some((n, j) => state.counts[day][j] && n === id));
+      const options=mealPool(state,slot);
+      const sparse=!demo && availability[state.store]?.missing;
+      const poolForShop=sparse ? options.concat(fallback[slot]) : options;
+      return poolForShop.filter(id => allowed(state, id) &&
+        (!sparse || Object.keys(dishes[id][1]).every(k=>!catalog[state.store][k].issue || state.home[k]>0)) &&
+        !state.plan[day].some((n, j) => state.counts[day][j] && n === id));
+    }
+
+    // Keep the control basket intact for comparisons. If a family cannot buy it
+    // in the chosen store, rebuild its week using only dated prices at that store.
+    // Reserve missing ingredients from stock as we go, so the same apple cannot
+    // cover two meals. Recheck the entire basket after rounding and before use.
+    function pricedWeek(state, shop, seed) {
+      const trial={...state,store:shop,plan:state.plan.map(day=>day.slice())};
+      const stock={...trial.home}, used=new Map();
+      const candidates=[0,1,2].map(j=>mealPool(trial,j).concat(fallback[j]).filter(id=>
+        !!cooking(trial,id) && Object.keys(dishes[id][1]).every(k=>
+          !trial.excluded.includes(k) && (!catalog[shop][k].issue || stock[k]>0))));
+      for (let j=0;j<3;j++) {
+        const slots=trial.counts.filter(r=>r[j]).length;
+        if (candidates[j].length<Math.ceil(slots/3)) return null;
+      }
+      for (let i=0;i<7;i++) for (let j=0;j<3;j++) {
+        const count=trial.counts[i][j];
+        if (!count) continue;
+        const options=candidates[j].filter(id => (used.get(id)||0)<3 &&
+          !trial.plan[i].some((n,k)=>k<j && trial.counts[i][k] && n===id) &&
+          Object.entries(dishes[id][1]).every(([k,n])=>!catalog[shop][k].issue || stock[k]>=n*count));
+        if (!options.length) return null;
+        const rotation=(i+j+Math.abs(Math.trunc(seed)))%options.length;
+        const score=id=>(used.get(id)||0)*100 +
+          (trial.style==='quick'?minutes[id]:trial.style==='simple'?Object.keys(dishes[id][1]).length:
+            trial.style!=='variety'&&!seed&&trial.plan[i][j]===id?-1:0);
+        const id=options.slice(rotation).concat(options.slice(0,rotation)).sort((a,b)=>score(a)-score(b))[0];
+        trial.plan[i][j]=id;
+        used.set(id,(used.get(id)||0)+1);
+        for(const [k,n] of Object.entries(dishes[id][1])) if(catalog[shop][k].issue) stock[k]-=n*count;
+      }
+      return basket(trial).missing ? null : trial;
     }
 
     function cheaper(state, shop, slots) {
@@ -222,6 +261,7 @@
         if (!state.counts[i][j]) continue;
         for (const meal of choices(state, i, j)) {
           if (state.plan.filter((d, n) => d[j] === meal && state.counts[n][j]).length >= 2) continue;
+          if (availability[shop]?.missing && state.plan.filter((d,n)=>d.some((id,k)=>id===meal && state.counts[n][k])).length>=3) continue;
           const test = { ...state, plan: state.plan.slice() };
           test.plan[i] = state.plan[i].slice();
           test.plan[i][j] = meal;
@@ -273,9 +313,18 @@
       }));
       // Compare complete baskets, including pack sizes and per-trip discounts.
       // Keep an over-budget result visible when no further single swap improves it.
+      if (!demo && basket(next).missing) {
+        const replacement=pricedWeek(next,next.store,seed);
+        if (replacement) next.plan=replacement.plan;
+      }
       if (basket(next).missing) {
         const complete = next.shops.find(i=>!basket(next,i).missing);
         if (complete!==undefined) next.store=complete;
+        else if (!demo) for(const shop of next.shops) {
+          if (shop===next.store) continue;
+          const replacement=pricedWeek(next,shop,seed);
+          if (replacement) { next.store=shop;next.plan=replacement.plan;break; }
+        }
       }
       const limit = Math.round(next.limit * 100);
       for (let n = 0; n < 21; n++) {

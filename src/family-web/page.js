@@ -24,7 +24,8 @@
     $('#store').innerHTML=mark(shop)+E.stores[shop];
     $('#status').textContent=b.missing?'Цены на продукты':'Продукты на семь дней';
     $('#total').textContent=b.missing?'Не все цены':rub(b.cost);
-    $('#split').textContent=b.missing?'Для итога не хватает цен. Посмотрите список или выберите другую сеть.':
+    const alternatives=b.missing?E.stores.filter((_,i)=>!E.basket(state,i).missing).slice(0,3):[];
+    $('#split').textContent=b.missing?(alternatives.length?'Для этого примера есть все цены в других сетях. Сравните '+alternatives.map(name=>'«'+name+'»').join(', ')+'.':'Не хватает цен. Проверьте другой набор блюд в анкете.'):
       `Сейчас ${rub(b.a)} · К пятнице ${rub(b.b)}`;
     $('#region').textContent=(shop===9?'Общие цены «ВкусВилла». Город и наличие не подтверждены.':
       shop===12?'«Самокат», Москва, Театральная площадь, 1.':'Москва.')+' Расчёт на 18.12.2026, без доставки и домашних запасов.';
