@@ -1,6 +1,7 @@
 import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { readFamilyPrices } from './family-prices.js';
+import { samokatMetadata, samokatPath } from './samokat-client.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
 import { pilotReport, pilotDashboard } from './survey-report.js';
@@ -817,6 +818,9 @@ async function handleRequest(request, response) {
       if (url.pathname === '/api/internal/user-ad-journeys') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response,404,{error:'Не найдено'});
         return json(response,200,userAdJourneyReport(userAdJourneyFilters(url.searchParams,'max')));
+      }
+      if (url.pathname === samokatPath && request.method === 'GET' && config.testContour && config.botPlatform==='telegram') {
+        return json(response, 200, samokatMetadata);
       }
       if (url.pathname === '/healthz') {
         if (config.botPlatform === 'telegram' && isIphoneWebView(request)) {

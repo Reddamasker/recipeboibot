@@ -30,7 +30,7 @@ function packSize(k, text) {
   const n = Math.round(number(m[1]) * (['кг','л'].includes(m[2]) ? 1000 : 1));
   return n > 0 && n <= (k==='e'?60:10000) ? n : null;
 }
-function matches(k, label) {
+export function matches(k, label) {
   const s = label.toLowerCase().replaceAll('ё','е');
   return patterns[k]?.test(s) && !/(?:\d\s*[xх×*]\s*\d|по карте|при покупке|нет в наличии|от \d+ шт)/.test(s);
 }

@@ -98,6 +98,21 @@ test('all 13 networks are selectable, while a failed feed keeps the menu, swaps 
   restored.destroy();
 });
 
+test('general catalog prices are marked before selection and in the week, budget and shopping list',()=>{
+  const prices={asOf:new Date().toISOString(),region:'Москва',stores:[]};
+  const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
+  prices.stores[9]={name:'ВкусВилл',items:{w:{size:0,cost:9800,general:true,label:'Морковь',u:'https://vkusvill.ru/goods/carrot/',age}}};
+  const a=ui({prices});
+  assert.match(a.main.innerHTML,/Общие · 1\/21/);
+  a.click('shop',{i:'0'});a.click('shop',{i:'1'});a.click('shop',{i:'9'});a.advance(6);
+  assert.match(a.main.innerHTML,/Регион и наличие не подтверждены/);
+  a.click('budget');
+  assert.match(a.main.innerHTML,/Регион и наличие не подтверждены/);
+  a.click('groceries');
+  assert.match(a.main.innerHTML,/Регион и наличие не подтверждены/);
+  a.destroy();
+});
+
 test('shopping details keep the exact live product, price, URL and freshness without exposing invalid links', () => {
   const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
   const prices={asOf:new Date().toISOString(),region:'Москва',stores:[]};

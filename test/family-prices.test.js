@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {moscowDate, parseCenza, parseComparison, parseHistory, parseLavka, stores} from '../src/family-price-parser.js';
 import {buildPrices, readFamilyPrices, readOfferPage, refreshFamilyPrices} from '../src/family-prices.js';
+import {vkusvillOffer, vkusvillOffers} from '../src/family-vkusvill.js';
+import {samokatMetadata} from '../src/samokat-client.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 
@@ -51,6 +53,31 @@ test('stale prices never enter totals, a failed refresh cannot redate an old ite
   assert.equal(engine.info.availability[0].status,'stale');
   assert.equal(engine.basket(engine.fresh()).missing,true);
   await assert.rejects(readOfferPage('https://localhost/private'),/Unsupported/);
+});
+
+test('read-only public catalog checks the exact SKU and keeps regional uncertainty in the feed', async()=>{
+  const item={id:18735,name:'Морковь мытая',price:{current:98,currency:'RUB'},unit:'кг',url:'https://vkusvill.ru/goods/morkov-mytaya-18735/'};
+  const row=vkusvillOffer('w',item,'18.12.2026');
+  assert.equal(row.cost,9800);
+  assert.equal(row.size,0);
+  assert.equal(buildPrices([row],null,now).stores[9].items.w.general,true);
+  assert.equal(vkusvillOffer('k',item,'18.12.2026'),undefined);
+  assert.equal(vkusvillOffer('w',{...item,url:'https://not-a-retailer.test/'},'18.12.2026'),undefined);
+  const calls=[];
+  const rows=await vkusvillOffers(async(url,init)=>{
+    assert.equal(url,'https://mcp.vkusvill.ru/mcp');
+    const {id,method,params}=JSON.parse(init.body);
+    if(method==='notifications/initialized') return new Response(null,{status:202});
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-06-18'}});
+    calls.push(params.name);
+    const text=JSON.stringify({ok:true,data:params.arguments.id===18735?item:{}});
+    return Response.json({id,result:{content:[{text}]}});
+  },0);
+  assert.equal(rows.length,1);
+  assert.equal(calls.length,21);
+  assert.ok(calls.every(name=>name==='vkusvill_product_details'));
+  assert.equal(samokatMetadata.scope,'mcp.samokat.showcase:view');
+  assert.deepEqual(samokatMetadata.redirect_uris,['http://127.0.0.1:39147/samokat/return']);
 });
 
 test('atomic refresh keeps a usable file on total failure and never uses offline fixtures',async t=>{

@@ -74,7 +74,10 @@
     const {demo, date, region, availability} = E.info;
     const priceScope = [region && esc(region), date].filter(Boolean).join(' · ');
     const hasPrices = availability.some(a=>a.found || a.stale);
-    const caption = demo ? 'Пример на 18.12.2026' : !hasPrices ? 'Цены недоступны' : priceScope || 'Цены по магазинам';
+    const general = Object.values(prices?.stores?.[9]?.items || {}).some(p=>p?.general===true);
+    const generalNote = '<p class="fm-fine fm-region">ВкусВилл показывает общие цены. Регион и наличие не подтверждены.</p>';
+    const scopeNote = () => general && st.shops.includes(9) ? generalNote : '';
+    const caption = () => st.store===9 && general ? 'Общие цены · '+date : demo ? 'Пример на 18.12.2026' : !hasPrices ? 'Цены недоступны' : priceScope || 'Цены по магазинам';
     const note = '<p class="fm-fine">' + (demo
       ? 'Цены для примера на 18.12.2026 есть только у «Пятёрочки» и «Перекрёстка». Адрес не учитывается.'
       : !hasPrices ? 'Сейчас цены недоступны. Меню и список покупок можно составить без расчёта стоимости.'
@@ -187,9 +190,9 @@
         <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
           const info = availability[i];
             const text = !info.missing ? 'Все цены' : info.found ? `${info.found} из ${info.required} цен` : info.stale ? 'Устарели' : 'Нет цен';
-          return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong><small>${text}</small>`+tick(st.shops.includes(i)),
+          return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong><small>${i===9 && general && info.found ? 'Общие · '+info.found+'/'+info.required : text}</small>`+tick(st.shops.includes(i)),
             'fm-tile', `data-i="${i}" ${selected(st.shops.includes(i))}`);
-        }).join('')}</div>` + note;
+        }).join('')}</div>` + (general ? generalNote : '') + note;
     }
     function setupPeople() {
       const n = household();
@@ -299,7 +302,7 @@
         coverageNote(current) + `<details class="fm-price-gaps"><summary>Без актуальной цены · ${current.required-current.found}${ico('down')}</summary>
           ${current.rows.filter(row=>row.missing).map(row=>`<p>${esc(items[row.k].name)} · ${sourceIssue[row.issue]}</p>`).join('')}</details>` :
         `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`;
-      return selection + breakdown + `<p class="fm-caption">${caption}</p>`;
+      return selection + scopeNote() + breakdown + `<p class="fm-caption">${caption()}</p>`;
     }
     function storePills() {
       if (st.shops.length>2) {
@@ -334,9 +337,9 @@
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
       return storePills() +
-        `<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
+        `${scopeNote()}<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
         ${button('groceries',`<span>${num(active,['продукт','продукта','продуктов'])}</span><strong>Список покупок</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
-        <div class="fm-week-note"><span>${caption}</span>
+        <div class="fm-week-note"><span>${caption()}</span>
         ${button('calendar',ico('calendar')+'Выбрать день'+ico('down'),'fm-calendar-button','aria-expanded="false" aria-controls="fm-weekdays"')}</div>
         <div id="fm-weekdays" class="fm-days" hidden>${dates.map((date,i)=>button('day',`<small>${days[i]}</small><strong>${date.getUTCDate()}</strong>`,'',
           `data-i="${i}" aria-label="${fullDays[i]}, ${date.getUTCDate()}"`)).join('')}</div>` +
@@ -424,7 +427,7 @@
               <p>На неделю нужно ${qty(required,item.unit)}${used?', дома есть '+qty(used,item.unit):''}. Не хватает ${qty(remaining,item.unit)}.${excess?' После покупки останется '+qty(excess,item.unit)+'.':''}</p>
               ${pack.minQty?`<p>Минимальный вес покупки — ${qty(pack.minQty,item.unit)}.</p>`:''}
             ${amount}${issue?`<p class="fm-line-issue">${sourceIssue[issue]}. В расчёт не включено.</p>`:''}
-            ${source}${pack.age?(source?' · ':'')+esc(pack.age):''}</div>
+            ${st.store===9 && general ? 'Общая цена · ' : ''}${source}${pack.age?(source?' · ':'')+esc(pack.age):''}</div>
         </details></article>`;
     }
     function shopping() {
@@ -432,7 +435,7 @@
       const rows = b.rows.filter(r=>trip ? r.next : r.first);
       const done = rows.filter(r=>checked.has(purchaseId(r,trip))).length;
       const atHome = b.rows.filter(r=>r.used);
-      return storePills() + coverageNote(b) +
+      return storePills() + scopeNote() + coverageNote(b) +
         `<div class="fm-trips">${[b.a,b.b].map((v,i)=>button('trip',`<span>${i?'К пятнице':'Сейчас'}</span>${b.missing?'':`<strong>${price(v)}</strong>`}`,'',`data-i="${i}" ${selected(trip===i)}`)).join('')}</div>
         ${rows.length?`<div class="fm-shopping-progress"><p aria-live="polite">Куплено ${done} из ${rows.length}</p><progress value="${done}" max="${rows.length}"></progress></div>`:'<p class="fm-info">Для этой закупки ничего не нужно.</p>'}
         ${groups.map(([name,keys])=>{

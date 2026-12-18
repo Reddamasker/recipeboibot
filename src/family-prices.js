@@ -4,6 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { stores, moscowDate, parseCenza, parseComparison, parseHistory, parseLavka } from './family-price-parser.js';
 import { specialPrices } from './family-prices-special.js';
+import { vkusvillOffers } from './family-vkusvill.js';
 import products from './family-price-sources.json' with { type: 'json' };
 
 // Static inventory. No user-provided address, product, cookie or URL leaves the bot.
@@ -14,7 +15,7 @@ const lavka = {
   kefir_smetana_tvorog:'sy', 'ves-hleb-i-lepeshki-msk-spb':'b', frozen_fish:'f',
   beef_pork:'c', makarony_krupy_muka:'rqgl', hlopya_i_myusli:'o', oils_sauces_spices:'vh'
 };
-const hosts = new Set(['shopoclick.ru','cenza.io','inflationindex.ru','lavka.yandex.ru','msk-dom.svetoforonline.ru']);
+const hosts = new Set(['shopoclick.ru','vkusvill.ru','samokat.ru','cenza.io','inflationindex.ru','lavka.yandex.ru','msk-dom.svetoforonline.ru']);
 const file = database => path.join(path.dirname(database),'family-menu-prices.json');
 const allowed = value => {
   try {
@@ -65,7 +66,8 @@ export async function collectPrices(read = readOfferPage, now = Date.now(), paus
   }
   await Promise.all([worker(),worker()]);
   const special = await specialPrices(read);
-  return {offers:[...gathered,...special], total, failed, special:special.length};
+  const general = read===readOfferPage ? await vkusvillOffers().catch(()=>[]) : [];
+  return {offers:[...gathered,...special,...general], total, failed, special:special.length};
 }
 
 const day = value => {
@@ -81,7 +83,7 @@ export function buildPrices(rows, previous, now = Date.now()) {
   function consider({shop,k,size,cost,label,age,u,minQty}, old=false) {
     const date = day(age);
     if (!Number.isInteger(shop) || !stores[shop] || !Object.hasOwn(products,k) ||
-        !Number.isSafeInteger(size) || size<0 || size>10000 || (!size && !'atzwpuk'.includes(k)) ||
+        !Number.isSafeInteger(size) || size<0 || size>10000 || (!size && !'atzwpukcf'.includes(k)) ||
         !Number.isSafeInteger(cost) || cost<=0 || cost>10000000 || !allowed(u) ||
         typeof label!=='string' || !label.trim() || label.length>200 || !Number.isFinite(date) || date>today ||
         (minQty!==undefined && (!Number.isSafeInteger(minQty) || minQty<1 || minQty>100000))) return;
@@ -89,7 +91,7 @@ export function buildPrices(rows, previous, now = Date.now()) {
     const current = items[k];
     if (current && (date<day(current.age) || date===day(current.age) &&
       (old || cost/(size||1000)>=current.cost/(current.size||1000)))) return;
-    items[k] = {size,cost,label,age,u,...(minQty ? {minQty} : {})};
+    items[k] = {size,cost,label,age,u,...(shop===9 && new URL(u).host==='vkusvill.ru' ? {general:true} : {}),...(minQty ? {minQty} : {})};
   }
   for (const row of rows) consider(row);
   if (previous?.region==='Москва') {
