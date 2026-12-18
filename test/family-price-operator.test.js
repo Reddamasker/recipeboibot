@@ -9,6 +9,12 @@ import {parseComparison} from '../src/family-price-parser.js';
 import {loginTarget} from '../scripts/samokat-login.mjs';
 import {catalogTools} from '../scripts/samokat-catalog.mjs';
 
+test('test release ships the supplemental price operator used by the isolated suite',async()=>{
+  const wrapper=await readFile(new URL('../scripts/deploy-test.js',import.meta.url),'utf8');
+  const archive=wrapper.slice(wrapper.indexOf("['archive'"),wrapper.indexOf('const hash = createHash'));
+  assert.ok(archive.includes("'deploy/family-extra.mjs'")||archive.includes("'deploy'"));
+});
+
 test('daily supplemental prices are test-only, atomic and cannot postpone another scheduled refresh',async t=>{
   const directory=await mkdtemp(path.join(tmpdir(),'family-extra-'));
   t.after(()=>rm(directory,{recursive:true,force:true}));
