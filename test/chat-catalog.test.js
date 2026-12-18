@@ -45,6 +45,25 @@ async function chatFixture() {
   await msg('/start');
   const user=resolvePrivateTelegramUser(from);
   assert.equal(getPendingIntent(user.id).explicitSave,false);
+  for(const q of ['Картошка с рёбрами','Из картошки и свиных ребер','С картошкой и ребрами']){
+    const ribs=buttons(await msg(q));
+    assert.ok(ribs.length && ribs.every(b=>/р[её]бр/iu.test(b.text)),q);
+  }
+  const chicken=await msg('Что можно сготовить из куриного филе быстро и вкусно?');
+  assert.match(chicken.text,/До 30 мин/);
+  assert.ok(buttons(chicken).every(b=>route(b).dish));
+  assert.ok(buttons(await msg('Что можно сготовить из куриного филе?')).some(b=>/филе/iu.test(b.text)));
+  for(const [q,offerTitle] of [['Зимний салат',/варианты оливье/iu],['как делать салат зимний рецепт',/варианты оливье/iu],['Что приготовить на Новый год на горячее?',/блюда в духовке/iu]]){
+    const related=await msg(q);
+    assert.match(related.text,/Точного совпадения нет/);
+    assert.match(related.text,offerTitle);
+    const suggested=buttons(related);
+    assert.ok(suggested.some(b=>b.text==='Создать рецепт с ИИ'));
+    assert.ok(route(suggested[0]).dish);
+    const flags=JSON.parse(db.prepare("SELECT detail_json FROM product_events WHERE user_id=? AND event='chat_catalog' AND json_extract(detail_json,'$.phase')='search' ORDER BY rowid DESC LIMIT 1").get(user.id).detail_json);
+    assert.equal(flags.alternative,true);
+    assert.equal(JSON.stringify(flags).includes(q),false);
+  }
   const pizzas=buttons(await msg('рецепты пиццы на доставку что то новое'));
   assert.ok(pizzas.length && pizzas.every(b=>/пицц/i.test(b.text)&&!/тесто для/i.test(b.text)));
   for(const follow of ['Простое','А попроще']){

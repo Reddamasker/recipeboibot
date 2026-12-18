@@ -37,16 +37,21 @@ export function catalogIntent(text) {
   });
   take('(?:на|для) (?:большую компанию|большой компании|много гостей)|большая компания|на компанию|на толпу',()=>{company=true;});
   take('(?:к приходу гостей|для гостей|на праздник|на день рождения|на праздничный стол)',()=>{servings=Math.max(servings,4);});
-  take('(?:горячее|горячие|второе|вторые|основное|основные)(?: блюд[оа])?',()=>{meal='main';});
-  take('(?:на |к )?ужин(?:у)?',()=>{meal ||= 'main';});
+  take('(?:на )?(?:горячее|горячие|второе|вторые|основное|основные)(?: блюд[оа])?',()=>{meal='main';});
+  take('(?:на |к )?(?:ужин|обед)(?:у)?',()=>{meal ||= 'main';});
   take('(?:на )?завтрак',()=>{meal='breakfast';});
   take('в духовке|на сковороде',s=>{method=s==='в духовке'?'oven':'pan';});
   take('(?:что[- ]то |что[- ]нибудь )?(?:по)?быстр(?:ее|ое|ую|ая|ый|ые|о)',()=>{minutes=Math.min(minutes||Infinity,30);});
   take('(?:что[- ]то |что[- ]нибудь )?(?:попроще|проще|прост(?:ое|ую|ой|ая|ые))',()=>{simple=true;});
-  take('(?:что можно приготовить|что приготовить|что можно сделать|что сделать|что на ужин|из горячего блюда|из горячего|блюдо|блюда|как приготовить|посоветуй|подскажи|найди|покажи|приготовить|хочу|рецепт(?:ы|ов)?|что[- ]то новое|что[- ]нибудь новое|на доставку|для доставки)');
+  take('из простых продуктов',()=>{simple=true;});
+  take('(?:что |как )?(?:можно )?(?:приготовить|сготовить|сделать)(?: покушать| поесть)?|как делать|что на ужин|из горячего блюда|из горячего|блюдо|блюда|посоветуй|подскажи|найди|покажи|хочу|рецепт(?:ы|ов)?|что[- ]то новое|что[- ]нибудь новое|на доставку|для доставки');
+  take('в домашних условиях|для всей семьи|дома|(?:и )?вкусн(?:о|ый|ое|ую|ая|ые)');
   q=q.trim();
   if(company)servings=Math.max(6,servings);
   if(q==='что' && meal)q='';
+  // A connector may remain after removing a recognised phrase. Do not
+  // consume any noun here: an unknown ingredient must still be matched.
+  if(q==='и' && minutes)q='';
   if(!q&&!meal&&(minutes||company))meal='main';
   if(meal && !/^(?:салат|суп|десерт|каша|омлет|закуск|блин)/u.test(q)){
     rules.push({[meal==='main'?'main':'breakfast']:true});
@@ -65,7 +70,13 @@ export function catalogIntent(text) {
   // Only an explicit choice may replace a requested variation with the base
   // dish. Never change time, portion, method or dietary constraints to do so.
   let alternative=null;
-  if(dish && !rules.length && q.includes(' ') && !/[-\d]|(?:^| )(?:из|для|тесто|детск\p{L}*|ребен\p{L}*)(?: |$)/u.test(q)){
+  // Related names and occasions are suggestions, never claims of an exact
+  // match. These closed forms cannot discard another ingredient or method.
+  if(!rules.length && /^(?:зимний салат|салат зимний|зимнего салата|салата зимнего)$/u.test(q)){
+    alternative={query:'оливье',label:'варианты оливье'};
+  }else if(rules.length===1 && rules[0].main && /^(?:на новый год|на новогодний стол|новогоднее|новогодние)$/u.test(q)){
+    alternative={query:'горячее в духовке на шестерых',label:'горячие блюда в духовке от 6 порций'};
+  }else if(dish && !rules.length && q.includes(' ') && !/[-\d]|(?:^| )(?:из|для|тесто|детск\p{L}*|ребен\p{L}*)(?: |$)/u.test(q)){
     alternative={query:dish[0],label:dish[1]};
   }
   return {q,raw,rules,labels,simple,alternative,dish:dish?.[0]};
@@ -82,12 +93,15 @@ export function interpretSearch(query,search,condition) {
     return condition('meal',rule.main?'main':'breakfast');
   });
   const base=search(query);
-  if(base.length && (normalize(base[0].title)===raw || (rules.length && rules.every(rule=>rule.method))))return {items:base};
+  const sauce=/^соус(?: |$)/u.test(q);
+  if(!sauce && base.length && (normalize(base[0].title)===raw || (rules.length && rules.every(rule=>rule.method))))return {items:base};
   const related=!!dish && !q.includes(' ') && !rules.length;
   const parsed=rules.length || (!base.length && q!==raw) || simple;
   // Preserve direct title matches, including established recipe aliases.
   const pool=parsed && (!base.length||rules.length)?search(q):base;
   let items=pool.filter(r=>tests.every(check=>check(r)));
+  // A sauce used in a main course is not a recipe for that sauce.
+  if(sauce)items=items.filter(r=>/(?:^| )соус(?: |$)/u.test(normalize(r.title)));
   if((related||simple||rules.length)&&dish==='пицца'&&!/тест[оа]/u.test(q))items=items.filter(r=>!/^тесто | тесто для /iu.test(r.title));
   if(simple)items.sort((a,b)=>(a.steps.length+a.ingredients.length+a.minutes/5)-(b.steps.length+b.ingredients.length+b.minutes/5));
   if(simple&&items.length)labels.push('Сначала простые');
