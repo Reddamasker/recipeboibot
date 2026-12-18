@@ -52,11 +52,11 @@ function authorization(id, { token = process.env.MAX_BOT_TOKEN, scheme = 'mxa', 
 const user = id => db.prepare('SELECT * FROM users WHERE telegram_id=?').get(`max:${id}`);
 const get = (route, id, options) => fetch(base + route, { headers: authorization(id, options) });
 const post = (route, id, body) => fetch(base + route, { method: 'POST', headers: { ...authorization(id), 'content-type': 'application/json' }, body: JSON.stringify(body) });
-function assertAppOnly(id) {
+function assertAppOnly(id,trial=false) {
   const account = user(id);
   assert.equal(account.is_allowed, 0, 'app authentication must not synthesize a chat start');
   for (const table of ['acquisition_starts', 'user_trials', 'user_subscriptions', 'pending_intents']) {
-    assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user_id=?`).get(account.id).n, 0, table);
+    assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user_id=?`).get(account.id).n, trial && table === 'user_trials' ? 1 : 0, table);
   }
   assert.equal(db.prepare('SELECT COUNT(*) n FROM max_chat_bindings WHERE user_id=?').get(String(id)).n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM provider_requests WHERE user_id=?').get(account.id).n, 0);
@@ -102,6 +102,16 @@ test('existing account previously denied before Start recovers without resetting
 test('app-first users can save catalog recipes idempotently while private collections remain isolated', async () => {
   await get('/api/me', 97003);
   const command = { operationId: randomUUID(), expectedVersion: 0, action: 'collections.saveCatalog', catalogId: 'pasta-tomato' };
+  const before = await (await get('/api/catalog/pasta-tomato', 97003)).json();
+  assert.ok(before.locked && before.trial.eligible && before.trialViewToken && !before.steps && !before.ingredients);
+  assert.equal((await post('/api/workspace', 97003, command)).status,402);
+  assertAppOnly(97003);
+  const activation = await post('/api/billing/trial', 97003, {});
+  assert.equal(activation.status,200);
+  assert.equal((await activation.json()).active,true);
+  const full = await (await get('/api/catalog/pasta-tomato',97003)).json();
+  assert.ok(full.ingredients.length && full.steps.length && full.recipeViewToken);
+  assert.equal((await (await get('/api/library',97003)).json()).recipes.length,0);
   const saved = await post('/api/workspace', 97003, command);
   assert.equal(saved.status, 200);
   const repeat = await post('/api/workspace', 97003, command);
@@ -113,7 +123,7 @@ test('app-first users can save catalog recipes idempotently while private collec
   assert.equal(foreignLibrary.recipes.length, 0);
   const foreign = await post('/api/workspace', 97001, { operationId: randomUUID(), expectedVersion: 0, action: 'collections.create', name: 'Foreign', recipeIds: [library.recipes[0].id] });
   assert.equal(foreign.status, 404);
-  assertAppOnly(97003);
+  assertAppOnly(97003,true);
 });
 
 test('app-first entry does not bypass expired first-recipe access or invoke AI', async () => {

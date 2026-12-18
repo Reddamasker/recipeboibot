@@ -15,7 +15,7 @@ const { db, upsertTelegramUser, allowUser, createRecipe, getRecipe, deleteUserDa
 const { createServer } = await import('../src/server.js');
 const { makeTelegramInitData } = await import('../src/security.js');
 const { getTrialStatus, requireDinnerEntry, stageFirstRecipe, getPendingFirstRecipe, isFirstRecipeAwaitingTrial, grantSubscription } = await import('../src/subscriptions.js');
-const { isPublicCatalogRecipe } = await import('../src/catalog-handoff.js');
+const { isPublicCatalogRecipe, saveCatalogRecipeForUser } = await import('../src/catalog-handoff.js');
 let server, base, serial = 719300000;
 function account() {
   const telegram = { id: serial++, first_name: 'Workspace API fixture' };
@@ -105,7 +105,7 @@ test('workspace recipe use respects first-recipe lock and never alters originals
   assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
 });
 
-test('an empty library can save a catalog recipe and use it for meals and groceries without trial or AI', async () => {
+test('catalog saving requires access, then a subscriber can use it for meals and groceries without AI', async () => {
   const a = account(), previousFetch = globalThis.fetch;
   const providerRequests = db.prepare('SELECT COUNT(*) n FROM provider_requests').get().n;
   const reservations = db.prepare('SELECT COUNT(*) n FROM ai_reservations').get().n;
@@ -115,6 +115,10 @@ test('an empty library can save a catalog recipe and use it for meals and grocer
   };
   try {
     const save = command(0, 'collections.saveCatalog', { catalogId: 'pasta-tomato' });
+    await request(a, save, 402);
+    assert.equal((await request(a)).version, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM catalog_recipe_grants WHERE user_id=?').get(a.user.id).n, 0);
+    grantSubscription(a.user.id, 'subscription', new Date(Date.now()+86400000).toISOString());
     const first = await request(a, save), id = first.operation.result.recipeId;
     assert.ok(id); assert.equal(first.version, 1);
     assert.deepEqual(first.operation.result, { changed: true, count: 1, recipeId: id });
@@ -151,13 +155,18 @@ test('catalog grants leave a different first recipe locked and never cross user 
   stageFirstRecipe(a.user.id, { recipe: locked, recipeId: locked.id, source: 'request' });
   const pending = getPendingFirstRecipe(a.user.id);
   const save = command(0, 'collections.saveCatalog', { catalogId: 'pasta-tomato' });
-  const first = await request(a, save), id = first.operation.result.recipeId;
+  await request(a, save, 402);
+  // A copy already owned before the catalogue change remains available in the collection.
+  const id = saveCatalogRecipeForUser(a.user.id,'pasta-tomato').recipe.id;
+  const first = await request(a);
   assert.equal(isFirstRecipeAwaitingTrial(a.user.id), true);
   assert.deepEqual(getPendingFirstRecipe(a.user.id), pending);
   await request(a, command(first.version, 'plan.add', { recipeId: locked.id, date: '2026-11-10', meal: 'dinner' }), 402);
   const groceries = await request(a, command(first.version, 'groceries.fromRecipe', { recipeId: id }));
   assert.ok(groceries.groceries.items.length);
   await request(b, command(0, 'groceries.fromRecipe', { recipeId: id }), 404);
+  await request(b, save, 402);
+  grantSubscription(b.user.id, 'subscription', new Date(Date.now()+86400000).toISOString());
   const other = await request(b, save);
   assert.notEqual(other.operation.result.recipeId, id); assert.equal(other.operation.replayed, false);
   assert.equal(getRecipe(b.user.id, id), null); assert.equal(isPublicCatalogRecipe(b.user.id, id), false);
@@ -178,6 +187,7 @@ test('catalog saving rejects unknown ids and client recipe contents before writi
 
 test('catalog recipe, grant, version and operation roll back together on failed commit', async () => {
   const a = account(), save = command(0, 'collections.saveCatalog', { catalogId: 'pasta-tomato' });
+  grantSubscription(a.user.id, 'subscription', new Date(Date.now()+86400000).toISOString());
   db.exec("CREATE TEMP TRIGGER reject_workspace_catalog BEFORE INSERT ON recipe_workspace_operations BEGIN SELECT RAISE(ABORT,'workspace catalog failure'); END");
   try { await request(a, save, 500); } finally { db.exec('DROP TRIGGER reject_workspace_catalog'); }
   assert.equal((await request(a)).version, 0);

@@ -95,7 +95,17 @@ const recipeCards = createRecipeCardStore(db, {
 const recipeWorkspace = createRecipeWorkspace(db, {
   archiveRecipe,
   cardStore: recipeCards,
-  saveCatalogRecipe: saveCatalogRecipeForUser,
+  saveCatalogRecipe(userId, catalogId, options) {
+    // All catalogue writes, including the weekly planner, pass through this callback
+    // inside the workspace transaction. Previously stored personal copies stay readable.
+    if (!getSubscriptionAccess(userId).active) {
+      if (!catalogRecipe(catalogId) && !(config.testContour && pickDetail(catalogId))) {
+        throw Object.assign(new Error('Рецепт недоступен'), { status: 404 });
+      }
+      throw Object.assign(new Error('Чтобы добавить рецепт из каталога, нужен полный доступ.'), { status: 402, code: 'CATALOG_ACCESS' });
+    }
+    return saveCatalogRecipeForUser(userId, catalogId, options);
+  },
   planner: {
     saved(userId) {
       const granted = firstRecipePreviewLocked(userId) ? new Set(publicCatalogRecipeIds(userId)) : null;
@@ -220,6 +230,19 @@ function detectedImageMime(buffer) {
   return null;
 }
 
+// The list, daily suggestion and anonymous detail contain only a preview.
+function catalogDetail(response, user, recipe) {
+  if (!recipe) return json(response, 404, { error: 'Рецепт недоступен' });
+  if (user && getSubscriptionAccess(user.id).active) {
+    return json(response, 200, withEngagementReceipts(user.id, recipe));
+  }
+  const { id, title, minutes, image, servings } = recipe;
+  const preview = { id, title, image, minutes, servings, ingredientCount: recipe.ingredients.length, locked: true };
+  if (!user) return json(response, 200, preview);
+  preview.trial = { eligible: !getTrialStatus(user.id).used };
+  return json(response, 200, withEngagementReceipts(user.id, preview));
+}
+
 async function api(request, response, url) {
   const previewGroceries = url.pathname === '/api/workspace/groceries-preview';
   const previewPlan = url.pathname === '/api/workspace/smart-plan-preview';
@@ -241,7 +264,7 @@ async function api(request, response, url) {
   }
   if (picksEnabled && request.method==='GET' && url.pathname.startsWith('/api/recipe-pick/')) {
     const card=pickDetail(url.pathname.slice('/api/recipe-pick/'.length));
-    return card ? json(response,200,card) : json(response,404,{error:'Рецепт недоступен'});
+    return catalogDetail(response, user, card);
   }
   if (url.pathname === '/api/catalog-name-search' && request.method === 'GET') {
     const query = String(url.searchParams.get('q') || '').trim();
@@ -307,6 +330,9 @@ async function api(request, response, url) {
       }
       return json(response, 200, result);
     } catch (error) {
+      if (error.status === 402 && error.code === 'CATALOG_ACCESS') {
+        return json(response, 402, { error: error.message, code: error.code, offerPath: '/?view=offer' });
+      }
       if ([400, 404, 409, 413, 415, 422].includes(error.status)) return json(response, error.status, {
         error: error.message,
         ...(/^[A-Z_]{1,50}$/.test(error.code || '') ? { code: error.code } : {}),
@@ -835,7 +861,7 @@ async function handleRequest(request, response) {
         }
         return json(response, 200, result);
       }
-      // Public house catalog only. Personal recipes and AI results retain their authentication gates.
+      // Browsing is public. A full catalogue card requires a verified Mini App account with access.
       if (url.pathname === '/api/catalog' || url.pathname.startsWith('/api/catalog/')) {
         if (request.method !== 'GET') return json(response, 405, { error: 'Метод не поддерживается' });
         rateLimit(`catalog:${clientIp(request)}`, 180);
@@ -843,7 +869,8 @@ async function handleRequest(request, response) {
         if (url.pathname === '/api/catalog/preview') return json(response, 200, catalogPreview(url.searchParams));
         if (url.pathname === '/api/catalog') return json(response, 200, catalogSearch(url.searchParams));
         const recipe = catalogRecipe(url.pathname.slice('/api/catalog/'.length));
-        return json(response, recipe ? 200 : 404, recipe || { error: 'Рецепт не найден' });
+        const user = request.headers.authorization ? authenticate(request) : null;
+        return catalogDetail(response, user, recipe);
       }
       if (/^\/(?:recipes|dinner)(?:\/[a-z0-9-]*)?$/.test(url.pathname)) {
         if (!['GET', 'HEAD'].includes(request.method)) return json(response, 405, { error: 'Метод не поддерживается' });

@@ -27,6 +27,13 @@
     element.className = 'catalog-save-bot';
     element.setAttribute('aria-labelledby', 'save-bot-title');
     element.innerHTML = '<div><h2 id="save-bot-title">Оставить рецепт под рукой?</h2><p>Сохраните его в личной коллекции бота. Читать и готовить на сайте можно без регистрации.</p></div><button class="primary" type="button" data-handoff-open aria-expanded="false" aria-controls="save-bot-platforms">Сохранить в боте</button><div id="save-bot-platforms" class="handoff-platforms" hidden><p>Где сохранить рецепт?</p><div class="handoff-platform-buttons"><button type="button" data-handoff-platform="telegram"><img src="/brand/telegram.svg" width="24" height="24" alt="">Telegram</button><button type="button" data-handoff-platform="max"><img src="/brand/max-white.svg" width="24" height="24" alt="">MAX</button></div><p class="handoff-status" role="status" aria-live="polite"></p><a class="handoff-continue" hidden rel="noopener">Открыть бота</a><button type="button" class="handoff-cancel">Продолжить читать</button></div>';
+    if (recipe?.locked) {
+      element.querySelector('h2').textContent='Ингредиенты и шаги приготовления';
+      element.querySelector('p').textContent='Откройте рецепт в боте. Если вы ещё не пользовались пробным периодом, первые 7 дней бесплатны. Карта не нужна.';
+      element.querySelector('[data-handoff-open]').textContent='Открыть в боте';
+      element.querySelector('#save-bot-platforms p').textContent='Где открыть рецепт?';
+      element.querySelector('.handoff-cancel').textContent='Отмена';
+    }
     if (searchQuery) {
       element.querySelector('h2').textContent='Создать рецепт с ИИ';
       element.querySelector('p').textContent='Выберите бота. Название блюда перейдёт в чат, где можно проверить условия и подтвердить создание.';
@@ -84,7 +91,7 @@
         continuation.href = url;
         continuation.textContent = platform === 'max' ? 'Открыть MAX' : 'Открыть Telegram';
         continuation.hidden = false;
-        status.textContent = searchQuery ? 'Откройте бота и нажмите «Начать». Затем выберите действие в чате.' : 'В боте нажмите «Начать», чтобы сохранить этот рецепт. Если приложение не открылось, нажмите на ссылку ниже.';
+        status.textContent = searchQuery ? 'Откройте бота и нажмите «Начать». Затем выберите действие в чате.' : 'В боте нажмите «Начать», чтобы перейти к рецепту. Если приложение не открылось, нажмите на ссылку ниже.';
         action('open_bot');
         try { window.RecipeAnalytics?.flushBeforeNavigate?.(); } catch {}
         // The same tab avoids popup blocking after the asynchronous preparation.

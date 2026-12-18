@@ -62,8 +62,9 @@ test('preview preserves first-recipe gates and catalog grants without unlocking 
   db.prepare('INSERT INTO first_dinner_previews(user_id,trial_gate) VALUES(?,1)').run(a.user.id);
   stageSelection(a.user.id, { recipe: saved, recipeId: saved.id, source: 'request' });
   const lockedBefore = databaseRows();await preview(a, { recipeId: saved.id }, 402);assert.deepEqual(databaseRows(), lockedBefore);
-  const grant = await mutate(a, command(0, 'collections.saveCatalog', { catalogId: 'pasta-tomato' }));
-  const grantedBefore = databaseRows(), publicId = grant.operation.result.recipeId;
+  // Historical catalogue copy already in the personal collection.
+  const publicId = (await import('../src/catalog-handoff.js')).saveCatalogRecipeForUser(a.user.id, 'pasta-tomato').recipe.id;
+  const grantedBefore = databaseRows();
   const catalog = await preview(a, { recipeId: publicId });assert.ok(catalog.entries[0].ingredients.length, 'A granted public recipe must not be redacted as a locked personal recipe');
   assert.deepEqual(databaseRows(), grantedBefore);await preview(a, { recipeId: saved.id }, 402);
   grantSubscription(a.user.id, 'subscription', new Date(Date.now() + 86400000).toISOString());

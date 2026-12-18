@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Выбрать рецепт — Твои рецепты</title>
-  <meta name="description" content="Рецепты на каждый день: выбирайте кухню, продукты и время приготовления. Ингредиенты, порции и пошаговые инструкции прямо в браузере.">
+  <meta name="description" content="Рецепты на каждый день: выбирайте кухню, продукты и время приготовления. Ингредиенты и пошаговые инструкции доступны в боте.">
   <meta name="theme-color" content="#f6f5f0">
   <link rel="icon" href="/assets/recipe-bot-avatar-v3.webp">
-  <link rel="stylesheet" href="/catalog-legacy.css?v=9870784"><link rel="stylesheet" href="/catalog-legacy-visual.css?v=9870784"><script defer src="/analytics.js?v=1"></script><script defer src="/catalog-handoff.js?v=empty-ai-1"></script><script defer src="/catalog-journey-detail.js?v=shared-recipe-3"></script><script defer src="/recipe-detail.js?v=3"></script><script defer src="/recipe-cooking.js?v=1"></script><script defer src="/catalog-recipe.js?v=3"></script><script defer src="/catalog-legacy.js?v=catalog-search-1"></script>
-  <link rel="stylesheet" href="/catalog-handoff.css?v=1"><link rel="stylesheet" href="/recipe-detail.css?v=4">
+  <link rel="stylesheet" href="/catalog-legacy.css?v=9870784"><link rel="stylesheet" href="/catalog-legacy-visual.css?v=9870784"><script defer src="/analytics.js?v=1"></script><script defer src="/catalog-handoff.js?v=catalog-trial-1"></script><script defer src="/catalog-journey-detail.js?v=shared-recipe-3"></script><script defer src="/recipe-detail.js?v=3"></script><script defer src="/recipe-cooking.js?v=1"></script><script defer src="/catalog-recipe.js?v=catalog-trial-1"></script><script defer src="/catalog-legacy.js?v=catalog-search-1"></script>
+  <link rel="stylesheet" href="/catalog-handoff.css?v=catalog-trial-1"><link rel="stylesheet" href="/recipe-detail.css?v=4">
 </head>
 <body>
 <a class="skip" href="#content">К рецептам</a>
@@ -35,7 +35,7 @@
     <label>Добавить продукты<input name="include" placeholder="Например: курица, рис" maxlength="250"></label><small>Через запятую. Найдём рецепты со всеми указанными продуктами.</small>
     <label>Исключить продукты<input name="exclude" placeholder="Например: грибы, молоко" maxlength="250"></label><small>Фильтр проверяет состав рецепта. Состав готовых продуктов проверяйте на упаковке.</small>
     <button type="submit" class="primary">Применить фильтры</button><button type="button" id="reset">Сбросить всё</button>
-  </form></details><p class="filter-note">Рецепты открываются целиком.<br>Без регистрации и установки приложения.</p></aside>
+  </form></details><p class="filter-note">Поиск по каталогу бесплатный.<br>Ингредиенты и шаги доступны в боте.</p></aside>
   <section class="results" aria-label="Результаты поиска"><div class="results-head"><div><h2 id="results-title">Все рецепты</h2><p id="result-count" role="status" aria-live="polite">Загружаем каталог…</p></div><label class="sort-label">Порядок<select id="sort"><option value="recommended">Сначала с фото</option><option value="fast">Сначала быстрые</option><option value="name">По названию</option></select></label></div><div id="active-filters" class="active-filters"></div><div id="cards" class="cards" aria-busy="true"></div><nav id="pagination" class="pagination" aria-label="Страницы каталога"></nav></section></div>
 </section>
 <section id="recipe-view" hidden aria-label="Рецепт"></section>

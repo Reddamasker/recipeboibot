@@ -31,7 +31,7 @@
     if (observeRecipe) callback?.();
   }
   function open(recipe, {automatic = false, afterClose} = {}) {
-    if (dialog.open || (automatic && seen)) return false;
+    if (recipe?.locked || dialog.open || (automatic && seen)) return false;
     returnFocus = document.activeElement;
     if (!returnFocus || returnFocus === document.body || returnFocus.closest('#catalog-view')) returnFocus = document.querySelector('#recipe-view h1');
     if (returnFocus?.tagName === 'H1') returnFocus.setAttribute('tabindex', '-1');

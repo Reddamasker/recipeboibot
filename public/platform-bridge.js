@@ -47,6 +47,10 @@
         }
         const entries = { discover:['welcome','today','dish','find','products'], collection:['welcome','social'], 'meal-plan':['week','draft'] };
         if (entries[route.view]?.includes(input.entry)) route.entry = input.entry;
+        if (route.view === 'discover' && input.entry === 'catalog' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(input.dish || '')) {
+          route.entry = 'catalog';
+          route.dish = input.dish;
+        }
         if (['results', 'request', 'search'].includes(route.view) && typeof input.q === 'string' && input.q.length <= 500 && !/[\u0000-\u001f\u007f]/.test(input.q)) route.q = input.q;
         if (typeof input.recipe === 'string' && /^(?:(?:seed|dinner):)?[A-Za-z0-9_-]{1,100}$/.test(input.recipe)) route.recipe = input.recipe;
         if (route.view === 'payment-result' && typeof input.order === 'string' && /^[0-9a-f-]{36}$/i.test(input.order)) route.order = input.order;

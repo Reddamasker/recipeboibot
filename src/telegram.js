@@ -1338,7 +1338,7 @@ async function sendCatalogContinuation(chatId, userId, recipe, { saved = false, 
   }
   const title = recipe ? `<b>${escapeHtml(recipe.title)}</b>\n\n` : '';
   const result = saved ? (duplicate ? 'Рецепт уже есть в вашей коллекции.' : 'Рецепт сохранён в вашей коллекции.') : 'Ваши сохранённые рецепты под рукой.';
-  const text = `${title}${result}\n\nРецепт с сайта можно открывать бесплатно. Сохраняйте любимые блюда, составляйте меню и список покупок.${!access.active && !trial.used ? '\n\nДля сохранения своих рецептов и других возможностей можно отдельно начать 7 дней бесплатно. Карта не нужна.' : ''}`;
+  const text = `${title}${result}\n\nСохранённый рецепт доступен в вашей коллекции. Составляйте меню и список покупок.${!access.active && !trial.used ? '\n\nДля сохранения своих рецептов и других возможностей можно отдельно начать 7 дней бесплатно. Карта не нужна.' : ''}`;
   await send(chatId, text, { reply_markup: { inline_keyboard: rows } });
 }
 
@@ -1364,6 +1364,15 @@ async function handleCatalogHandoff(message, user, payload) {
     }
     try { recordCatalogBotStart(user, context); } catch {}
     outcome('catalog_bot_started');
+    if (!getSubscriptionAccess(user.id).active) {
+      if (!user.is_allowed) allowUser(user.id);
+      const url = webAppUrl({ view: 'discover', entry: 'catalog', dish: context.catalogId });
+      const copy = getTrialStatus(user.id).used
+        ? 'Для просмотра ингредиентов и шагов нужна подписка.'
+        : 'Откройте рецепт и попробуйте 7 дней полного доступа бесплатно. Без карты и списаний.';
+      await send(message.chat.id, copy, url ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть рецепт', web_app: { url } }]] } } : {});
+      return;
+    }
     result = saveCatalogRecipeForUser(user.id, context.catalogId, { flowId: context.flowId });
     if (!user.is_allowed) allowUser(user.id);
     const pending = getPendingIntent(user.id);

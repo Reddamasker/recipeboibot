@@ -77,9 +77,12 @@ test.after(async()=>{
   db?.close();
   fs.rmSync(directory,{recursive:true,force:true});
 });
-test('anonymous browser gets catalog and full house recipe; private API still requires authentication',async()=>{
+test('anonymous browser gets the catalogue and a preview only, private API requires authentication',async()=>{
   const list=await fetch(base+'/api/catalog'); assert.equal(list.status,200);assert.equal((await list.json()).total,792);
-  const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);assert.ok((await recipe.json()).steps.length);
+  const recipe=await fetch(base+'/api/catalog/pasta-tomato');assert.equal(recipe.status,200);const preview=await recipe.json();
+  assert.ok(preview.locked && preview.title && !preview.trialViewToken);
+  for(const key of ['steps','ingredients','nutrition','sourceUrl','recipeViewToken'])assert.ok(!(key in preview),key);
+  assert.equal((await fetch(base+'/api/catalog/pasta-tomato',{headers:{authorization:'tma forged'}})).status,401);
   assert.equal((await fetch(base+'/api/catalog/private-recipe')).status,404);
   assert.equal((await fetch(base+'/api/recipes')).status,401);
   assert.equal((await fetch(base+'/api/dinner/recipes/seed:pasta-tomato')).status,401);

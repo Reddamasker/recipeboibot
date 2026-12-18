@@ -91,6 +91,9 @@ test('private test search, normal public catalogue, three full cards and idempot
     assert.ok(!('picks' in await get('/api/catalog?q='+q)));
     assert.ok(!(await get('/api/catalog-name-search?q='+q+'&time=1')).picks);
     const id=result.picks.items[0].id;
+    const preview=await get('/api/recipe-pick/'+id);
+    assert.ok(preview.locked && preview.trial.eligible && !preview.ingredients && !preview.steps);
+    (await import('../src/subscriptions.js')).startTrial(u.id);
     const card=await get('/api/recipe-pick/'+id);assert.equal(card.title,result.picks.items[0].title);
     assert.ok([401,403].includes((await fetch(base+'/api/recipe-pick/'+id)).status));
     assert.equal(listRecipes(u.id).length,0);

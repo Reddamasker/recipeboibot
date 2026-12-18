@@ -16,3 +16,8 @@
 @media print{.catalog-save-bot{display:none!important}}
 @media(max-width:760px){.catalog-save-bot{padding:20px;gap:16px}.catalog-save-bot h2{font-size:25px}.catalog-save-bot>.primary{width:100%}.catalog-save-bot p{font-size:13px}.handoff-platform-buttons{gap:8px}.handoff-platform-buttons button{min-width:0;flex:1}}
 @media print{.catalog-save-bot{display:none!important}}
+.recipe-detail.catalog-preview{padding-bottom:0}
+.catalog-preview .detail-media>.back{position:absolute;top:12px;left:12px;padding:10px 14px;border-radius:20px;background:#fff;color:#302537;line-height:1.2;font-size:14px;box-shadow:0 2px 8px #2c183221}
+.catalog-preview .detail-media.no-preview>.back{position:static;display:inline-block}
+.catalog-preview .detail-heading{margin:18px 20px}
+.recipe-detail.catalog-preview .detail-heading h1{margin:0;outline:none;font-size:clamp(24px,6vw,34px);line-height:1.15}

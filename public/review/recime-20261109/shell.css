@@ -271,3 +271,19 @@ body:has(.review-shell){background:var(--review-bg)}
 .rp-list #rp-extra[hidden]{display:none}
 .rp-list button:focus-visible{outline:3px solid var(--review-ink);outline-offset:2px}
 @media(max-width:350px){.rp-info{grid-template-columns:56px minmax(0,1fr);gap:9px}.rp-info img{width:56px;height:68px}.rp-list .rp-card{padding:12px}}
+/* Catalogue access keeps the current list mounted behind the dialog. */
+html:has(.r-access[open]){overflow:hidden}
+dialog.r-access{position:fixed;inset:0;margin:auto;padding:0;width:min(410px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 40px);overflow:auto;border:0;border-radius:26px;background:#fff;color:var(--review-ink);box-shadow:0 16px 70px #27192f33;font:400 16px/1.45 ReviewInter,system-ui,sans-serif;overscroll-behavior:contain}
+.r-access::backdrop{background:rgb(37 25 47 / .54)}
+.r-access .r-access-photo{width:100%;height:clamp(110px,22dvh,186px);display:block;object-fit:cover}
+.r-access-body{padding:24px 24px 14px;text-align:left}
+.r-access-body p,.r-access-body h2{margin:0}
+.r-access-body .r-access-label{font-size:14px;font-weight:700;color:var(--review-accent)}
+.r-access-body h2{margin:7px 0 12px;font:700 clamp(22px,6.2vw,27px)/1.16 ReviewBitter,Georgia,serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.r-access-body .r-access-note{margin-top:7px;font-size:14px;color:#62586a}
+.r-access-body .r-access-error{margin-top:10px;font-size:14px;color:#9e2443}
+.r-access-body button{display:block;width:100%;min-height:48px;padding:12px 8px;border:0;border-radius:15px;cursor:pointer;font:650 15px/1.35 ReviewInter,system-ui,sans-serif;text-align:center}
+.r-access-body .r-access-start{margin-top:22px;background:var(--review-accent);color:white}
+.r-access-body .r-access-close{margin-top:4px;background:transparent;color:var(--review-ink)}
+.r-access-body button:disabled{opacity:.68;cursor:progress}
+@media(max-height:560px){.r-access .r-access-photo{display:none}.r-access-body{padding:16px 18px 8px}.r-access-body .r-access-start{margin-top:12px}}

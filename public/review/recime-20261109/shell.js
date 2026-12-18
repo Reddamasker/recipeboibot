@@ -104,7 +104,18 @@
     if(flow.started===null){flow.started=performance.now();flow.startedWall=Date.now();actionEvent(flow,'started');}
     ui.saving=true;root.setAttribute('aria-busy','true');
     try{
-      const result=await workspaceRequest(flow.payload);applyWorkspace(result);ui.uncertain=null;flow.done=true;
+      let result;
+      try{result=await workspaceRequest(flow.payload);}
+      catch(error){
+        if(error.status!==402||error.code!=='CATALOG_ACCESS')throw error;
+        const offer=await api('/api/billing/offer');
+        if(!offer.active&&!await catalogAccessDialog(offer,flow.id,flow.startedWall,true)){
+          throw Object.assign(new Error('Рецепт не добавлен.'),{cancelled:true});
+        }
+        // Repeat the exact operation, including its idempotency key and workspace version.
+        result=await workspaceRequest(flow.payload);
+      }
+      applyWorkspace(result);ui.uncertain=null;flow.done=true;
       if(flow.action==='collections.archiveRecipe'){
         const id=flow.payload.recipeId;
         state.recipes=state.recipes.filter(recipe=>recipe.id!==id);
@@ -112,7 +123,7 @@
       }
       redrawWorkspace();requestAnimationFrame(()=>actionEvent(flow,'success'));return result;
     }catch(error){
-      actionEvent(flow,'error');
+      actionEvent(flow,error.cancelled?'cancelled':'error');
       if(error.uncertain){ui.uncertain=flow;error.message='Связь прервалась. Сохранение могло пройти. Нажми «Повторить сохранение», чтобы получить результат без дубля.';}
       else {flow.payload=null;flow.failed=true;if(error.status===409){flow.conflict=true;await ensureWorkspace(true).catch(()=>{});error.message=error.code==='PLAN_SLOT_OCCUPIED'?'В одном из выбранных дней уже появилось блюдо. Закрой форму и составь план заново по обновлённым данным.':'Данные изменились на другом устройстве. Мы загрузили свежую версию. Закрой форму и открой её заново, чтобы проверить изменения.';}}
       redrawWorkspace();throw error;
@@ -814,13 +825,97 @@
     }finally{if(rev===ui.catalogRevision)ui.pendingCatalog=null;}
   }
   function note(titleText,text,action=null){const dialog=document.createElement('dialog');dialog.className='r-review-dialog';dialog.innerHTML=`<h2>${esc(titleText)}</h2><p>${esc(text)}</p>${action?`<a href="${esc(action.href)}">${esc(action.label)}</a>`:''}<button type="button">Понятно</button>`;document.body.append(dialog);dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.remove();RecipeAnalytics?.step(root.dataset.analyticsStep||'other')},{once:true});dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});dialog.showModal();RecipeAnalytics?.observe(dialog,'screen_view','other');}
+  // A modal leaves the search, filters, pagination and scroll position intact.
+  // Only an explicit press can start a trial. Never save a dish just for viewing it.
+  function catalogAccessDialog(offer, flowId, started, adding=false) {
+    if(ui.accessDialog)return Promise.resolve(false);
+    const eligible=offer.trial?.eligible===true;
+    const dialog=document.createElement('dialog');
+    ui.accessDialog=dialog;
+    dialog.className='r-access';
+    dialog.setAttribute('aria-labelledby','r-access-title');
+    dialog.setAttribute('aria-describedby','r-access-copy');
+    const picture=offer.image&&safeImage(offer.image);
+    const heading=offer.title||(adding?'Добавить рецепт из каталога':'Открыть рецепт');
+    const description=adding?'Чтобы добавить блюдо из каталога, нужен полный доступ.':'Смотри ингредиенты и пошаговые инструкции для всех блюд каталога.';
+    dialog.innerHTML=(picture?'<img class="r-access-photo" src="'+esc(picture)+'" alt="">':'')+
+      '<div class="r-access-body"><p class="r-access-label">'+(eligible?'7 дней бесплатно':'Полный доступ')+'</p>'+
+      '<h2 id="r-access-title">'+esc(heading)+'</h2><p id="r-access-copy">'+description+'</p>'+
+      '<p class="r-access-note">'+(eligible?'Без карты и автоматических списаний.':'Пробный период закончился. Чтобы продолжить, выбери подписку.')+'</p>'+
+      '<p class="r-access-error" role="alert" hidden></p>'+
+      '<button type="button" class="r-access-start">'+(eligible?'Попробовать 7 дней бесплатно':'Посмотреть подписку')+'</button>'+
+      '<button type="button" class="r-access-close">'+(adding?'Отмена':'Вернуться к каталогу')+'</button></div>';
+    const start=dialog.querySelector('.r-access-start'),back=dialog.querySelector('.r-access-close');
+    const errorBox=dialog.querySelector('.r-access-error');
+    let busy=false,finished=false;
+    const step=eligible?'benefits':'offer';
+    return new Promise(resolve=>{
+      const finish=(success,declined=false)=>{
+        if(finished)return;
+        finished=true;
+        if(declined&&document.visibilityState==='visible'){
+          window.RecipeAnalytics?.event('step_submit',step,{flowId,durationMs:Math.min(86400000,Date.now()-started)});
+        }
+        window.removeEventListener('popstate',leave);
+        if(dialog.open)dialog.close();
+        dialog.remove();
+        if(ui.accessDialog===dialog)ui.accessDialog=null;
+        if(!success&&!adding&&ui.section==='discover')window.RecipeAnalytics?.step('catalog');
+        resolve(success);
+      };
+      const leave=()=>finish(false,!busy);
+      window.addEventListener('popstate',leave);
+      dialog.addEventListener('close',leave,{once:true});
+      dialog.addEventListener('cancel',event=>{event.preventDefault();if(!busy)leave();});
+      dialog.onclick=event=>{if(event.target===dialog&&!busy)leave();};
+      back.onclick=()=>{if(!busy)leave();};
+      start.onclick=async()=>{
+        if(finished||busy||document.visibilityState!=='visible')return;
+        if(!eligible){finish(false);state.payment=offer;openOffer();return;}
+        if(state.trialStarting)return;
+        busy=state.trialStarting=true;
+        start.disabled=back.disabled=true;
+        errorBox.hidden=true;start.textContent='Открываем…';
+        try{
+          flushVisibleEngagement();
+          const payment=await api('/api/billing/trial',{method:'POST',recipeFlow:flowId,
+            signal:AbortSignal.timeout(20000),body:JSON.stringify({...(start.engagementEntry?{offerView:start.engagementEntry}:{}),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
+          state.payment=payment;
+          if(finished)return;
+          if(!payment.active){finish(false);openOffer();return;}
+          finish(true);
+        }catch(error){
+          if(finished)return;
+          errorBox.textContent='Не удалось подтвердить доступ. Проверь соединение и попробуй ещё раз.';
+          errorBox.hidden=false;start.textContent='Повторить';start.disabled=back.disabled=false;
+        }finally{busy=state.trialStarting=false;}
+      };
+      document.body.append(dialog);dialog.showModal();
+      window.RecipeAnalytics?.step(step);
+      window.RecipeAnalytics?.observe(start,'screen_view',step,{flowId,_started:started});
+      if(eligible)observeEngagement(start,offer.trialViewToken);
+    });
+  }
   async function showCatalog(id,fromChat=false){
-    const rev=++ui.detailRevision;
+    if(ui.accessDialog)return;
+    const rev=++ui.detailRevision,flowId=crypto.randomUUID(),started=Date.now();
+    window.RecipeAnalytics?.event('step_submit','catalog',{flowId});
     try{
       const position=fromChat?null:pickPosition(id);
       const pick=position&&position!=='Other';
-      const raw=await api((pick?'/api/recipe-pick/':'/api/catalog/')+encodeURIComponent(id),{signal:AbortSignal.timeout(12000),recipeFlow:ui.chatFlow});
-      if(rev!==ui.detailRevision||ui.section!=='discover')return;
+      const getCard=()=>api((pick?'/api/recipe-pick/':'/api/catalog/')+encodeURIComponent(id),{signal:AbortSignal.timeout(12000),recipeFlow:ui.chatFlow||flowId});
+      const current=()=>rev===ui.detailRevision&&ui.section==='discover';
+      let raw=await getCard();
+      if(!current())return;
+      if(raw.locked){
+        const offer=raw.trial?.eligible?raw:await api('/api/billing/offer');
+        if(!current())return;
+        if(!offer.active&&!await catalogAccessDialog({...offer,title:raw.title,image:raw.image},flowId,started))return;
+        if(!current())return;
+        raw=await getCard();
+        if(!current())return;
+        if(raw.locked){toast('Не удалось подтвердить доступ. Открой рецепт ещё раз.');return;}
+      }
       const recipe={...raw,thumbnailUrl:raw.image,totalMinutes:raw.minutes,warnings:raw.warnings||[],tags:raw.tags||[]};
       closeOverlay();const card=showReferenceCard(recipe,{catalogId:id});
       if(position)pickEvent('open'+position,ui.pickFlow,card.querySelector('.rc-heading h1'));
@@ -1070,6 +1165,11 @@
       ui.catalogEntry='pending';
       ui.chatFlow=null;ui.catalogFilter=null;
       applyDiscovery({},'',null,false);
+      const dish=params.get('dish');
+      if(/^[a-z0-9][a-z0-9-]{0,99}$/.test(dish||'')){
+        setRoute({view:'discover',entry:'catalog'},{replace:true});
+        await showCatalog(dish,true);
+      }
       return;
     }
     if(view==='discover' && !params.has('recipe') && ['today','dish'].includes(entry)){

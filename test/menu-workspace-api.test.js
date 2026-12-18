@@ -74,6 +74,10 @@ test('smart week preview respects calendar, ownership and food preferences witho
   const pick = preview.candidates.find(item => item.catalogId);
   const initialRecipes = db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(a.user.id).n;
   const publicEntry = { date: '2026-12-29', meal: 'dinner', servings: pick.servings, catalogId: pick.catalogId };
+  await request(a, command(1, 'plan.apply', { smartWeek: week, entries: [publicEntry] }), 402);
+  assert.equal((await request(a)).version, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM recipes WHERE user_id=?').get(a.user.id).n, initialRecipes);
+  (await import('../src/subscriptions.js')).startTrial(a.user.id);
   const ownEntry = { date: '2026-12-30', meal: 'dinner', servings: 4, recipeId: own.id };
   saveFoodProfile(a.user.id, { ...getFoodProfile(a.user.id), excludedIngredients: ['грибы', 'гречка'] });
   const stale = await request(a, command(1, 'plan.apply', { smartWeek: week, entries: [publicEntry, ownEntry] }), 409);
@@ -151,6 +155,8 @@ test('menu notes, optional meals and cooked use the private workspace API withou
     await request(a, command(version, 'plan.update', { entryId, cooked: 'true' }), 400);
     await request(a, command(version, 'plan.update', { entryId, kind: 'recipe', recipeId: saved.id }), 402);
     assert.equal((await request(a)).version, version);
+    await request(a, command(version, 'collections.saveCatalog', { catalogId: 'pasta-tomato' }), 402);
+    (await import('../src/subscriptions.js')).startTrial(a.user.id);
     s = await request(a, command(version, 'collections.saveCatalog', { catalogId: 'pasta-tomato' }));
     const recipeId = s.operation.result.recipeId, original = getRecipe(a.user.id, recipeId);
     s = await request(a, command(s.version, 'plan.apply', { entries: [

@@ -15,7 +15,7 @@ Object.assign(process.env, {
 });
 const { db, upsertTelegramUser, createRecipe, getUserById, listRecipes, getPendingIntent, setPendingIntent } = await import('../src/db.js');
 const { getFoodProfile } = await import('../src/dinner-store.js');
-const { getTrialStatus, requireDinnerEntry, stageFirstRecipe, getPendingFirstRecipe, assertFirstRecipeReadable } = await import('../src/subscriptions.js');
+const { grantSubscription, getTrialStatus, requireDinnerEntry, stageFirstRecipe, getPendingFirstRecipe, assertFirstRecipeReadable } = await import('../src/subscriptions.js');
 const { createCatalogHandoff } = await import('../src/catalog-handoff-transport.js');
 const { collectionWelcome, chatWelcomeGoals } = await import('../src/collection-onboarding.js');
 const { handleMessage, handleChatUpdate } = await import('../src/telegram.js');
@@ -45,6 +45,7 @@ test.after(() => { db.close(); fs.rmSync(directory, { recursive: true, force: tr
 
 test('a catalog start saves the exact recipe without retired onboarding and keeps campaign attribution', async () => {
   const account = fresh(), profile = getFoodProfile(account.user.id);
+  grantSubscription(account.user.id,'subscription',new Date(Date.now()+86400000).toISOString());
   createCampaign('catalog-chat-test', 'Catalog chat fixture');
   const route = handoff('jp-salmon-teriyaki', { campaign: 'catalog-chat-test' });
   await capture(async calls => {
@@ -58,7 +59,7 @@ test('a catalog start saves the exact recipe without retired onboarding and keep
     const link = buttons(calls).find(button => button.text === 'Открыть рецепт').web_app.url;
     assert.equal(new URL(link).searchParams.get('recipe'), recipes[0].id);
     assert.equal(new URL(link).searchParams.get('view'), 'collection');
-    assert.ok(buttons(calls).some(button => button.callback_data === 'trial:start'));
+    assert.ok(!buttons(calls).some(button => button.callback_data === 'trial:start'));
     assert.deepEqual(getFoodProfile(account.user.id), profile);
     assert.equal(getPendingIntent(account.user.id), null);
     assert.equal(getTrialStatus(account.user.id).used, false);
@@ -82,7 +83,7 @@ test('a catalog start saves the exact recipe without retired onboarding and keep
   });
 });
 
-test('a catalog start bypasses a different pending trial recipe and retires its questionnaire without unlocking it', async () => {
+test('a catalog start offers access for that dish and preserves a different pending first recipe', async () => {
   const account = fresh();
   requireDinnerEntry(account.user.id);
   const locked = createRecipe(account.user.id, { title: 'Other first recipe', status: 'ready', ingredients: [{ name: 'private' }], steps: [{ text: 'private' }] });
@@ -91,24 +92,26 @@ test('a catalog start bypasses a different pending trial recipe and retires its 
   const before = getPendingFirstRecipe(account.user.id), route = handoff();
   await capture(async calls => {
     await sendStart(account, route.payload);
-    const openedId = new URL(buttons(calls)[0].web_app.url).searchParams.get('recipe');
-    assert.notEqual(openedId, locked.id);
-    assert.doesNotThrow(() => assertFirstRecipeReadable(account.user.id, { recipeId: openedId }));
+    const link = new URL(buttons(calls)[0].web_app.url);
+    assert.equal(link.searchParams.get('dish'), 'pasta-tomato');
+    assert.equal(link.searchParams.get('view'), 'discover');
+    assert.equal(db.prepare('SELECT count(*) n FROM catalog_recipe_grants WHERE user_id=?').get(account.user.id).n,0);
+    assert.match(calls[0].text,/7 дней/);
     assert.throws(() => assertFirstRecipeReadable(account.user.id, { recipeId: locked.id }), { status: 402 });
     assert.deepEqual(getPendingFirstRecipe(account.user.id), before);
     assert.equal(getPendingIntent(account.user.id), null);
     assert.equal(getTrialStatus(account.user.id).used, false);
-    await handleMessage({ from: account.from, chat: account.chat, text: '/collection' });
-    assert.match(calls.at(-1).text, /сохранённые рецепты/);
   });
 });
 
-test('an expired trial still saves a public recipe and is never offered another trial', async () => {
+test('an expired trial cannot save or restart the trial via an old catalog link', async () => {
   const account = fresh(), route = handoff();
   db.prepare('INSERT INTO user_trials VALUES(?,?,?)').run(account.user.id, '2020-01-01T00:00:00Z', '2020-01-08T00:00:00Z');
   await capture(async calls => {
     await sendStart(account, route.payload);
-    assert.equal(listRecipes(account.user.id).length, 1);
+    assert.equal(listRecipes(account.user.id).length, 0);
+    assert.match(calls[0].text,/подписка/);
+    assert.doesNotMatch(calls[0].text,/7 дней/);
     assert.ok(!buttons(calls).some(button => button.callback_data === 'trial:start'));
     assert.equal(getTrialStatus(account.user.id).expiresAt, '2020-01-08T00:00:00Z');
   });
@@ -131,6 +134,7 @@ test('invalid and expired catalog links explain recovery and do not begin an unr
 
 test('a failed acknowledgement keeps the saved recipe and retry does not duplicate the save event', async () => {
   const account = fresh(), route = handoff();
+  grantSubscription(account.user.id,'subscription',new Date(Date.now()+86400000).toISOString());
   const previous = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error('Fixture send failure'); };
   try { await assert.rejects(sendStart(account, route.payload), /Fixture send failure/); }
@@ -144,7 +148,7 @@ test('a failed acknowledgement keeps the saved recipe and retry does not duplica
   assert.equal(db.prepare("SELECT COUNT(*) n FROM catalog_journey_outcomes WHERE flow_id=? AND event='catalog_recipe_saved'").get(route.flowId).n, 1);
 });
 
-test('MAX carries the saved recipe id in its app button and skips repeated first-recipe questions', () => {
+test('MAX links a gated dish without a save or synthetic trial, and preserves chat onboarding', () => {
   const code = `
     import assert from 'node:assert/strict';
     const {db,upsertTelegramUser,listRecipes,getPendingIntent}=await import('./src/db.js');
@@ -164,9 +168,9 @@ test('MAX carries the saved recipe id in its app button and skips repeated first
       return Response.json({message:{body:{mid:'mid.'+(++serial),text:body.text},recipient:{chat_id:900,chat_type:'dialog'}}});
     };
     await handleMessage({from,chat,text:'/start '+payload});
-    const recipes=listRecipes(user.id);assert.equal(recipes.length,1);
+    assert.equal(listRecipes(user.id).length,0);
     const open=calls.flatMap(c=>c.attachments||[]).flatMap(a=>a.payload?.buttons||[]).flat().find(b=>b.type==='open_app');
-    assert.equal(JSON.parse(Buffer.from(open.payload,'base64url')).recipe,recipes[0].id);
+    assert.equal(JSON.parse(Buffer.from(open.payload,'base64url')).dish,'pasta-tomato');
     const {collectionWelcome,chatWelcomeGoals}=await import('./src/collection-onboarding.js');
     for(let i=0;i<3;i++){
       const before=calls.length;
