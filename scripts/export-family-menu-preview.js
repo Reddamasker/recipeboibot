@@ -30,7 +30,7 @@ const boot = String.raw`
     window.scrollTo(0,0);
     dispose = FamilyMenu.mount(root, {me:{id:'local',platform:'review'},ico,esc,num,leave});
     if (ready && root.dataset.page === 'setup') {
-      for (let i=0; i<6 && root.dataset.page === 'setup'; i++) root.querySelector('[data-fm="next"]')?.click();
+      for (let i=0; i<7 && root.dataset.page === 'setup'; i++) root.querySelector('[data-fm="next"]')?.click();
     }
   }
   function leave() {
