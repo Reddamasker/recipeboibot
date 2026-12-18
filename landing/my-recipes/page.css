@@ -74,7 +74,7 @@ h1 em svg{width:104%;height:.3em;position:absolute;bottom:-.115em;left:-2%;fill:
 .pasta img{aspect-ratio:1.065}
 .tape{position:absolute;left:30%;top:-2.7%;width:40%;height:9%;transform:rotate(-9deg);background:repeating-linear-gradient(90deg,#fffc 0 .11cqw,transparent .11cqw .38cqw),#f6dfad;opacity:.85;clip-path:polygon(0 0,100% 0,99% 8%,100% 16%,99% 24%,100% 33%,99% 43%,100% 53%,99% 64%,100% 76%,99% 88%,100% 100%,0 100%,1% 90%,0 80%,1% 69%,0 58%,1% 48%,0 37%,1% 28%,0 17%,1% 8%)}
 .recipe-title{display:block;font:700 3.37cqw/1.26 Bitter,Georgia,serif;letter-spacing:-.035em;margin:3cqw 0 1.5cqw 1.5cqw}
-.saved{position:absolute;right:4.7cqw;bottom:3.5cqw;color:var(--berry);width:4cqw;height:4cqw;fill:currentColor}
+.card-arrow{position:absolute;right:4.7cqw;bottom:3.5cqw;color:var(--berry);width:4cqw;height:4cqw}
 .meta{gap:.42em;color:var(--muted);font-size:14px;font-weight:500;line-height:1.35}
 .meta .icon{width:1.16em;height:1.16em}
 .meta .icon+ .icon{margin-left:.6em}
@@ -97,6 +97,8 @@ h1 em svg{width:104%;height:.3em;position:absolute;bottom:-.115em;left:-2%;fill:
 .text-link .icon{transition:transform .2s}
 .text-link:hover .icon{transform:translateX(4px)}
 .examples{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(16px,1.8vw,28px)}
+.example{display:flex;flex-direction:column}
+.example .meta{margin-top:auto}
 .example div{border-radius:20px;overflow:hidden;background:var(--bg)}
 .example img{width:100%;aspect-ratio:1.25;object-fit:cover;transition:transform .4s}
 .example h3{font-size:clamp(18px,1.52vw,22px);margin:18px 0 8px;transition:color .2s}
@@ -136,7 +138,7 @@ details a{color:var(--berry);text-decoration:underline}
 .finish p{color:#ece4f3;margin:16px 0 32px}
 .platforms{justify-content:center;gap:12px}
 .platforms a{gap:10px;color:white;background:#067ab5;padding:17px 20px;border-radius:14px;min-width:174px}
-.platforms a[data-landing-platform="max"],.receive button[data-landing-platform="max"]{background:linear-gradient(100deg,#471aff,#8909e6)}
+.platforms a[data-landing-platform="max"]{background:linear-gradient(100deg,#471aff,#8909e6)}
 .platforms a:hover{filter:brightness(.92)}
 footer{padding-block:44px 38px;flex-wrap:wrap;justify-content:space-between;gap:20px;color:var(--muted);font-size:14px}
 footer .brand{font-size:25px}
@@ -151,29 +153,8 @@ dialog::backdrop{background:#25192f72}
 .example:hover .get-recipe{text-decoration:underline;text-underline-offset:4px}
 .get-recipe .icon{width:1.1em;height:1.1em}
 .picker [hidden]{display:none}
-.picker.is-recipe{padding:0}
-.is-recipe form button{background:white;box-shadow:0 2px 8px #30253724}
-.chosen-photo{width:100%;height:clamp(112px,25dvh,210px);object-fit:cover}
-.chosen-copy{padding:26px 30px 24px}
-.chosen-copy h2{max-width:13em;margin-inline:auto;line-height:1.15}
-.picker #chosen-name{margin:10px auto 22px;font-size:17px;font-weight:600;color:var(--berry)}
-.receive{display:grid;gap:10px}
-.receive button{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;background:#067ab5;color:white;font:600 16px/1.3 Inter,system-ui,sans-serif;border:none;border-radius:14px;padding:12px;cursor:pointer}
-.receive button:hover{filter:brightness(.93)}
-.receive button:disabled{opacity:.68;cursor:progress}
-.picker .handoff-status{margin:16px auto 0;max-width:23em;line-height:1.45;font-size:14px}
-.handoff-status.error{color:var(--hover)}
-.continue{display:inline-block;margin-top:10px;padding:6px;color:var(--berry);text-decoration:underline;text-underline-offset:3px;font-weight:600}
 @media(max-width:500px){
-  .chosen-copy{padding:22px 18px 20px}
-  .picker #chosen-name{font-size:16px;margin:9px auto 18px}
   .get-recipe{font-size:13px;gap:4px}
-}
-@media(max-height:520px){
-  .chosen-photo{height:88px}
-  .chosen-copy{padding-block:14px}
-  .picker #chosen-name{margin-block:5px 12px}
-  .receive button{min-height:46px;padding:9px}
 }
 .picker p{font-size:16px;margin:10px 0 24px}
 .picker form button{position:absolute;z-index:1;right:12px;top:12px;display:grid;place-items:center;background:var(--bg);color:var(--ink);border:0;width:44px;height:44px;border-radius:50%;font-size:18px}
