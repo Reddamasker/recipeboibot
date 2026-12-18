@@ -1,0 +1,10 @@
+[Unit]
+Description=Update extra product references in test Telegram daily after the main feed
+
+[Timer]
+OnCalendar=*-*-* 00:25:00 UTC
+Persistent=true
+Unit=recipeboibot-test-prices.service
+
+[Install]
+WantedBy=timers.target

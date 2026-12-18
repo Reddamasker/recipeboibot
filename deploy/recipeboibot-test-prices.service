@@ -1,0 +1,14 @@
+[Unit]
+Description=Supplementary Moscow catalog prices in recipeboibot-test
+After=docker.service
+ConditionPathExists=/opt/recipeboibot-test/src/family-prices.js
+
+[Service]
+Type=oneshot
+StandardInput=file:/opt/recipeboibot-test-prices/family-extra.mjs
+ExecStart=/usr/bin/docker exec -i --user node recipeboibot-test node --input-type=module - --apply
+TimeoutStartSec=120
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
