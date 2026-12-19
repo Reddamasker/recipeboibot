@@ -64,6 +64,23 @@ export function createBundle(revision, archive) {
   return {checksum, expectedSource: archiveSourceHash(archive)};
 }
 
+// A second operator can start an independent release during the local suite.
+// Check only common rollouts. Existing single-contour maintenance is unaffected.
+export function checkReleaseBase(snapshot, revision, archiveBytes = 0, contains = (old, next) =>
+  spawnSync('git', ['merge-base', '--is-ancestor', old, next], {cwd:root}).status === 0) {
+  const values = snapshot.trim().split(/\s+/);
+  const free = Number(values.pop());
+  if (values.length !== 3 || !values.every(v => /^[a-f0-9]{40}$/.test(v)) ||
+      !Number.isSafeInteger(free) || free < 0 || !Number.isSafeInteger(archiveBytes) || archiveBytes < 0)
+    throw new Error('Incomplete deployment snapshot');
+  for (const previous of new Set(values)) {
+    if (!contains(previous, revision))
+      throw new Error('Release misses a deployed commit: ' + previous + '. Fetch and reconcile before retrying.');
+  }
+  if (archiveBytes && free - archiveBytes < 6 * 1024 ** 3)
+    throw new Error('Insufficient disk space after upload: ' + free + ' free, archive ' + archiveBytes + ', reserve 6 GiB');
+}
+
 export function assertRevision(revision) {
   if (output('git', ['rev-parse', 'HEAD']) !== revision || output('git', ['status', '--porcelain']))
     throw new Error('Project changed after validation');

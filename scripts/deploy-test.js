@@ -1,11 +1,11 @@
 // Publish the same shared src/public tree to the separate test bot.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, copyFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deployFromCloud } from './cloud-deploy.js';
-import { assertRevision, checkReleaseInputs, createBundle } from './release-bundle.js';
+import { assertRevision, checkReleaseBase, checkReleaseInputs, createBundle } from './release-bundle.js';
 import { runReleaseTests } from './release-validation.js';
 
 if (['--storage-only', '--monitor-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
@@ -29,8 +29,19 @@ if (existsSync(identity)) options.push('-i', identity);
 function run(command, args, capture = false) {
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${command} failed (${result.status})`);
+  if (result.status !== 0) throw new Error(`${command} failed (${result.status})` + (capture ? `: ${result.stderr.trim()}` : ''));
   return capture ? result.stdout.trim() : '';
+}
+function checkCommonBase(revision, archive) {
+  if (!process.env.RECIPE_VERIFIED_REVISION) return;
+  const snapshot = run('ssh', [...options, target, [
+    'set -e',
+    'exec 8>>/tmp/recipeboibot-docker-deploy.lock',
+    'flock -sn 8 || { echo "Another deployment is running" >&2; exit 1; }',
+    'cat /opt/recipeboibot-test/DEPLOYED_REVISION /opt/recipeboibot/DEPLOYED_REVISION /opt/recipeboibot-max/DEPLOYED_REVISION',
+    'df -B1 --output=avail /opt/recipeboibot-test | tail -1'
+  ].join('; ')], true);
+  checkReleaseBase(snapshot, revision, archive ? statSync(archive).size : 0);
 }
 try {
   if (process.env.RECIPEBOIBOT_CLOUD_DEPLOY_HOST && !process.env.NODE_TEST_CONTEXT) {
@@ -42,6 +53,7 @@ try {
   if (process.env.RECIPE_VERIFIED_REVISION && process.env.RECIPE_VERIFIED_REVISION !== revision)
     throw new Error('Revision changed before test release');
   checkReleaseInputs(revision);
+  if (mode === '--check') checkCommonBase(revision);
   run('ssh', [...options, target, 'cd /opt/recipeboibot-test && docker compose -f compose.test.yaml ps && curl -fsS http://127.0.0.1:3088/healthz']);
   run('ssh', [...options, target, 'if test -f /opt/recipeboibot-test/deploy/storage.py; then python3 /opt/recipeboibot-test/deploy/storage.py preflight test; fi']);
   if (mode === '--apply') {
@@ -50,8 +62,10 @@ try {
     try {
       const archive = path.join(temp, 'release.tgz'), script = path.join(temp, 'apply.sh');
       const { checksum, expectedSource } = createBundle(revision, archive);
+      checkCommonBase(revision, archive);
       runReleaseTests(root);
       assertRevision(revision);
+      checkCommonBase(revision, archive);
       copyFileSync(path.join(root, 'deploy', 'apply-test-release.sh'), script);
       const remote = '/root/recipeboibot-test-release-' + checksum;
       run('scp', [...options, archive, target + ':' + remote + '.tgz']);

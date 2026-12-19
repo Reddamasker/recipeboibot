@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {checkInventory, requiredFiles, requireCandidate, candidateProbe} from '../scripts/release-bundle.js';
+import {checkInventory, checkReleaseBase, requiredFiles, requireCandidate, candidateProbe} from '../scripts/release-bundle.js';
 
 const rev = 'a'.repeat(40), sha = 'b'.repeat(64), tree = 'c'.repeat(64), id = 'sha256:' + 'd'.repeat(64);
 const bash = process.platform === 'win32' ? path.join(process.env.ProgramFiles || 'C:/Program Files','Git/bin/bash.exe') : '/bin/bash';
@@ -19,6 +19,17 @@ test('bundle rejects missing inputs before running checks and never promotes a d
   assert.doesNotThrow(() => requireCandidate(true,rev,rev));
   assert.throws(() => requireCandidate(false,rev,rev));
   assert.throws(() => requireCandidate(true,rev,'f'.repeat(40)));
+});
+
+test('common release stops on parallel changes or if the upload would consume the 6 GiB reserve', () => {
+  const reserve=6*1024**3, size=156*1024**2, prior='b'.repeat(40);
+  const status=(bytes=reserve+size)=>[prior,rev,rev,bytes].join('\n');
+  const contains=(old,head)=>[rev,prior].includes(old) && head===rev;
+  assert.doesNotThrow(()=>checkReleaseBase(status(),rev,size,contains));
+  assert.throws(()=>checkReleaseBase(status(reserve+size-1),rev,size,contains),/disk space/);
+  assert.throws(()=>checkReleaseBase(status().replace(prior,'c'.repeat(40)),rev,size,contains),/deployed commit/);
+  assert.throws(()=>checkReleaseBase(status().split('\n').slice(1).join('\n'),rev,size,contains),/snapshot/);
+  assert.throws(()=>checkReleaseBase(status('invalid'),rev,size,contains),/snapshot/);
 });
 
 test('server accepts only the completed, fresh, live test image and checks the main predecessor for MAX', t => {
