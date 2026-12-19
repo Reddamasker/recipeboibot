@@ -513,6 +513,16 @@ function renderProductAnalytics(data) {
         ['Повторно доставлено событий',f.retries],['Известные потери событий',f.dropped],['Ошибки записи с запуска сервера',f.writeFailures]
       ],'Сбор с '+new Date(f.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
         ' МСК. Каждый шаг браузера учитывается один раз за анонимный визит. Заказы считаются отдельно по данным сервера. После привязки исключаем внутренние аккаунты. Тестовые платежи не входят в выручку.',true);
+      if(f.diagnosticsSince)table('Семейное меню · диагностика',['Что произошло','Визиты'],[
+        ...(f.live?[
+          ['Увидели предложение включить Метрику',v.notice_shown],['Отказались',v.notice_declined],
+          ['Согласие сохранено',v.notice_saved],['Не удалось подтвердить сохранение',v.notice_failed]
+        ]:[]),
+        ['Не загрузились цены',v.prices_error],['Не нашлось блюд под выбранные условия',v.menu_conflict],
+        ['Ошибка подбора',v.menu_error],['Не хватает цен для покупки',v.unpriced],['Ошибка пересчёта магазина',v.store_error],
+        ['Не открылась оплата',v.checkout_error],['Не удалось проверить оплату',v.status_error]
+      ],'С '+new Date(f.diagnosticsSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
+        ' МСК. Каждый случай учитываем один раз за визит. Один визит может попасть в несколько строк. Отсутствие ответа не считается отказом. Показ и выбор не подтверждают загрузку счётчика.',true);
     }
     if(a.platform==='telegram' && a.familyWeb?.live) {
       const ads=a.familyAds;

@@ -40,6 +40,22 @@ test('anonymous actions are idempotent and reject identifiers, unbounded fields 
   assert.equal(validProductReport({...productReport([]),platform:'max'}),false);
 });
 
+test('diagnostic counters start separately, reject selections, deduplicate and stay out of filtered reports',()=>{
+  const visit=randomUUID(),e={visit,duration:null,attempt:1,dropped:0};
+  for(const action of ['notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error']){
+    assert.equal(record({...e,action}),true);
+    assert.equal(record({...e,action,attempt:2}),true);
+    assert.equal(record({...e,action,excluded:['a']}),false);
+    assert.equal(record({...e,action,click:'1'}),false);
+    assert.equal(report().visits[action],1);
+  }
+  assert.ok(report().diagnosticsSince);
+  assert.equal(record({...e,action:'menu_error_private'}),false);
+  assert.equal(report().visits.error,0);
+  assert.equal(productReport([],true).familyWeb,undefined);
+  assert.ok(!JSON.stringify(report()).includes(visit));
+});
+
 test('the preview records server confirmations separately and excludes linked internal accounts',()=>{
   const at=new Date(),paid=new Date(+at+700),claimed=new Date(+paid+400);
   const external=upsertTelegramUser({id:271860}), internal=upsertTelegramUser({id:6971956699});
@@ -60,12 +76,13 @@ test('the preview records server confirmations separately and excludes linked in
 });
 
 const script=readFileSync(new URL('../src/family-web/events.js',import.meta.url),'utf8');
-function browser({protocol='https:',search='',fail=false}={}) {
+function browser({protocol='https:',search='',fail=false,internal=false}={}) {
   const events=[],listeners={},timers=[];
   let now=0;
   const document={visibilityState:'hidden',readyState:'complete',
     addEventListener:(k,fn)=>{listeners[k]=fn;},querySelector:()=>({getClientRects:()=>[1],getBoundingClientRect:()=>({top:10,bottom:200})})};
   const context={window:{},document,location:{protocol,search},crypto:{randomUUID},URLSearchParams,
+    localStorage:{getItem:()=>internal?String(Date.now()+300000):null},
     sessionStorage:{getItem:()=>null,setItem(){}},performance:{now:()=>now},getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
     requestAnimationFrame:fn=>fn(),innerHeight:420,setTimeout:fn=>timers.push(fn),AbortSignal,
     fetch:async(url,request)=>{
@@ -100,4 +117,5 @@ test('only visible views and results count, no URL or payment payload leaves the
   assert.doesNotMatch(JSON.stringify(returned.events),/confidential/);
   assert.equal(returned.events[0].referrer,'no-referrer');
   assert.equal(browser({protocol:'file:'}).window.familyTrack,undefined);
+  assert.equal(browser({internal:true}).window.familyTrack,undefined);
 });

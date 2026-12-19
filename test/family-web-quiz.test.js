@@ -13,7 +13,7 @@ const source=readFileSync(new URL('../src/family-web/quiz.js',import.meta.url),'
 // No external requests, payment SDK, contact, browser identity or bot token.
 function form(options={}){
   const events=[],orders=[],listeners={},nodes={};
-  const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},querySelector:get,querySelectorAll:()=>[]};
+  const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},insertAdjacentHTML(_,html){this.links=html;},querySelector:get,querySelectorAll:()=>[]};
   const dialog={
     dataset:{},querySelector:get,querySelectorAll:()=>[],setAttribute(){},removeAttribute(){},
     addEventListener(name,fn){listeners[name]=fn;},showModal(){this.open=true;},
@@ -87,17 +87,61 @@ test('incomplete prices block the offer and a changed network recomputes budget 
   const {state,adults,kids}=q.orders[0];
   assert.deepEqual([adults+kids,state.store,state.limit],[4,6,100]);
   assert.deepEqual(E.generate(state).plan,state.plan);
-  assert.deepEqual(q.events,['calculated']);
+  assert.deepEqual(q.events,['unpriced','calculated','unpriced']);
 });
-test('impossible exclusions keep the questionnaire open and produce an error, then cancellation',()=>{
+test('compatible reserves are available before pricing when all regular breakfasts are excluded',async()=>{
   const q=form();
   q.next(5);
   for(const key of ['o','m','e','s','r','g'])q.click('avoid:'+key);
   q.next(2);
-  assert.equal(q.dialog.dataset.step,'Запасы');
+  assert.equal(q.dialog.dataset.step,'result');
+  q.consent.checked=true;q.click('pay');
+  await new Promise(resolve=>setImmediate(resolve));
+  const {state}=q.orders[0];
+  assert.deepEqual(state.plan,E.generate(state).plan);
+  for(const id of state.plan.flat())assert.ok(!state.excluded.some(k=>k in FamilyMenuData.dishes[id][1]));
+  assert.deepEqual(q.events,['calculated']);
+});
+test('impossible exclusions stay editable before pantry, with links back and no technical error',()=>{
+  const q=form();
+  q.next(5);
+  for(const key of Object.keys(FamilyMenuData.items))q.click('avoid:'+key);
+  q.next(1);
+  assert.equal(q.dialog.dataset.step,'Исключения');
+  const alert=q.footer.querySelector('[role=alert]');
+  assert.match(alert.textContent,/завтрак, обед, ужин/);
+  assert.match(alert.links,/change-devices/);
+  assert.match(alert.links,/change-schedule/);
+  q.click('change-devices');q.next(2);
+  assert.equal(q.dialog.dataset.step,'Исключения');
+  q.click('change-schedule');q.next(3);
+  assert.equal(q.dialog.dataset.step,'Исключения');
   q.click('close');
-  assert.deepEqual(q.events,['error','cancel']);
+  assert.deepEqual(q.events,['menu_conflict','menu_conflict','cancel']);
   assert.deepEqual(q.orders,[]);
+});
+
+test('one excluded ingredient never breaks a single appliance or reappears in a meal',()=>{
+  for(const device of Object.keys(E.equipment))for(const key of Object.keys(FamilyMenuData.items)){
+    const request={...E.fresh(),store:6,shops:[6],limit:100000,devices:[device],excluded:[key]};
+    assert.deepEqual(E.unavailableMeals(request),[]);
+    const state=E.generate(request);
+    for(const id of state.plan.flat()){
+      assert.ok(E.cooking(state,id)?.guide);
+      assert.ok(!(key in FamilyMenuData.dishes[id][1]));
+    }
+    assert.equal(E.basket(state).missing,false);
+  }
+});
+test('salt-free menu across all stores respects restrictions and blocks checkout on missing prices',()=>{
+  for(let store=0;store<E.stores.length;store++){
+    const state=E.generate({...E.fresh(),store,shops:[store],limit:100000,excluded:['h']});
+    assert.equal(state.store,store);
+    for(const id of state.plan.flat())assert.ok(!('h' in FamilyMenuData.dishes[id][1]));
+    const b=E.basket(state);
+    if(b.missing)assert.equal(b.cost,null);
+    else assert.ok(b.cost>0);
+  }
 });
 
 test('the result is the paywall, including messenger selection when the MAX bridge is ready',async()=>{

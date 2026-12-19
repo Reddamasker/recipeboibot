@@ -4,7 +4,8 @@ import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclus
 import { familyCheckoutMode } from './family-checkout.js';
 import { recordFamilyConsent } from './family-web/attribution.mjs';
 
-const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error'];
+const diagnostics=['notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
+const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',...diagnostics];
 const validId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const mode=familyCheckoutMode();
 export const familyWebReportEnabled=()=>!!mode;
@@ -17,6 +18,8 @@ if(mode) {
     CREATE TABLE IF NOT EXISTS product_analytics_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_web_since_'+mode,new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
+    .run('family_site_diagnostics_since_'+mode,new Date().toISOString());
 }
 export function setFamilyAdvertisingConsent(data) {
   if(mode!=='live' || familyCheckoutMode()!=='live')return false;
@@ -29,7 +32,7 @@ export function recordFamilyWebEvent(event) {
   const {visit,action,duration,attempt,dropped}=event;
   if(typeof visit!=='string' || !validId.test(visit) || !actions.includes(action) ||
      !Number.isSafeInteger(attempt) || attempt<1 || attempt>3 ||
-     !Number.isSafeInteger(dropped) || dropped<0 || dropped>actions.length ||
+     !Number.isSafeInteger(dropped) || dropped<0 || dropped>8 ||
      !(duration===null || (action==='calculated' && Number.isSafeInteger(duration) && duration>=0 && duration<=86400000)))return false;
   try {
     db.prepare('INSERT OR IGNORE INTO family_web_events VALUES(?,?,?,?,?,?,?)')
@@ -50,12 +53,15 @@ export function familyWebReport(at=new Date().toISOString()) {
   if(!mode || mode!==familyCheckoutMode())return null;
   const trackingSince=db.prepare('SELECT value FROM product_analytics_metadata WHERE key=?').get('family_web_since_'+mode)?.value;
   if(!trackingSince || at<trackingSince)return null;
-  const events=db.prepare(`SELECT visit,action,duration_ms,attempt,dropped FROM family_web_events
+  const since=db.prepare('SELECT value FROM product_analytics_metadata WHERE key=?').get('family_site_diagnostics_since_'+mode)?.value;
+  const diagnosticsSince=since && since<=at ? since : null;
+  const events=db.prepare(`SELECT visit,action,duration_ms,attempt,dropped,created_at FROM family_web_events
     WHERE mode=? AND created_at BETWEEN ? AND ?`).all(mode,trackingSince,at);
-  const visits=Object.fromEntries(actions.map(k=>[k,0])), losses=new Map(), calculation=[];
+  const visits=Object.fromEntries(actions.map(k=>[k,!diagnosticsSince && diagnostics.includes(k)?null:0])), losses=new Map(), calculation=[];
   let retries=0;
   for(const row of events){
     if(!actions.includes(row.action))continue;
+    if(diagnostics.includes(row.action) && (!diagnosticsSince || row.created_at<diagnosticsSince))continue;
     visits[row.action]++;
     if(row.attempt>1)retries++;
     losses.set(row.visit,Math.max(losses.get(row.visit)||0,row.dropped));
@@ -73,7 +79,7 @@ export function familyWebReport(at=new Date().toISOString()) {
   const claimed=paid.filter(o=>o.claimed_at && o.claimed_at>=o.paid_at && o.claimed_at<=at);
   const byPlatform=inMax=>({created:orders.filter(o=>o.in_max===inMax).length,
     paid:paid.filter(o=>o.in_max===inMax).length,claimed:claimed.filter(o=>o.in_max===inMax).length});
-  return {trackingSince,preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
+  return {trackingSince,diagnosticsSince,preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
     created:orders.length,paid:paid.length,claimed:claimed.length,telegram:byPlatform(0),max:byPlatform(1),
     confirmation:timing(paid.map(o=>Date.parse(o.paid_at)-Date.parse(o.created_at))),
     retries,dropped:[...losses.values()].reduce((a,b)=>a+b,0),writeFailures:counters.writeFailures};

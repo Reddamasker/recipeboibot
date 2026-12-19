@@ -3,7 +3,10 @@
 (() => {
   'use strict';
   if (!/^https?:$/.test(location.protocol) || !globalThis.crypto?.randomUUID) return;
-  const key='family-web-events-v1', actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error'];
+  if(window.__miniLaunch || /bot\b|crawler|spider|preview/i.test(globalThis.navigator?.userAgent||''))return;
+  try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
+  const key='family-web-events-v1', actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',
+    'notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
   const returning=new URLSearchParams(location.search).has('return');
   const visible=()=>document.visibilityState==='visible';
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -12,7 +15,6 @@
   const resume=!window.familyAdvertising?.fresh && prior && uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
-  try { window.familyAdvertising?.start(visit); } catch {}
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
   const queue=new Map();
   let elapsed=0, shown=visible()?performance.now():null, opened=null, dropped=0, resultPending=false;
@@ -36,7 +38,7 @@
         setTimeout(()=>send(entry),entry.attempt*600);
       } else {
         queue.delete(action);
-        dropped=Math.min(dropped+1,actions.length);
+        dropped=Math.min(dropped+1,8);
       }
     }
     save();
@@ -85,6 +87,7 @@
     queue.set(entry.action,entry);
     void send(entry);
   }
+  try { window.familyAdvertising?.start(visit); } catch {}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',view,{once:true});
   else view();
 })();

@@ -75,6 +75,19 @@
   if(!click || window.__miniLaunch || /bot\b|crawler|spider|preview/i.test(navigator.userAgent))return;
   try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
   const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
+  const host=box.parentNode, after=box.nextSibling, declinedKey=storage+'-declined';
+  const record=action=>{try { window.familyTrack?.(action); } catch {}};
+  const checkNotice=()=>{
+    if(!visit || box.hidden || !visible() || !box.getClientRects?.().length)return;
+    const dialog=document.querySelector('dialog[open]');
+    if(dialog?.open && !dialog.contains(box))return;
+    const rect=box.getBoundingClientRect();
+    const top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
+    if(bottom<=top || !box.contains(document.elementFromPoint(rect.left+rect.width/2,(top+bottom)/2)))return;
+    record('notice_shown');
+  };
+  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(checkNotice,{threshold:[0,0.5,1]}):null;
+  const schedule=()=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(checkNotice);};
   window.familyAdvertising={
     fresh:!reload,
     start(id){
@@ -83,27 +96,56 @@
         try { if(sessionStorage.getItem(consentKey)===visit){active=visit;mount();} }catch{}
         return;
       }
-      if(visits.length<10)box.hidden=false;
+      try { if(sessionStorage.getItem(declinedKey)===visit)return; } catch {}
+      if(visits.length<10){
+        box.hidden=false;
+        observer?.observe(box);
+        schedule();
+      }
+    },
+    place(parent){
+      if(parent)parent.prepend(box);
+      else if(box.parentNode!==host)host.insertBefore(box,after);
+      schedule();
     },
     visit:()=>active||undefined,
     track(action){
       if((active||requesting) && visible() && ['quiz','calculated','checkout'].includes(action)){events.add(action);flush();}
     }
   };
-  box.querySelector('[data-decline]').addEventListener('click',e=>{
-    if(e.isTrusted && visible())box.hidden=true;
+  box.querySelector('[data-decline]').addEventListener('click',async e=>{
+    if(!e.isTrusted || !visible() || box.hidden)return;
+    record('notice_shown');record('notice_declined');
+    box.hidden=true;
+    try {sessionStorage.setItem(declinedKey,visit);}catch{}
+    // A previous attempt may have reached the server despite a lost response.
+    if(visits.includes(visit) && await post(visit,false)){
+      visits=visits.filter(v=>v!==visit);persist();
+    }
   });
   box.querySelector('[data-accept]').addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || box.hidden || !uuid.test(visit))return;
-    box.hidden=true;visits.push(visit);persist();requesting=true;
+    record('notice_shown');
+    box.hidden=true;
+    if(!visits.includes(visit))visits.push(visit);
+    persist();requesting=true;
+    if(document.querySelector('#family-quiz')?.open)events.add('quiz');
     const request=revision;
     const saved=await post(visit,true);
     requesting=false;
     if(saved && request===revision && visits.includes(visit)){
       active=visit;
+      record('notice_saved');
       try {sessionStorage.setItem(consentKey,visit);} catch{}
       mount();
+    }else if(!saved && request===revision){
+      events.clear();
+      record('notice_failed');
+      box.querySelector('[role=status]').textContent='Не удалось подтвердить согласие. Можно повторить или продолжить без Метрики.';
+      box.hidden=false;
+      schedule();
     }
   });
   document.addEventListener('visibilitychange',mount);
+  document.addEventListener('visibilitychange',schedule);
 })();

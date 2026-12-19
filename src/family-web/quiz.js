@@ -195,7 +195,9 @@
         ${step<7?`<div class="fq-progress" aria-hidden="true">${sections.map((_,i)=>`<i class="${i<=step?'active':''}"></i>`).join('')}</div>
         <div class="fq-stage"><b>${sections[step]}</b><span>Шаг ${step+1} из ${sections.length}</span></div>`:''}`;
       body.innerHTML=views[step]();
+      try { window.familyAdvertising?.place(step===0?body:null); } catch {}
       const canPay=step===7&&!E.basket(generated).missing;
+      if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 349 ₽':'Тестовая оплата · 349 ₽'):step===7?'Выбрать другой магазин':'Далее';
       bottom.innerHTML=`<p hidden role="alert"></p>${canPay?consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>`;
       if(step===3) budgetUpdate();
@@ -222,6 +224,16 @@
       if(step===2&&!countMeals()) return error('Оставьте хотя бы один день и один приём пищи.');
       if(step===3&&!validBudget()) return error('Введите целую сумму от 1 до 999 999 ₽.');
       if(step===4&&!E.validDevices(E.devices(state)))return error('Выберите хотя бы один прибор.');
+      if(step===5){
+        const missing=E.unavailableMeals(state);
+        if(missing.length){
+          track('menu_conflict');
+          error('Не хватает блюд для этих приёмов пищи ('+missing.join(', ').toLowerCase()+'). Можно изменить технику или расписание. Исключения сохранятся.');
+          bottom.querySelector('[role=alert]').insertAdjacentHTML('beforeend',
+            '<div class="fq-adjust"><button type="button" class="fq-link" data-fq="change-devices">Техника</button><button type="button" class="fq-link" data-fq="change-schedule">Расписание</button></div>');
+          return;
+        }
+      }
       if(step===6){
         const invalid=[...body.querySelectorAll('input')].find(input=>!input.validity.valid);
         if(invalid){
@@ -233,6 +245,7 @@
           generated=E.generate(state);
           state.store=generated.store;
         }catch(reason){
+          track('menu_error');
           track('error');
           return error(reason.message||'Не удалось составить меню. Проверьте исключения и расписание.');
         }
@@ -284,6 +297,8 @@
         case 'next': return next();
         case 'pay': return void pay();
         case 'change-budget': return go(3);
+        case 'change-devices': return go(4);
+        case 'change-schedule': return go(2);
         case 'all':
           state.shops=state.shops.length===E.stores.length?[]:E.stores.map((_,j)=>j);
           break;
@@ -339,6 +354,7 @@
         const next=E.generate({...state,store:i,shops:[i]});
         generated={...next,shops:state.shops.slice()};
       }catch(reason){
+        track('store_error');
         track('error');
         return error(reason.message||'Не удалось пересчитать меню.');
       }
@@ -347,6 +363,7 @@
     });
     dialog.addEventListener('cancel',e=>{if(paying)e.preventDefault();});
     dialog.addEventListener('close',()=>{
+      try { window.familyAdvertising?.place(null); } catch {}
       if(!paid)track('cancel');
       dialog.remove();
     },{once:true});

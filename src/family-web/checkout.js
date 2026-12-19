@@ -43,6 +43,7 @@
   pay.addEventListener('cancel',e=>{e.preventDefault();close();});
   const back=['Вернуться на сайт',close];
   function fail(id) {
+    track('status_error');
     track('error');
     panel('Не удалось проверить оплату','Если вы уже оплатили доступ, не платите повторно. Проверьте статус в той же вкладке.',[['Проверить ещё раз',()=>resume(id)],back]);
   }
@@ -145,6 +146,7 @@
           history.replaceState(null,'','/family-menu/?return='+order.id);
           setTimeout(()=>resume(order.id,false,true),0);
         }catch{
+          track('checkout_error');
           track('error');
           throw Error('Не удалось открыть оплату. Проверьте соединение и разрешите хранение данных в этой вкладке. Попробуйте ещё раз.');
         }
@@ -155,12 +157,15 @@
     if(opening)return;
     opening=true;
     button.setAttribute('aria-busy','true');
+    let stage='prices_error';
     try{
       if(!(live||sandbox||local||offline))throw Error('Неверная версия страницы');
       const prices=offline?snapshot:await request(base+'catalog');
       if(!prices?.stores||prices.region!=='Москва')throw Error('Нет цен');
+      stage='menu_error';
       begin(prices,button);
     }catch{
+      track(stage);
       track('error');
       panel('Не удалось загрузить цены','Проверьте соединение и попробуйте ещё раз.',[['Повторить',()=>{pay.close();button.click();}],back]);
     }finally{opening=false;button.removeAttribute('aria-busy');}

@@ -256,7 +256,8 @@ test('an impossible edit keeps the prior plan, and native back cancels an unfini
   assert.equal(a.back.visible,true);
   a.advance(7);const before=a.read();
   a.click('edit');a.advance(5);
-  for (const key of ['o','m','e','s','r','g']) a.click('avoid',{key});
+  // Exclude the ingredients of reserve breakfasts too, including potatoes and cabbage.
+  for (const key of ['o','m','e','s','r','g','p','k']) a.click('avoid',{key});
   a.advance(2);
   assert.equal(a.main.dataset.page,'setup');
   assert.match(a.controls['[role="alert"]'].textContent,/не хватает блюд/);

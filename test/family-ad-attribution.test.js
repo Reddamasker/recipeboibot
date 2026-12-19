@@ -57,7 +57,7 @@ function browser({query=search,internal=false,prior={},fail=false,hold=false}={}
   const document={visibilityState:'visible',querySelector:element,addEventListener(k,fn){docEvents[k]=fn;},
     createElement(tag){assert.equal(tag,'iframe');return {...element('frame'),remove(){activeFrame=null;},contentWindow:{postMessage(o){messages.push(o);}}};},
     body:{append(el){activeFrame=el;el.events.load();}}};
-  const window={};window.self=window.top=window;
+  const window={diagnostics:[],familyTrack(name){this.diagnostics.push(name);}};window.self=window.top=window;
   const context={window,document,URLSearchParams,location:{origin,search:query},navigator:{userAgent:'Mozilla/5.0'},
     performance:{getEntriesByType:()=>[]},AbortSignal,setTimeout:fn=>timers.push(fn),
     localStorage:{getItem:()=>internal?String(Date.now()+300000):null},
@@ -72,7 +72,7 @@ function browser({query=search,internal=false,prior={},fail=false,hold=false}={}
   const visit=randomUUID(),ads=window.familyAdvertising;
   ads?.start(visit);
   const click=(key,trusted=true)=>element(key).events.click({isTrusted:trusted});
-  return {click,storage,messages,requests,ads,visit,docEvents,document,timers,nodes,frame:()=>activeFrame,release:()=>resolve()};
+  return {click,storage,messages,requests,ads,visit,docEvents,document,timers,nodes,diagnostics:window.diagnostics,frame:()=>activeFrame,release:()=>resolve()};
 }
 
 test('anonymous traffic, payment returns, hidden views, refusals and internal devices never start the tag',async()=>{
@@ -88,9 +88,21 @@ test('anonymous traffic, payment returns, hidden views, refusals and internal de
   b.document.visibilityState='visible';
   await b.click('[data-accept]',false);
   await b.click('[data-decline]');
+  assert.deepEqual(b.diagnostics,['notice_shown','notice_declined']);
   assert.equal(b.requests.length,0);
   assert.equal(b.frame(),undefined);
   assert.equal(b.ads.visit(),undefined);
+});
+
+test('a grant inside the open quiz measures its current step only after acknowledgement',async()=>{
+  const b=browser({hold:true});
+  b.document.querySelector('#family-quiz').open=true;
+  const grant=b.click('[data-accept]');
+  assert.equal(b.frame(),undefined);
+  assert.deepEqual(b.diagnostics,['notice_shown']);
+  b.release();await grant;
+  assert.deepEqual(b.messages.map(e=>e.action),['start','quiz']);
+  assert.deepEqual(b.diagnostics,['notice_shown','notice_saved']);
 });
 
 test('the isolated tag receives a single safe hit and only approved visible, non-payment goals',async()=>{
@@ -141,6 +153,8 @@ test('withdrawal beats a delayed grant and measurement retries stay bounded',asy
   for(let i=0;i<2;i++){await new Promise(resolve=>setImmediate(resolve));f.timers.shift()();}
   await task;
   assert.equal(f.requests.length,3);
+  assert.deepEqual(f.diagnostics,['notice_shown','notice_failed']);
+  assert.equal(f.nodes['#family-ads'].hidden,false);
   assert.equal(f.ads.visit(),undefined);
   assert.equal(f.frame(),undefined);
 });
