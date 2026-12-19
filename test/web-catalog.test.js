@@ -89,8 +89,8 @@ test('anonymous browser gets the catalogue and a preview only, private API requi
   assert.equal((await fetch(base+'/api/catalog',{method:'POST'})).status,405);
 });
 test('filter preview is read-only, uncached and returns counts and a verified single change only',async()=>{
-  for(let i=0;i<96;i++){
-    const image=await fetch(base+'/assets/filters/ingredients-v4/peas.webp');
+  for(const path of ['ingredients-v4/peas.webp','ingredients-v5/pollock.webp'])for(let i=0;i<96;i++){
+    const image=await fetch(base+'/assets/filters/'+path);
     assert.equal(image.status,200);await image.arrayBuffer();
   }
   for(let i=0;i<94;i++){

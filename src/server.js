@@ -780,9 +780,9 @@ async function handleRequest(request, response) {
         enqueueMaxUpdate(update);
         return json(response, 200, { ok: true });
       }
-      // Reopening the filter grid in a WebView without cache can fetch 24
+      // Reopening the filter grid in a WebView without cache can fetch 35
       // product photos each time. Share the existing static photo budget.
-      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[234]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
+      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[2345]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
       // Several dish buttons can open separate uncached WebViews in one minute.
       // Charge only the static Mini App bundles to this bucket, never API calls.
       const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
