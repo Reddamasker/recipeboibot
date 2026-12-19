@@ -162,7 +162,7 @@
           <div><small>Пример на троих</small><strong>${showPrice?price(basket.cost)+' за неделю':'Меню и список покупок'}</strong>
           <p>${showPrice?stores[shop]+' · ':''}${O.schedule(example.counts)}</p></div>
         </aside>` +
-        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. Сравним стоимость там, где известны все цены.') +
+        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. Рассчитаем стоимость там, где известны все цены.') +
         `<div class="fm-choose-all"><strong aria-live="polite">Выбрано ${selection} из ${stores.length}</strong>
           ${button('all-shops',selection===stores.length?'Снять выбор':'Выбрать все','fm-text')}</div>
         <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
@@ -205,18 +205,11 @@
         `<div class="fm-amount"><label for="fm-limit">
           <input type="number" id="fm-limit" min="1" max="999999" step="1" inputmode="numeric" aria-label="Бюджет в рублях" value="${st.limit || ''}">
           <span class="fm-display-amount" aria-hidden="true">${st.limit?st.limit.toLocaleString('ru-RU'):'0'}</span><span>₽</span>${setupIcon('pencil')}
-        </label><p class="fm-hint" data-fm-average>${setupAverage()}</p></div>
+        </label><p class="fm-hint" data-fm-budget-error aria-live="polite" ${valid(st.limit,1,999999)?'hidden':''}>Введи целую сумму от 1 до 999 999 ₽</p></div>
         <input type="range" min="500" max="30000" step="100" id="fm-budget-range" aria-label="Выбрать бюджет на неделю" value="${rangeValue}" style="--fm-amount:${(rangeValue-500)/295}%">
         <div class="fm-range-label"><span>500 ₽</span><span>30 000 ₽+</span></div>
         <div class="fm-flex fm-amount-options">${[4000,5900,8000].map(n => button('limit',qty(n,'₽'),'fm-chip',`data-i="${n}" ${selected(st.limit===n)}`)).join('')}</div>
-        <aside class="fm-tip">${ico('basket')}<div><strong>${range(week)} · ${portions(sum(st.counts.flat()))}</strong>
-          <p>${st.shops.some(i=>availability[i].found)
-            ? 'Цель — 90–95% бюджета с учётом запасов и обеих закупок. Оставим немного на разницу в ценах.'
-            : 'По выбранным магазинам нет актуальных цен. Меню и список будут доступны без расчёта стоимости.'}</p></div></aside>`;
-    }
-    function setupAverage() {
-      if (!valid(st.limit,1,999999)) return 'Введи сумму в рублях';
-      return O.budgetTarget(st.limit);
+        ${st.shops.some(i=>availability[i].found)?'':`<aside class="fm-tip">${ico('basket')}<p>По выбранным магазинам нет актуальных цен. Меню и список будут доступны без расчёта стоимости.</p></aside>`}`;
     }
     function setupTaste() {
       const tile=(action,key,name,active)=>button(action,O.icon(key)+`<strong>${esc(name)}</strong>`+tick(active),
@@ -275,7 +268,7 @@
         coverageNote(current) + `<details class="fm-price-gaps"><summary>Без актуальной цены · ${current.required-current.found}${ico('down')}</summary>
           ${current.rows.filter(row=>row.missing).map(row=>`<p>${esc(items[row.k].name)} · ${sourceIssue[row.issue]}</p>`).join('')}</details>` :
         `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`;
-      return selection + scopeNote() + breakdown + `<p class="fm-caption">${O.budgetTarget(st.limit)}</p><p class="fm-caption">${caption()}</p>`;
+      return selection + scopeNote() + breakdown + `<p class="fm-caption">${caption()}</p>`;
     }
     function storePills() {
       if (st.shops.length>2) {
@@ -391,7 +384,6 @@
       const item = items[k], n = trip ? row.next : row.first, cost = trip ? row.b : row.a;
       const label = pack.size ? `${n} × ${qty(pack.size,item.unit)}` : qty(n,item.unit);
       const id = purchaseId(row,trip), done = checked.has(id);
-      const source = pack.u ? `<a href="${esc(pack.u)}" target="_blank" rel="noopener noreferrer">${esc(new URL(pack.u).hostname.replace(/^www\./,''))}</a>` : '';
       const shown = missing ? issue==='stale'?'Устарела':'Нет цены' : price(cost);
       const packUnit = pack.size===0 ? '1 кг' : pack.size ? qty(pack.size,item.unit) : '';
       const amount = pack.cost && (!issue || issue==='stale' || issue==='size') ?
@@ -403,7 +395,7 @@
               <p>На неделю нужно ${qty(required,item.unit)}${used?', дома есть '+qty(used,item.unit):''}. Не хватает ${qty(remaining,item.unit)}.${excess?' После покупки останется '+qty(excess,item.unit)+'.':''}</p>
               ${pack.minQty?`<p>Минимальный вес покупки — ${qty(pack.minQty,item.unit)}.</p>`:''}
             ${amount}${issue?`<p class="fm-line-issue">${sourceIssue[issue]}. В расчёт не включено.</p>`:''}
-            ${st.store===9 && general ? 'Общая цена · ' : ''}${source}${pack.age?(source?' · ':'')+esc(pack.age):''}</div>
+            </div>
         </details></article>`;
     }
     function shopping() {
@@ -425,7 +417,7 @@
     }
     function offer() {
       return cover() + question('349 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
-        `<ul class="fm-benefits">${['Меню на каждую неделю для всей семьи','Рецепты с порциями и заменами блюд','Список покупок по отделам магазина','Сравнение цен и учёт домашних запасов'].map(s=>`<li>${ico('check')}${s}</li>`).join('')}</ul>
+        `<ul class="fm-benefits">${['Меню на каждую неделю для всей семьи','Рецепты с порциями и заменами блюд','Список покупок по отделам магазина','Расчёт стоимости с учётом домашних запасов'].map(s=>`<li>${ico('check')}${s}</li>`).join('')}</ul>
         <p class="fm-info">Сейчас это демонстрация. Подключить подписку и оплатить её пока нельзя.</p>`;
     }
     let fromOffer = 'week', fromSwap = 'week';
@@ -717,7 +709,7 @@
         else range.value=Math.min(30000,Math.max(500,st.limit||500));
         range.style?.setProperty('--fm-amount',((Number(range.value)-500)/295)+'%');
         main.querySelector('.fm-display-amount').textContent=st.limit?st.limit.toLocaleString('ru-RU'):'0';
-        main.querySelector('[data-fm-average]').textContent=setupAverage();
+        main.querySelector('[data-fm-budget-error]').hidden=valid(st.limit,1,999999);
         for (const chip of main.querySelectorAll('[data-fm="limit"]')) chip.setAttribute('aria-pressed',String(Number(chip.dataset.i)===st.limit));
       }
       if (el.dataset.stock) {

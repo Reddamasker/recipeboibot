@@ -7,6 +7,7 @@ import { specialPrices, magnitCourgette, parseMagnitCourgette } from './family-p
 import { vkusvillOffers } from './family-vkusvill.js';
 import products from './family-price-sources.json' with { type: 'json' };
 import extraOffers from './family-extra-offers-20261218.json' with { type: 'json' };
+import fishOffers from './family-fish-offers-20261219.json' with { type: 'json' };
 
 // Static inventory. No user-provided address, product, cookie or URL leaves the bot.
 const history = {"200":"g","201":"g","224":"q","225":"q","236":"v","237":"v","247":"m","248":"m","258":"m","264":"w","294":"t","297":"t","398":"a","399":"a","415":"u","416":"u","565":"t"};
@@ -14,7 +15,8 @@ const cenza = {grechka:'g',ris:'r','kurinaya-grudka':'c',yajca:'e',pomidory:'t',
   chechevica:'l', morkov:'w', mintaj:'f', sol:'h', moloko:'m', smetana:'y', tvorog:'s', luk:'u', ogurcy:'cucumber', 'sladkij-perec':'pepper'};
 const lavka = {
   ovoshchi_griby_i_zelen:[...'tzwpuk','cucumber','pepper','beet','pumpkin'], milk_products:'me', Frukty_i_yagody:'a',
-  kefir_smetana_tvorog:'sy', 'ves-hleb-i-lepeshki-msk-spb':'b', frozen_fish:'f',
+  kefir_smetana_tvorog:'sy', 'ves-hleb-i-lepeshki-msk-spb':'b',
+  frozen_fish:['f','cod','trout','pinkSalmon','salmon','hake'],
   beef_pork:['c','beef','pork'], makarony_krupy_muka:[...'rqgl','flour'], hlopya_i_myusli:'o', oils_sauces_spices:'vh', cheese:['cheese']
 };
 const hosts = new Set(['shopoclick.ru','vkusvill.ru','samokat.ru','cenza.io','inflationindex.ru','lavka.yandex.ru','msk-dom.svetoforonline.ru']);
@@ -114,7 +116,7 @@ export function buildPrices(rows, previous, now = Date.now()) {
 export function withExtraPrices(snapshot, now=Date.now()) {
   if (snapshot?.region!=='Москва' || snapshot.stores?.length!==stores.length) return snapshot;
   const today=day(moscowDate(now));
-  const available=buildPrices(extraOffers.filter(row=>today-day(row.age)<=7*86400000),null,now);
+  const available=buildPrices([...extraOffers,...fishOffers].filter(row=>today-day(row.age)<=7*86400000),null,now);
   return {...snapshot,stores:snapshot.stores.map((store,i)=>{
     if (store?.name!==stores[i] || !store.items) return store;
     const items={...store.items};

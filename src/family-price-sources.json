@@ -167,5 +167,45 @@
   "flour": [
     "bakaleya/muka-smesi-dlya-vypechki/muka-makfa-1-kg",
     "bakaleya/muka-smesi-dlya-vypechki/muka-makfa-2-kg"
+  ],
+  "cod": [
+    "ryba-moreprodukty-ikra/ryba/treska-file-agama-400-g",
+    "ryba-moreprodukty-ikra/ryba/treska-file-borealis-300-g",
+    "ryba-moreprodukty-ikra/ryba/treska-file-borealis-400-g",
+    "ryba-moreprodukty-ikra/ryba/treska-file-borealis-500-g",
+    "ryba-moreprodukty-ikra/ryba/treska-file-borealis-750-g",
+    "ryba-moreprodukty-ikra/ryba/treska-file-fish-more-400-g",
+    "ryba-moreprodukty-ikra/ryba/treska-spinka-borealis-350-g",
+    "ryba-moreprodukty-ikra/ryba/treska-spinka-borealis-400-g"
+  ],
+  "trout": [
+    "ryba-moreprodukty-ikra/ryba/forel-steyk-fish-more-500-g",
+    "ryba-moreprodukty-ikra/ryba/forel-steyk-premiere-of-taste-500-g",
+    "ryba-moreprodukty-ikra/ryba/forel-steyk-vkusart-400-g",
+    "ryba-moreprodukty-ikra/ryba/forel-steyk-vkusart-500-g"
+  ],
+  "pinkSalmon": [
+    "ryba-moreprodukty-ikra/ryba/gorbusha-file-polar-400-g"
+  ],
+  "salmon": [
+    "ryba-moreprodukty-ikra/ryba/losos-file-fish-more-500-g"
+  ],
+  "hake": [
+    "ryba-moreprodukty-ikra/ryba/hek-medalonyi-svoya-ryibka-400-g",
+    "ryba-moreprodukty-ikra/ryba/hek-medalonyi-vkusart-400-g"
+  ],
+  "tuna": [
+    "bakaleya/konservy/rybnye-konservy/tunets-5-morey-185-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-fortuna-185-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-maguro-170-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-maguro-200-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-maguro-230-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-premiere-of-taste-185-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-severnaya-gavan-185-g",
+    "bakaleya/konservy/rybnye-konservy/tunets-vkusnyie-konservyi-185-g"
+  ],
+  "herring": [
+    "bakaleya/konservy/rybnye-konservy/seld-matias-260-g",
+    "bakaleya/konservy/rybnye-konservy/seld-santa-bremor-400-g"
   ]
 }

@@ -2,7 +2,8 @@
 (() => {
   const productGroups=[
     ['Овощи и фрукты','a t z p w u k cucumber pepper beet mushroom broccoli cauliflower pumpkin spinach'],
-    ['Мясо и рыба','c f beef pork'],
+    ['Мясо и птица','c beef pork'],
+    ['Рыба','f cod trout pinkSalmon salmon hake tuna herring'],
     ['Молочные продукты и яйца','m e s y cheese'],
     ['Хлеб, крупы и бобовые','b o r q g l flour beans peas'],
     ['Масло и приправы','v h']
@@ -11,10 +12,11 @@
   const others=Object.keys(globalThis.FamilyMenuData.items).filter(k=>!groups.some(([,keys])=>keys.includes(k)));
   if(others.length)groups.push(['Другие продукты',others]);
   const names={a:'apple',t:'tomato',z:'zucchini',p:'potato',w:'carrot',u:'onion',k:'cabbage',m:'milk',e:'egg',
-    c:'chicken',f:'pollock',s:'curd',l:'lentils',r:'rice',q:'pasta',g:'buckwheat',
+    c:'chicken',f:'pollock',salmon:'fish',pinkSalmon:'pink-salmon',s:'curd',l:'lentils',r:'rice',q:'pasta',g:'buckwheat',
     b:'bread',o:'oats',y:'sour-cream',v:'sunflower-oil',h:'salt'};
   const byVersion={
-    'ingredients-v2':'beef cheese chicken egg mushroom pork potato rice tomato',
+    'ingredients-v2':'beef cheese chicken egg fish mushroom pork potato rice tomato',
+    'ingredients-v6':'cod trout pink-salmon tuna herring hake',
     'ingredients-v3':'pasta',
     'ingredients-v4':'apple beans beet buckwheat cabbage cucumber curd lentils milk peas zucchini',
     'ingredients-v5':'pepper broccoli cauliflower pumpkin spinach pollock oats bread sour-cream flour sunflower-oil salt',
@@ -58,13 +60,9 @@
     return n+' '+(n===1?'блюдо':!teens&&suffix===1?'разное блюдо':!teens&&suffix>=2&&suffix<=4?'разных блюда':'разных блюд');
   }
   const labels={a:'Яблоки',t:'Помидоры',z:'Кабачки',u:'Лук',v:'Масло',o:'Овсянка',f:'Минтай',l:'Чечевица',k:'Капуста',
+    cod:'Треска',trout:'Форель',pinkSalmon:'Горбуша',salmon:'Лосось',hake:'Хек',tuna:'Тунец',herring:'Сельдь',
     cheese:'Сыр',cucumber:'Огурцы',mushroom:'Шампиньоны',beet:'Свёкла',beans:'Фасоль',peas:'Горошек',beef:'Говядина',pork:'Свинина',
     broccoli:'Брокколи',cauliflower:'Цветная капуста',pepper:'Перец',pumpkin:'Тыква',spinach:'Шпинат',flour:'Мука'};
   const label=k=>labels[k]||globalThis.FamilyMenuData.items[k].name;
-  function budgetTarget(limit) {
-    const {low,high}=globalThis.FamilyMenuEngine.budgetRange(limit);
-    const rubles=value=>(value/100).toLocaleString('ru-RU',{maximumFractionDigits:2});
-    return 'Ориентир на неделю — '+rubles(low)+'–'+rubles(high)+' ₽';
-  }
-  globalThis.FamilyOptions={groups,assets,icon,product,label,schedule,diversity,budgetTarget};
+  globalThis.FamilyOptions={groups,assets,icon,product,label,schedule,diversity};
 })();

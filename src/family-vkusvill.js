@@ -6,7 +6,8 @@ const skus = {
   o:64315, m:17525, a:15846, e:73760, b:113571, t:65012, s:185, r:59756, z:619, c:488, w:18735, p:1713,
   u:605, l:36616, f:127588, q:20268, g:17699, v:37147, h:103071, k:602, y:14526,
   cheese:49722, cucumber:28740, mushroom:73794, beet:16073, beans:108684, peas:29706, beef:112931,
-  pork:39792, broccoli:16122, cauliflower:16127, pepper:25052, pumpkin:17081, spinach:19658, flour:43204
+  pork:39792, broccoli:16122, cauliflower:16127, pepper:25052, pumpkin:17081, spinach:19658, flour:43204,
+  cod:27926, trout:70541, pinkSalmon:56760, salmon:71141, hake:113941, tuna:18795, herring:65417
 };
 
 export function vkusvillOffer(k, item, age) {

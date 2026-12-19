@@ -39,7 +39,10 @@ test('one budget input changes real dinners, with no change to portions, checkou
   for(const limit of [3000,7000,8300]){
     const q=form({prices:data,initialShop:6,initialCount:4});
     q.next(2);q.click('meal:0');q.click('meal:1');q.next(1);
-    q.input('fq-limit',limit);q.next(4);
+    q.input('fq-limit',limit);
+    assert.doesNotMatch(q.body.innerHTML,/ориентир|90–95/i);
+    q.next(4);
+    assert.doesNotMatch(q.body.innerHTML,/ориентир|90–95/i);
     q.consent.checked=true;q.click('pay');
     await new Promise(resolve=>setImmediate(resolve));
     const {state}=q.orders[0],b=e.basket(state);
@@ -70,7 +73,8 @@ test('a different selected store can fit the target, manual choices and displaye
   const firstPrice=html.match(/Пятёрочка · ([^<]+)/)[1];
   q.change(0);
   assert.ok(q.body.innerHTML.includes('<strong>'+firstPrice+'</strong>'));
-  assert.match(q.body.innerHTML,/Ниже ориентира/);
+  assert.match(q.body.innerHTML,/В пределах бюджета/);
+  assert.doesNotMatch(q.body.innerHTML,/ориентир|90–95/i);
   q.change(6);
   assert.equal(q.body.innerHTML,html);
   q.consent.checked=true;q.click('pay');

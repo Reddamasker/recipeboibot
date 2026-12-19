@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {withExtraPrices} from '../src/family-prices.js';
 import {matches,parseComparison} from '../src/family-price-parser.js';
 import sources from '../src/family-price-sources.json' with {type:'json'};
-import offers from '../src/family-extra-offers-20261218.json' with {type:'json'};
+import extraOffers from '../src/family-extra-offers-20261218.json' with {type:'json'};
+import fishOffers from '../src/family-fish-offers-20261219.json' with {type:'json'};
+const offers=[...extraOffers,...fishOffers];
 import control from '../src/family-web/moscow-20261218.json' with {type:'json'};
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
@@ -15,15 +17,16 @@ const day=86400000;
 
 test('extra offers are actual priced SKUs or Moscow comparison rows with no synthetic fallback',()=>{
   const keys=Object.keys(data.items).filter(k=>data.items[k].extra);
-  assert.equal(keys.length,14);
-  assert.equal(offers.length,100);
+  assert.equal(keys.length,21);
+  assert.equal(extraOffers.length,100);
+  assert.equal(fishOffers.length,43);
   assert.equal(new Set(offers.map(({shop,k})=>shop+'-'+k)).size,offers.length);
   assert.deepEqual([...new Set(offers.map(row=>row.k).filter(k=>data.items[k].extra))].sort(),keys.sort());
   for (const {age,shop,k,label,size,cost,u,general} of offers) {
     assert.ok(matches(k,label),label);
     assert.ok(size>0 || (size===0 && ['cucumber','pepper','beef'].includes(k)));
     assert.ok(cost>0 && Number.isSafeInteger(cost));
-    assert.match(age,/^1[78]\.12\.2026$/);
+    assert.match(age,/^1[789]\.12\.2026$/);
     if(shop===9) {
       assert.equal(general,true);
       assert.match(u,/^https:\/\/vkusvill\.ru\/goods\/[\w-]+\/$/);
@@ -60,7 +63,7 @@ test('dated supplements preserve the control week, prefer refreshed prices and e
   assert.equal(feed.asOf,control.asOf);
   assert.equal(withExtraPrices(null,now),null);
   assert.deepEqual(withExtraPrices(copy,now-3*day),copy);
-  assert.deepEqual(withExtraPrices(copy,now+8*day),copy);
+  assert.deepEqual(withExtraPrices(copy,now+9*day),copy);
   const fresh={...feed.stores[6].items.cheese,age:'19.12.2026',cost:19900};
   copy.stores[6].items.cheese=fresh;
   assert.deepEqual(withExtraPrices(copy,now+day).stores[6].items.cheese,fresh);

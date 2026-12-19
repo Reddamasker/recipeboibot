@@ -117,7 +117,7 @@ test('general catalog prices are marked before selection and in the week, budget
   a.destroy();
 });
 
-test('shopping details keep the exact live product, price, URL and freshness without exposing invalid links', () => {
+test('shopping details keep product, price and warnings without item-level links or dates', () => {
   const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
   const prices={asOf:new Date().toISOString(),region:'Москва',stores:[]};
   const pack={label:'Хлопья 400 г',size:400,cost:2699,u:'https://shop.example/oats',age};
@@ -132,8 +132,10 @@ test('shopping details keep the exact live product, price, URL and freshness wit
   a.click('groceries');
   assert.match(a.main.innerHTML,/Хлопья 400 г/);
   assert.match(a.main.innerHTML,/26,99 ₽/);
-  assert.ok(a.main.innerHTML.includes(age));
-  assert.match(a.main.innerHTML,/href="https:\/\/shop\.example\/oats"/);
+  const details=a.main.innerHTML.match(/<div class="fm-line-detail">[\s\S]*?<\/div>/g);
+  assert.ok(details?.length);
+  assert.doesNotMatch(details.join(''),/\d\d\.\d\d\.\d{4}/);
+  assert.doesNotMatch(a.main.innerHTML,/shop\.example|href=/);
   assert.match(a.main.innerHTML,/Неизвестна фасовка/);
   assert.match(a.main.innerHTML,/Цена устарела/);
   assert.doesNotMatch(a.main.innerHTML,/javascript:|5ka\.ru|perekrestok\.ru/);
@@ -151,6 +153,7 @@ test('family setup can skip and restore days, switch meals and synchronize the b
   a.click('add',{field:'meal-2'});
   a.advance(1);
   a.input({id:'fm-budget-range',valueAsNumber:7300});
+  assert.doesNotMatch(a.main.innerHTML,/ориентир|90–95/i);
   assert.equal(a.controls['#fm-limit'].value,7300);
   a.input({id:'fm-limit',valueAsNumber:4800});
   assert.equal(a.controls['#fm-budget-range'].value,4800);

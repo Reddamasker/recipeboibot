@@ -2,7 +2,10 @@
 (() => {
   const { items, dishes, week, minutes, stores, photos } = globalThis.FamilyMenuData;
   const portions=dishes.map(([,recipe])=>Object.entries(recipe));
-  const meats=dishes.map(([,recipe])=>['beef','pork','f','c'].filter(k=>recipe[k]));
+  const fish=['f','cod','trout','pinkSalmon','salmon','hake','tuna','herring'];
+  const meats=dishes.map(([,recipe])=>[
+    ...['beef','pork','c'].filter(k=>recipe[k]),...(fish.some(k=>recipe[k])?['fish']:[])
+  ]);
   const sharesMeat=(a,b)=>meats[a].some(k=>meats[b].includes(k));
   const menus = ['Завтрак', 'Обед', 'Ужин'];
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
