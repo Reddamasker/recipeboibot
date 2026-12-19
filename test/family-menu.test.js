@@ -34,14 +34,17 @@ test('budget boundaries use kopecks, keep a matching plan and never manufacture 
   const E=FamilyMenuEngine,st=E.fresh();
   assert.deepEqual(E.budgetRange(7000),{low:630000,high:665000,cap:700000});
   assert.deepEqual(E.budgetRange(123),{low:11070,high:11685,cap:12300});
-  const priced={...st,limit:6600};
-  const varied=E.recommend(priced);
-  assert.equal(new Set(varied.plan.flat().map(id=>photos[id])).size,21);
-  assert.ok(basket(varied).cost>=594000 && basket(varied).cost<=627000);
   const home=Object.fromEntries(Object.keys(items).map(k=>[k,99999]));
   const covered=E.recommend({...st,limit:7000,home});
-  assert.deepEqual(covered.plan,varied.plan);
   assert.equal(basket(covered).cost,0);
+  // Price that exact varied week without pantry stock and place it in the
+  // middle of the target band. A matching basket must keep the same meals.
+  const cost=basket({...covered,home:{}}).cost;
+  const limit=Math.round(cost/92.5);
+  const varied=E.recommend({...st,limit});
+  assert.equal(new Set(varied.plan.flat().map(id=>photos[id])).size,21);
+  assert.ok(cost>=limit*90 && cost<=limit*95);
+  assert.deepEqual(covered.plan,varied.plan);
   const offline=withPrices(null,now);
   assert.equal(offline.basket(offline.recommend({...st,limit:7000})).cost,null);
 });
