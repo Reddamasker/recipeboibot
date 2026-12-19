@@ -61,5 +61,10 @@
     cheese:'Сыр',cucumber:'Огурцы',mushroom:'Шампиньоны',beet:'Свёкла',beans:'Фасоль',peas:'Горошек',beef:'Говядина',pork:'Свинина',
     broccoli:'Брокколи',cauliflower:'Цветная капуста',pepper:'Перец',pumpkin:'Тыква',spinach:'Шпинат',flour:'Мука'};
   const label=k=>labels[k]||globalThis.FamilyMenuData.items[k].name;
-  globalThis.FamilyOptions={groups,assets,icon,product,label,schedule,diversity};
+  function budgetTarget(limit) {
+    const {low,high}=globalThis.FamilyMenuEngine.budgetRange(limit);
+    const rubles=value=>(value/100).toLocaleString('ru-RU',{maximumFractionDigits:2});
+    return 'Ориентир на неделю — '+rubles(low)+'–'+rubles(high)+' ₽';
+  }
+  globalThis.FamilyOptions={groups,assets,icon,product,label,schedule,diversity,budgetTarget};
 })();

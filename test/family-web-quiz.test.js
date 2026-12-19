@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import prices from '../src/family-web/moscow-20261218.json' with {type:'json'};
+import {withExtraPrices} from '../src/family-prices.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 import '../public/family-menu-options.js';
@@ -30,6 +31,56 @@ function form(options={}){
   const input=(id,n)=>listeners.input({target:{id,valueAsNumber:n,dataset:{}}});
   return {events,orders,click,next,input,change,dialog,body:get('.fq-body'),footer:get('.fq-bottom'),consent:get('#fq-consent')};
 }
+
+test('one budget input changes real dinners, with no change to portions, checkout or event count',async()=>{
+  const data=withExtraPrices(prices,Date.parse(prices.asOf));
+  const e=FamilyMenuEngine.withPrices(data,Date.parse(data.asOf));
+  const plans=[];
+  for(const limit of [3000,7000,8300]){
+    const q=form({prices:data,initialShop:6,initialCount:4});
+    q.next(2);q.click('meal:0');q.click('meal:1');q.next(1);
+    q.input('fq-limit',limit);q.next(4);
+    q.consent.checked=true;q.click('pay');
+    await new Promise(resolve=>setImmediate(resolve));
+    const {state}=q.orders[0],b=e.basket(state);
+    assert.equal(state.limit,limit);
+    assert.equal(state.store,6);
+    assert.ok(state.counts.every(row=>String(row)==='0,0,4'));
+    assert.ok(b.cost>=limit*90 && b.cost<=limit*95,limit+' '+b.cost);
+    assert.equal(b.a+b.b,b.cost);
+    assert.deepEqual(e.generate(state).plan,state.plan);
+    assert.deepEqual(q.events,['calculated']);
+    plans.push(state.plan.map(row=>row[2]).join());
+  }
+  assert.equal(new Set(plans).size,3);
+});
+
+test('a different selected store can fit the target, manual choices and displayed totals stay exact',async()=>{
+  const data=withExtraPrices(prices,Date.parse(prices.asOf));
+  const e=FamilyMenuEngine.withPrices(data,Date.parse(data.asOf));
+  // Give the first shop a complete but very low price list.
+  const copy=structuredClone(data);
+  copy.stores[0].items=structuredClone(copy.stores[6].items);
+  for(const item of Object.values(copy.stores[0].items)){item.cost=100;delete item.rate;}
+  const q=form({prices:copy,initialShop:0,initialCount:4});
+  q.click('shop:6');q.next(2);q.click('meal:0');q.click('meal:1');q.next(1);
+  q.input('fq-limit',7000);q.next(4);
+  const html=q.body.innerHTML;
+  assert.match(html,/value="6" selected/);
+  const firstPrice=html.match(/Пятёрочка · ([^<]+)/)[1];
+  q.change(0);
+  assert.ok(q.body.innerHTML.includes('<strong>'+firstPrice+'</strong>'));
+  assert.match(q.body.innerHTML,/Ниже ориентира/);
+  q.change(6);
+  assert.equal(q.body.innerHTML,html);
+  q.consent.checked=true;q.click('pay');
+  await new Promise(resolve=>setImmediate(resolve));
+  const {state}=q.orders[0];
+  assert.equal(state.store,6);
+  assert.equal(String(state.shops),'0,6');
+  assert.deepEqual(e.generate(state).plan,state.plan);
+  assert.deepEqual(q.events,['calculated']);
+});
 
 test('all family ingredients have distinct photographs including white pollock',()=>{
   const keys=Object.keys(FamilyMenuData.items);
@@ -59,7 +110,7 @@ test('family website requires consent and transfers exactly the generated Lenta 
   const q=form();
   assert.equal(q.body.innerHTML.match(/data-fq="shop:/g).length,13);
   q.next(7);
-  assert.match(q.body.innerHTML,/4\s744 ₽/);
+  assert.match(q.body.innerHTML,/5\s324 ₽/);
   assert.match(q.body.innerHTML,/data-family-result/);
   assert.doesNotMatch(q.footer.innerHTML,/Условия доступа/);
   assert.match(q.footer.innerHTML,/href="\/family-menu\/terms"/);
@@ -72,7 +123,7 @@ test('family website requires consent and transfers exactly the generated Lenta 
   assert.equal(q.orders.length,1);
   const {state,adults,kids,consent}=q.orders[0];
   assert.deepEqual([state.store,adults,kids,consent],[6,2,1,true]);
-  assert.equal(E.basket(state).cost,474400);
+  assert.equal(E.basket(state).cost,532400);
   assert.deepEqual(q.events,['calculated']);
   assert.equal(q.dialog.open,false);
 });

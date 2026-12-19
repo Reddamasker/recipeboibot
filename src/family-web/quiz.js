@@ -51,7 +51,6 @@
     const servings=[count,count,count];
     const family=()=>adults+kids;
     const updateCounts=()=>{state.counts=schedule.map((on,i)=>servings.map((n,j)=>on && !(skipLunch&&i<5&&j===1)?n:0));};
-    const activeDays=()=>state.counts.filter(row=>row.some(Boolean)).length;
     const countMeals=()=>state.counts.flat().filter(Boolean).length;
     const dialog=document.createElement('dialog');
     dialog.id='family-quiz';
@@ -100,7 +99,7 @@
         <div class="fq-between fq-muted"><span>500 ₽</span><span>30 000 ₽+</span></div>
         <div class="fq-presets">${[4000,5900,8000].map(n=>chip('limit:'+n,money(n*100),n===state.limit)).join('')}</div>`+
         notice('basket',`<strong>${O.schedule(state.counts)}</strong><p>${state.shops.some(i=>availability[i].found)
-          ?'Учтём целые упаковки и запасы дома. Если не получится уложиться в бюджет, покажем разницу.'
+          ?'Цель — 90–95% бюджета с учётом запасов и целых упаковок. Оставим немного на разницу в ценах.'
           :'Сейчас у выбранных магазинов нет актуальных цен. Меню составим без проверки бюджета.'}</p>`);
     }
     function budgetUpdate(){
@@ -110,7 +109,7 @@
       range.value=String(state.limit||500);
       range.style.setProperty('--amount',((Number(range.value)-500)/295)+'%');
       body.querySelector('#fq-average').textContent=validBudget()
-        ?'Около '+money(Math.round(state.limit/activeDays())*100)+' на семью в день'
+        ?O.budgetTarget(state.limit)
         :'Введите целую сумму от 1 до 999 999 ₽';
       for(const b of body.querySelectorAll('.fq-presets button')) b.setAttribute('aria-pressed',String(b.dataset.fq==='limit:'+state.limit));
     }
@@ -147,9 +146,21 @@
         }).join('')}</div>`;
     }
     const short=b=>!b.missing?money(b.cost):b.status==='stale'?'Цены устарели':!b.found?'Нет цен':'Неполная корзина';
+    // Each store has its own budget-adjusted menu. Show the exact amount
+    // that selecting that store will open, including after switching back.
+    const offers=new Map();
+    function storePlan(store){
+      if(!offers.has(store)){
+        const request={...state,store,shops:[store]};
+        if(E.unavailableMeals(request).length)return null;
+        offers.set(store,{...E.generate(request),shops:state.shops.slice()});
+      }
+      return offers.get(store);
+    }
     function result(){
       const b=E.basket(generated), i=generated.store;
       const diff=b.missing?null:generated.limit*100-b.cost;
+      const {low,high}=E.budgetRange(generated.limit);
       const day=generated.counts.findIndex(row=>row.some(Boolean));
       const dishesShown=generated.plan[day].map((id,j)=>{
         const n=generated.counts[day][j];
@@ -160,11 +171,16 @@
       return `<div data-family-result>${title('Ваше меню готово',label(family(),'человек','человека','человек')+' · '+O.diversity(generated)+'<br>'+O.schedule(generated.counts))}
         <div class="fq-total">
           ${generated.shops.length>1?`<label class="fq-store-select">${mark(i)}<select id="fq-choice" aria-label="Сравнить магазины">
-            ${generated.shops.map(j=>`<option value="${j}" ${i===j?'selected':''}>${E.stores[j]} · ${short(E.basket(generated,j))}</option>`).join('')}</select>${icon('down')}</label>`
+            ${generated.shops.map(j=>{
+              const plan=storePlan(j);
+              return `<option value="${j}" ${i===j?'selected':''} ${plan?'':'disabled'}>${E.stores[j]} · ${plan?short(E.basket(plan)):'Нет подходящих блюд'}</option>`;
+            }).join('')}</select>${icon('down')}</label>`
           :`<div class="fq-network">${mark(i)}${E.stores[i]}</div>`}
           <strong>${short(b)}</strong>
           <p class="${diff<0?'fq-excess':''}">${b.missing?'Цен на всю корзину пока нет. Для расчёта выберите другой магазин.':
-            !b.required?'Продуктов дома хватает на все блюда.':diff<0?'Выше бюджета на '+money(-diff):'В пределах бюджета · останется '+money(diff)}</p>
+            !b.required?'Продуктов дома хватает на все блюда.':diff<0?'Выше бюджета на '+money(-diff):
+            (b.cost<low?'Ниже ориентира':b.cost>high?'Выше ориентира':'В пределах бюджета')+' · останется '+money(diff)}</p>
+          ${!b.missing&&b.required&&diff>=0&&(b.cost<low||b.cost>high)?`<small>${O.budgetTarget(generated.limit)}. С выбранными условиями попасть в этот диапазон не получилось.</small>`:''}
           ${diff<0?'<button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button>':''}
           ${!b.missing&&b.required?`<div class="fq-split"><span>Сейчас <b>${money(b.a)}</b></span><span>К пятнице <b>${money(b.b)}</b></span></div>`:''}
           <small>${address(i)}. Цены зависят от адреса.</small>
@@ -241,8 +257,10 @@
           return error('Введите целое число от 0 до '+invalid.max+'.');
         }
         try{
-          generated=E.generate(state);
+          generated=E.recommend(state);
           state.store=generated.store;
+          offers.clear();
+          offers.set(generated.store,generated);
         }catch(reason){
           track('menu_error');
           track('error');
@@ -346,12 +364,11 @@
       if(e.target.id!=='fq-choice'||step!==7)return;
       const i=Number(e.target.value);
       if(!generated.shops.includes(i))return;
-      state.store=i;
-      // Recalculate budget swaps for the selected network. A partial store
-      // must remain selected even when a different full basket is available.
       try{
-        const next=E.generate({...state,store:i,shops:[i]});
-        generated={...next,shops:state.shops.slice()};
+        const next=storePlan(i);
+        if(!next)throw Error('Для этого магазина нет подходящих блюд.');
+        generated=next;
+        state.store=i;
       }catch(reason){
         track('store_error');
         track('error');

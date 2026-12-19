@@ -211,13 +211,12 @@
         <div class="fm-flex fm-amount-options">${[4000,5900,8000].map(n => button('limit',qty(n,'₽'),'fm-chip',`data-i="${n}" ${selected(st.limit===n)}`)).join('')}</div>
         <aside class="fm-tip">${ico('basket')}<div><strong>${range(week)} · ${portions(sum(st.counts.flat()))}</strong>
           <p>${st.shops.some(i=>availability[i].found)
-            ? 'Учтём запасы дома и обе закупки. Проверим бюджет, если найдём цены на все продукты.'
+            ? 'Цель — 90–95% бюджета с учётом запасов и обеих закупок. Оставим немного на разницу в ценах.'
             : 'По выбранным магазинам нет актуальных цен. Меню и список будут доступны без расчёта стоимости.'}</p></div></aside>`;
     }
     function setupAverage() {
       if (!valid(st.limit,1,999999)) return 'Введи сумму в рублях';
-      const n = st.counts.filter(row=>row.some(Boolean)).length;
-      return `Около ${qty(Math.round(st.limit/n),'₽')} на семью в день`;
+      return O.budgetTarget(st.limit);
     }
     function setupTaste() {
       const tile=(action,key,name,active)=>button(action,O.icon(key)+`<strong>${esc(name)}</strong>`+tick(active),
@@ -276,7 +275,7 @@
         coverageNote(current) + `<details class="fm-price-gaps"><summary>Без актуальной цены · ${current.required-current.found}${ico('down')}</summary>
           ${current.rows.filter(row=>row.missing).map(row=>`<p>${esc(items[row.k].name)} · ${sourceIssue[row.issue]}</p>`).join('')}</details>` :
         `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`;
-      return selection + scopeNote() + breakdown + `<p class="fm-caption">${caption()}</p>`;
+      return selection + scopeNote() + breakdown + `<p class="fm-caption">${O.budgetTarget(st.limit)}</p><p class="fm-caption">${caption()}</p>`;
     }
     function storePills() {
       if (st.shops.length>2) {
@@ -488,7 +487,7 @@
       busy = true;
       try {
         const previous = redo ? snapshot() : editing;
-        const next = E.generate(copy(st),redo?++seed:0);
+        const next = E.recommend(copy(st),redo?++seed:0);
         st = next; page = 'week'; day = Math.max(0,st.counts.findIndex(row=>row.some(Boolean)));
         if (previous) undo = { value:previous, label:'Меню обновлено' };
         editing = null; trip = 0;

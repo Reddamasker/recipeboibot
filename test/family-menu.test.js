@@ -30,6 +30,42 @@ test('switching from an unpriced store yields the same week and amount when chec
   }
 });
 
+test('budget boundaries use kopecks, keep a matching plan and never manufacture a purchase',()=>{
+  const E=FamilyMenuEngine,st=E.fresh();
+  assert.deepEqual(E.budgetRange(7000),{low:630000,high:665000,cap:700000});
+  assert.deepEqual(E.budgetRange(123),{low:11070,high:11685,cap:12300});
+  const priced={...st,limit:6600};
+  assert.deepEqual(E.recommend(priced).plan,st.plan);
+  const home=Object.fromEntries(Object.keys(items).map(k=>[k,99999]));
+  const covered=E.recommend({...st,limit:7000,home});
+  assert.deepEqual(covered.plan,st.plan);
+  assert.equal(basket(covered).cost,0);
+  const offline=withPrices(null,now);
+  assert.equal(offline.basket(offline.recommend({...st,limit:7000})).cost,null);
+});
+
+test('rebalancing respects active slots, allergies, appliances, stock, freshness and per-trip rounding',()=>{
+  const data=feed(),e=withPrices(data,now);
+  for(const limit of [750,3200,5400,7300,21000]){
+    const state={...fresh(),limit,store:12,shops:[12],home:{p:1150,m:400},excluded:['f','k'],
+      devices:['stove'],noOven:true,counts:[[0,0,0],[1,0,2],[4,2,4],[3,3,3],[2,1,2],[3,0,4],[0,0,4]]};
+    const original=structuredClone(state);
+    const x=e.recommend(state),b=e.basket(x);
+    assert.deepEqual(state,original);
+    assert.deepEqual(x.counts,original.counts);
+    assert.deepEqual(x.home,original.home);
+    assert.ok(!b.missing && b.rows.every(r=>!state.excluded.includes(r.k)));
+    assert.equal(b.a+b.b,b.cost);
+    assert.equal(e.mealShares(x).flat().reduce((a,b)=>a+b),b.cost);
+    for(const [i,row] of x.plan.entries()){
+      const active=row.filter((_,j)=>state.counts[i][j]);
+      assert.equal(new Set(active).size,active.length);
+      assert.ok(active.every(id=>e.cooking(x,id)));
+    }
+    assert.deepEqual(e.generate(x).plan,x.plan);
+  }
+});
+
 test('real prices are isolated between mounts and drive every calculation including generation and replacements', () => {
   assert.deepEqual(stores,['Пятёрочка','Перекрёсток','Магнит','Дикси','Чижик','Светофор','Лента','Ашан','Метро','ВкусВилл','Азбука вкуса','Яндекс Лавка','Самокат']);
   const data=feed(), st=fresh();
@@ -49,7 +85,7 @@ test('real prices are isolated between mounts and drive every calculation includ
   assert.equal(basket(st,12).status,'unavailable');
   const next=live.generate({...st,limit:11800});
   assert.equal(next.store,12);
-  assert.equal(live.basket(next).cost,1120416);
+  assert.equal(live.basket(next).cost,1114772);
   const share=live.mealShares(next).flat().reduce((a,b)=>a+b,0);
   assert.equal(share,live.basket(next).cost);
   const suggestion=live.pickDinner(next);
@@ -157,8 +193,10 @@ test('fit an affordable week without changing portions, generating another week 
   const a = generate(st);
   assert.deepEqual(st, original);
   assert.deepEqual(a.counts, st.counts);
-  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [560209, 585020]);
-  assert.deepEqual(generate({...st,limit:8000}).plan, st.plan);
+  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [557387, 589013]);
+  const higher=generate({...st,limit:8000});
+  assert.notDeepEqual(higher.plan,st.plan);
+  assert.ok(basket(higher).cost>=720000 && basket(higher).cost<=760000);
   assert.notDeepEqual(generate(st, 1).plan, a.plan);
   assert.deepEqual(generate(st).plan, a.plan);
   const only = generate({...st, shops:[1]});

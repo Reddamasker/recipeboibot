@@ -1,6 +1,8 @@
 // Calculation shared by the Telegram and MAX Mini Apps. No network or personal data.
 (() => {
-  const { items, dishes, week, minutes, stores } = globalThis.FamilyMenuData;
+  const { items, dishes, week, minutes, stores, photos } = globalThis.FamilyMenuData;
+  const portions=dishes.map(([,recipe])=>Object.entries(recipe));
+  const protein=dishes.map(([,recipe])=>['beef','pork','f','c'].find(k=>recipe[k]));
   const menus = ['Завтрак', 'Обед', 'Ужин'];
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const pool = [[0, 1, 2, 3, 4, 16, 17], [5, 6, 7, 8, 10, 11, 13, 14, 17, 18, 19, 20], [8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20]];
@@ -101,6 +103,16 @@
     const a=devices(s);
     s.devices=a.includes(key)?a.filter(x=>x!==key):[...a,key];
     s.noOven=!s.devices.includes('oven');
+  }
+
+  function budgetRange(limit) {
+    const cap=Math.round(limit*100);
+    return {low:Math.ceil(cap*90/100),high:Math.floor(cap*95/100),cap};
+  }
+
+  function better(a,b){
+    for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]<b[i];
+    return false;
   }
 
   function fresh() {
@@ -312,6 +324,123 @@
     }
     function pickDinner(state, shop = state.store) { return cheaper(state, shop, [2]); }
 
+    // Equal servings within one trip can trade places without changing a
+    // single product quantity, pack, price or delivery date.
+    function spreadMeals({plan,counts}){
+      for(let j=0;j<3;j++){
+        const active=days.map((_,i)=>i).filter(i=>counts[i][j]);
+        const conflict=(i,id)=>plan[i].some((n,s)=>s!==j && counts[i][s] && photos[n]===photos[id]);
+        function penalty(){
+          let score=0;
+          for(let n=1;n<active.length;n++){
+            const a=plan[active[n-1]][j],b=plan[active[n]][j];
+            if(photos[a]===photos[b])score+=10;
+            else if(protein[a] && protein[a]===protein[b])score++;
+          }
+          return score;
+        }
+        let score=penalty();
+        for(const i of active)for(const k of active){
+          if(!score || i>=k || (i<4)!==(k<4) || counts[i][j]!==counts[k][j])continue;
+          const a=plan[i][j],b=plan[k][j];
+          if(conflict(i,b)||conflict(k,a))continue;
+          plan[i][j]=b; plan[k][j]=a;
+          const next=penalty();
+          if(next<score)score=next;
+          else {plan[i][j]=a; plan[k][j]=b;}
+        }
+      }
+    }
+
+    // The target applies to the actual grocery bill, not the sum of portions.
+    // Reprice only the affected products, using the same two trips, discounts,
+    // minimum quantities and pantry deductions as basket(). No extra packages.
+    function fitBudget(state) {
+      const current=basket(state);
+      const {low,high,cap}=budgetRange(state.limit);
+      const distance=cost=>Math.max(0,low-cost,cost-high);
+      if(current.missing || !current.cost || !distance(current.cost))return;
+
+      const slots=[];
+      const options=menus.map((_,j)=>eligible(state,j,true));
+      const uses=new Map();
+      state.counts.forEach((row,i)=>row.forEach((count,j)=>{
+        if(!count)return;
+        slots.push({i,j,count,trip:i<4?0:1});
+        const id=state.plan[i][j];
+        uses.set(id,(uses.get(id)||0)+1);
+      }));
+      const totals=need(state);
+      const cache=new Map();
+      function price(k,qty){
+        const key=k+':'+qty[0]+':'+qty[1];
+        if(!cache.has(key)){
+          const r=line(k,qty,state.store,state);
+          cache.set(key,r.missing?Infinity:r.a+r.b);
+        }
+        return cache.get(key);
+      }
+      function change(id,slot,sign){
+        for(const [k,q] of portions[id]){
+          totals[k]??=[0,0];
+          totals[k][slot.trip]+=sign*slot.count*q;
+        }
+      }
+      function preference(id){
+        if(state.style==='quick')return minutes[id];
+        if(state.style==='simple')return portions[id].length;
+        return 0;
+      }
+      const used=id=>uses.get(id)||0;
+      let cost=current.cost;
+      // Seek distinct recipes first. Allow at most a second occurrence if
+      // variety alone cannot reach the range. Never repeat within one day.
+      for(const maxUses of [1,2]){
+        const distinctPlan=maxUses===2 && cost<low ? state.plan.map(row=>row.slice()) : null;
+        for(let step=0;step<slots.length && distance(cost);step++){
+          let best=null;
+          for(const slot of slots){
+            const {i,j}=slot,old=state.plan[i][j];
+            let subtotal=cost;
+            for(const [k] of portions[old])subtotal-=price(k,totals[k]);
+            change(old,slot,-1);
+            for(const [k] of portions[old])subtotal+=price(k,totals[k]);
+            for(const id of options[j]){
+              if(id===old || used(id)>=maxUses || state.plan[i].some((n,s)=>s!==j && state.counts[i][s] && photos[n]===photos[id]))continue;
+              let trial=subtotal;
+              for(const [k,q] of portions[id]){
+                const qty=totals[k]??=[0,0];
+                trial-=price(k,qty);
+                qty[slot.trip]+=slot.count*q;
+                trial+=price(k,qty);
+                qty[slot.trip]-=slot.count*q;
+              }
+              if(!Number.isFinite(trial) || (trial>cap && trial>=cost))continue;
+              const gap=distance(trial);
+              if(gap>=distance(cost) && !(cost>cap && trial<=cap))continue;
+              const repeats=Number(used(id)>0)-Number(used(old)>1);
+              const adjacent=[i-1,i+1].some(day=>state.counts[day]?.[j]&&photos[state.plan[day][j]]===photos[id]);
+              const rank=[Number(trial>cap),gap,repeats,Number(adjacent),preference(id)-preference(old),
+                Math.abs(2*trial-low-high)];
+              if(!best || better(rank,best.rank))best={slot,id,cost:trial,rank};
+            }
+            change(old,slot,1);
+          }
+          if(!best)break;
+          const {slot,id}=best,old=state.plan[slot.i][slot.j];
+          uses.set(old,used(old)-1);
+          uses.set(id,used(id)+1);
+          change(old,slot,-1);
+          change(id,slot,1);
+          state.plan[slot.i][slot.j]=id;
+          cost=best.cost;
+        }
+        // If even repeats cannot reach the target, keep the varied week.
+        if(distinctPlan && cost<low)state.plan=distinctPlan;
+      }
+      spreadMeals(state);
+    }
+
     function generate(state, seed = 0) {
       if (!validDevices(devices(state))) throw Error('Выберите хотя бы один прибор для готовки.');
       if (!Array.isArray(state.counts) || state.counts.length !== 7
@@ -347,8 +476,7 @@
         day[j] = order.sort((a, b) => score(a) - score(b))[0];
         used.set(day[j], (used.get(day[j]) || 0) + 1);
       }));
-      // Compare complete baskets, including pack sizes and per-trip discounts.
-      // Keep an over-budget result visible when no further single swap improves it.
+      // A missing price is never treated as a saving.
       if (!demo && basket(next).missing) {
         const replacement=pricedWeek(next,next.store,seed);
         if (replacement) next.plan=replacement.plan;
@@ -366,15 +494,34 @@
           if(!basket(trial).missing)return {...trial,shops:next.shops};
         }
       }
-      const limit = Math.round(next.limit * 100);
-      for (let n = 0; n < 21; n++) {
-        const total = basket(next);
-        if (total.missing || total.cost <= limit) break;
-        const change = cheaper(next, next.store, [2, 1, 0]);
-        if (!change) break;
-        next.plan[change.i][change.j] = change.meal;
-      }
+      fitBudget(next);
       return next;
+    }
+
+    // The initial recommendation may use another selected store. Repricing a
+    // manual store choice and validating checkout always use generate() for
+    // that store, so they cannot silently switch it back.
+    function recommend(state,seed=0){
+      let best=generate(state,seed);
+      const {low,high,cap}=budgetRange(state.limit);
+      function rank(plan){
+        const {cost,missing}=basket(plan);
+        return missing?[2,Infinity]:[Number(cost>cap),Math.max(0,low-cost,cost-high)];
+      }
+      let score=rank(best);
+      if(score[0]===2 || basket(best).cost===0)return best;
+      for(const store of state.shops){
+        if(!score[1])break;
+        if(store===best.store)continue;
+        const request={...state,store,shops:[store]};
+        if(unavailableMeals(request).length)continue;
+        const trial=generate(request,seed), nextScore=rank(trial);
+        if(better(nextScore,score)){
+          best={...trial,shops:state.shops.slice()};
+          score=nextScore;
+        }
+      }
+      return best;
     }
 
     // Attribute each purchased product to the meals that use it, including
@@ -400,7 +547,7 @@
       return result;
     }
 
-    return Object.freeze({ equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, unavailableMeals, days, menus, stores, info, withPrices });
+    return Object.freeze({ equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, recommend, unavailableMeals, budgetRange, days, menus, stores, info, withPrices });
   }
 
   globalThis.FamilyMenuEngine = withPrices();
