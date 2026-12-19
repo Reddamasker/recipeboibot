@@ -31,6 +31,30 @@ function form(options={}){
   return {events,orders,click,next,input,change,dialog,body:get('.fq-body'),footer:get('.fq-bottom'),consent:get('#fq-consent')};
 }
 
+test('all family ingredients have distinct photographs including white pollock',()=>{
+  const keys=Object.keys(FamilyMenuData.items);
+  assert.equal(new Set(Object.values(FamilyOptions.assets)).size,keys.length);
+  for(const key of keys){
+    const src=FamilyOptions.assets[key];
+    assert.match(FamilyOptions.product(key),/^<img class="family-product"/);
+    assert.equal(readFileSync(new URL('../public'+src,import.meta.url)).toString('ascii',8,12),'WEBP');
+  }
+  assert.match(FamilyOptions.assets.f,/\/pollock\.webp$/);
+  assert.equal(FamilyOptions.product('unknown'),'');
+});
+
+test('active meals, portions, hidden slots and duplicate recipes are counted separately',()=>{
+  const q=form({initialCount:4});
+  q.next(2);
+  assert.match(q.body.innerHTML,/7 завтраков · 7 обедов · 7 ужинов/);
+  q.click('meal:0');q.click('meal:1');q.next(5);
+  assert.match(q.body.innerHTML,/4 человека · 7 разных блюд<br>7 ужинов/);
+  assert.deepEqual(q.events,['calculated']);
+  const counts=[[4,0,4],[0,0,2],[0,0,0]];
+  assert.equal(FamilyOptions.schedule(counts),'1 завтрак · 2 ужина');
+  assert.equal(FamilyOptions.diversity({counts,plan:[[0,1,7],[2,3,7],[5,6,9]]}),'2 разных блюда');
+});
+
 test('family website requires consent and transfers exactly the generated Lenta week once',async()=>{
   const q=form();
   assert.equal(q.body.innerHTML.match(/data-fq="shop:/g).length,13);

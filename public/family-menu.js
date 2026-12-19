@@ -160,7 +160,7 @@
       return `<aside class="fm-example">
           <div class="fm-example-food">${[0,5,11,9,10,7].map(n=>photo(n)).join('')}</div>
           <div><small>Пример на троих</small><strong>${showPrice?price(basket.cost)+' за неделю':'Меню и список покупок'}</strong>
-          <p>${showPrice?stores[shop]+' · 21 приём пищи':'7 дней · 21 приём пищи'}</p></div>
+          <p>${showPrice?stores[shop]+' · ':''}${O.schedule(example.counts)}</p></div>
         </aside>` +
         question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. Сравним стоимость там, где известны все цены.') +
         `<div class="fm-choose-all"><strong aria-live="polite">Выбрано ${selection} из ${stores.length}</strong>
@@ -314,6 +314,7 @@
       return storePills() +
         `${scopeNote()}<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
         ${button('groceries',`<span>${num(active,['продукт','продукта','продуктов'])}</span><strong>Список покупок</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
+        <p class="fm-hint">${O.diversity(st)} · ${O.schedule(st.counts)}</p>
         <div class="fm-week-note"><span>${caption()}</span>
         ${button('calendar',ico('calendar')+'Выбрать день'+ico('down'),'fm-calendar-button','aria-expanded="false" aria-controls="fm-weekdays"')}</div>
         <div id="fm-weekdays" class="fm-days" hidden>${dates.map((date,i)=>button('day',`<small>${days[i]}</small><strong>${date.getUTCDate()}</strong>`,'',

@@ -9,7 +9,6 @@
   const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const label=(n,one,few,many)=>n+' '+(n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many);
   const portions=n=>label(n,'порция','порции','порций');
-  const meals=n=>label(n,'приём пищи','приёма пищи','приёмов пищи');
   const pressed=yes=>`aria-pressed="${Boolean(yes)}"`;
   const disabled=yes=>yes?'disabled':'';
   const shapes={
@@ -66,7 +65,7 @@
       const sample=preview&&!preview.missing?money(preview.cost)+' за неделю':'Меню и список покупок';
       return `<div class="fq-sample"><div>${[0,5,11,9,10,7].map(photo).join('')}</div>
           <div><small>${label(family(),'человек','человека','человек')} · пример недели</small><strong>${sample}</strong>
-          <span>${preview&&!preview.missing?E.stores[state.store]+' · ':''}${meals(countMeals())}</span></div></div>`+
+          <span>${preview&&!preview.missing?E.stores[state.store]+' · ':''}${O.schedule(state.counts)}</span></div></div>`+
         title('Где покупаете продукты?','Выберите одну или несколько сетей. Покажем стоимость там, где есть цены на всю корзину.')+
         `<div class="fq-between"><strong aria-live="polite">Выбрано ${state.shops.length} из ${E.stores.length}</strong><button type="button" class="fq-link" data-fq="all">${state.shops.length===E.stores.length?'Снять выбор':'Выбрать все'}</button></div>
         <div class="fq-stores">${E.stores.map((name,i)=>{
@@ -91,7 +90,7 @@
           <button type="button" data-fq="meal:${j}" class="fq-meal" ${pressed(servings[j])}><span>${icon('tick')}</span>${name}</button>
           ${servings[j]?counter(j,name,servings[j],1,6):'<small>Пропускаем</small>'}</div>`).join('')}
           <button type="button" data-fq="lunch" class="fq-switch" role="switch" aria-checked="${skipLunch}" ${disabled(!servings[1])}>Без обедов по будням<i></i></button></div>`+
-        notice('calendar',`<strong>${meals(countMeals())} на неделе</strong><p>Для общего приёма пищи укажите ${portions(family())}, для индивидуального — одну.</p>`);
+        notice('calendar',`<strong>${O.schedule(state.counts)}</strong><p>Для общего приёма пищи укажите ${portions(family())}, для индивидуального — одну.</p>`);
     }
     function budget(){
       return title('Бюджет на неделю','Какую сумму планируете потратить на продукты?')+
@@ -100,7 +99,7 @@
         <input id="fq-range" type="range" min="500" max="30000" step="100" aria-label="Выбрать бюджет в рублях">
         <div class="fq-between fq-muted"><span>500 ₽</span><span>30 000 ₽+</span></div>
         <div class="fq-presets">${[4000,5900,8000].map(n=>chip('limit:'+n,money(n*100),n===state.limit)).join('')}</div>`+
-        notice('basket',`<strong>${meals(countMeals())} · ${label(activeDays(),'день','дня','дней')}</strong><p>${state.shops.some(i=>availability[i].found)
+        notice('basket',`<strong>${O.schedule(state.counts)}</strong><p>${state.shops.some(i=>availability[i].found)
           ?'Учтём целые упаковки и запасы дома. Если не получится уложиться в бюджет, покажем разницу.'
           :'Сейчас у выбранных магазинов нет актуальных цен. Меню составим без проверки бюджета.'}</p>`);
     }
@@ -158,7 +157,7 @@
         return `<div class="fq-dish">${photo(id)}<div><small>${E.menus[j]}</small><b>${esc(dishes[id][0])}</b>
           <span>${icon('clock')}${minutes[id]} мин · ${portions(n)}</span></div></div>`;
       }).join('');
-      return `<div data-family-result>${title('Ваше меню готово',label(family(),'человек','человека','человек')+' · '+meals(countMeals()))}
+      return `<div data-family-result>${title('Ваше меню готово',label(family(),'человек','человека','человек')+' · '+O.diversity(generated)+'<br>'+O.schedule(generated.counts))}
         <div class="fq-total">
           ${generated.shops.length>1?`<label class="fq-store-select">${mark(i)}<select id="fq-choice" aria-label="Сравнить магазины">
             ${generated.shops.map(j=>`<option value="${j}" ${i===j?'selected':''}>${E.stores[j]} · ${short(E.basket(generated,j))}</option>`).join('')}</select>${icon('down')}</label>`

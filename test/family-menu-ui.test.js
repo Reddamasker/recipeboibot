@@ -78,6 +78,8 @@ test('all 13 networks are selectable, while a failed feed keeps the menu, swaps 
   assert.equal(a.main.innerHTML.match(/data-fm="store"/g).length,13);
   assert.match(a.main.innerHTML,/Нет итога/);
   const plan=a.read().state.plan;
+  assert.match(a.main.innerHTML,/7 завтраков · 7 обедов · 7 ужинов/);
+  assert.ok(a.main.innerHTML.includes(new Set(plan.flat()).size+' разных блюд'));
   a.click('store',{i:'12'});
   assert.equal(a.read().state.store,12);
   a.click('store',{i:'13'});

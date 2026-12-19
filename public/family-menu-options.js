@@ -11,11 +11,13 @@
   const others=Object.keys(globalThis.FamilyMenuData.items).filter(k=>!groups.some(([,keys])=>keys.includes(k)));
   if(others.length)groups.push(['Другие продукты',others]);
   const names={a:'apple',t:'tomato',z:'zucchini',p:'potato',w:'carrot',u:'onion',k:'cabbage',m:'milk',e:'egg',
-    c:'chicken',f:'fish',s:'curd',l:'lentils',r:'rice',q:'pasta',g:'buckwheat'};
+    c:'chicken',f:'pollock',s:'curd',l:'lentils',r:'rice',q:'pasta',g:'buckwheat',
+    b:'bread',o:'oats',y:'sour-cream',v:'sunflower-oil',h:'salt'};
   const byVersion={
-    'ingredients-v2':'beef cheese chicken egg fish mushroom pork potato rice tomato',
+    'ingredients-v2':'beef cheese chicken egg mushroom pork potato rice tomato',
     'ingredients-v3':'pasta',
     'ingredients-v4':'apple beans beet buckwheat cabbage cucumber curd lentils milk peas zucchini',
+    'ingredients-v5':'pepper broccoli cauliflower pumpkin spinach pollock oats bread sour-cream flour sunflower-oil salt',
     'variant2':'onion carrot'
   };
   const assets={};
@@ -40,25 +42,24 @@
     steam:'M5 13h22l-2 6H7zM7 19h18l-2 8H9zM3 13q3-5 13-5t13 5M12 5q-2-2 0-3m7 3q-2-2 0-3M14 23h4'
   };
   const icon=k=>`<svg class="family-symbol" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32"><path d="${paths[k]}" stroke="currentColor" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const art={
-    b:'<g transform="rotate(-32 32 32)"><rect x="3" y="18" width="58" height="29" rx="14" fill="#c98131"/><rect x="4" y="17" width="56" height="25" rx="12" fill="#eaa551"/><path d="M17 25l5 8m5-8 5 8m5-8 5 8" stroke="#ffe0a2" stroke-width="5" stroke-linecap="round"/></g>',
-    y:'<path d="M6 30q4 27 26 27t26-27" fill="#94b7cc"/><ellipse cx="32" cy="30" rx="26" ry="12" fill="#c8dbe2"/><ellipse cx="32" cy="31" rx="23" ry="10" fill="#fffdf3"/><path d="M11 30q9-2 17-17 1 8 12 5l12 12" fill="#faf6e9"/><path d="M17 31q9-6 19-4t11 5" fill="none" stroke="#dedaca" stroke-width="2"/>',
-    v:'<path d="M25 12h14v9l8 9v23q0 5-5 5H22q-5 0-5-5V30l8-9z" fill="#ffdd72" stroke="#d3a43a" stroke-width="2"/><rect x="22" y="5" width="20" height="10" rx="3" fill="#387752"/><path d="M17 32h30v17H17z" fill="#fff3bc"/><circle cx="32" cy="40" r="7" fill="#e1942b"/><circle cx="32" cy="40" r="4" fill="#81553a"/>',
-    h:'<path d="M17 21h30l4 33q-16 7-38 0z" fill="#e8eff4" stroke="#c3cede" stroke-width="2"/><rect x="15" y="10" width="34" height="14" rx="5" fill="#8191ac"/><path d="M23 15h2m5 0h2m5 0h2" stroke="#324064" stroke-width="3"/><path d="M16 32h32l1 15H15z" fill="#90bfe4"/>',
-    pepper:'<path d="M32 22q4-9 0-14" stroke="#467740" stroke-width="7" fill="none"/><path d="M32 19Q3 10 13 43t19 10q16 12 20-13t-20-21" fill="#e4462d"/><ellipse cx="23" cy="33" rx="8" ry="14" fill="#f96747"/>',
-    flour:'<path d="M15 7h34l-3 12q9 11 7 38H11q-2-27 7-38z" fill="#e4bd8c"/><path d="M17 19h30M32 48V27m0 6-6-5m6 12 7-6m-7 11-7-6" fill="none" stroke="#956534" stroke-width="3"/>',
-    pumpkin:'<path d="M32 22q5-6-1-15" stroke="#5d7940" stroke-width="6"/><ellipse cx="32" cy="36" rx="29" ry="19" fill="#e5801e"/><ellipse cx="32" cy="36" rx="19" ry="21" fill="#fa9a2c"/><ellipse cx="32" cy="37" rx="9" ry="20" fill="#ffb331"/>',
-    spinach:'<path d="M30 54Q-7 17 20 14q15-1 14 29Q39 7 52 16T30 54" fill="#4a8d44"/><path d="M31 55 18 24m13 31 16-30" stroke="#8cc15e" stroke-width="3"/>'
-  };
   function product(k){
     const src=globalThis.FamilyIngredientAssets?.[k]||assets[k];
-    if(src)return `<img class="family-product" alt="" src="${src}">`;
-    const veg=`<path d="M15 28l13 27h8l14-28" fill="#82ae51"/><g fill="${k==='cauliflower'?'#ebdfbd':'#488441'}"><circle cx="18" cy="26" r="13"/><circle cx="46" cy="26" r="13"/><circle cx="32" cy="17" r="14"/><circle cx="31" cy="31" r="13"/></g>`;
-    return `<svg class="family-product" viewBox="0 0 64 64" aria-hidden="true" width="48" height="48">${art[k]||veg}</svg>`;
+    return src?`<img class="family-product" alt="" src="${src}">`:'';
+  }
+  function schedule(counts){
+    return [['завтрак','завтрака','завтраков'],['обед','обеда','обедов'],['ужин','ужина','ужинов']].map((forms,j)=>{
+      const n=counts.filter(row=>row[j]>0).length;
+      return n?n+' '+forms[n===1?0:n<5?1:2]:'';
+    }).filter(Boolean).join(' · ') || 'Нет приёмов пищи';
+  }
+  function diversity({plan,counts}){
+    const n=new Set(plan.flatMap((row,i)=>row.filter((_,j)=>counts[i][j]>0))).size;
+    const suffix=n%10,teens=n>=11&&n<=14;
+    return n+' '+(n===1?'блюдо':!teens&&suffix===1?'разное блюдо':!teens&&suffix>=2&&suffix<=4?'разных блюда':'разных блюд');
   }
   const labels={a:'Яблоки',t:'Помидоры',z:'Кабачки',u:'Лук',v:'Масло',o:'Овсянка',f:'Минтай',l:'Чечевица',k:'Капуста',
     cheese:'Сыр',cucumber:'Огурцы',mushroom:'Шампиньоны',beet:'Свёкла',beans:'Фасоль',peas:'Горошек',beef:'Говядина',pork:'Свинина',
     broccoli:'Брокколи',cauliflower:'Цветная капуста',pepper:'Перец',pumpkin:'Тыква',spinach:'Шпинат',flour:'Мука'};
   const label=k=>labels[k]||globalThis.FamilyMenuData.items[k].name;
-  globalThis.FamilyOptions={groups,assets,icon,product,label};
+  globalThis.FamilyOptions={groups,assets,icon,product,label,schedule,diversity};
 })();
