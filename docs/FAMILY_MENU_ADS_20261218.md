@@ -1,5 +1,7 @@
 # Реклама семейного меню в Москве
 
+19 декабря около 10:28 мск изменили настройки автотаргетинга и минус-фразы. [Срез, диагностика и выпуск](FAMILY_MENU_FIX_20261219.md). Ниже зафиксированы исходные настройки 18 декабря.
+
 18 декабря 2026 года. [Лендинг](https://dishfinder.ru/family-menu/) · [Директ](https://direct.yandex.ru/dna/campaigns-edit/?ulogin=spassky1997&campaigns-ids=717740041) · [Цели счётчика](https://metrika.yandex.ru/goals?id=114158743) · [Рабочая касса](FAMILY_MENU_LIVE_20261218.md) · [Контракт аналитики](ANALYTICS_CONTRACT.md)
 
 ## Кампания включена
