@@ -4,6 +4,7 @@ import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclus
 import { familyCheckoutMode } from './family-checkout.js';
 import { recordFamilyConsent } from './family-web/attribution.mjs';
 import { countFamilyLink, editions } from './family-link-stats.js';
+import { setupFamilyDetails } from './family-details.js';
 
 const diagnostics=['notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
 const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',...diagnostics];
@@ -21,6 +22,7 @@ if(mode) {
     .run('family_web_since_'+mode,new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_site_diagnostics_since_'+mode,new Date().toISOString());
+  if(mode==='live')setupFamilyDetails(db);
 }
 export function setFamilyAdvertisingConsent(data) {
   if(mode!=='live' || familyCheckoutMode()!=='live')return false;

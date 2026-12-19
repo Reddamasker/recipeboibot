@@ -218,3 +218,12 @@
   #family-quiz .fq-bottom .fq-main{min-height:44px}
   #family-quiz .fq-bottom{padding-bottom:10px}
 }
+
+#family-feedback{font-family:inherit;color:#223a31;line-height:1.35;background:#fff;padding:14px 16px;text-align:left;border:1px solid #d5e0d6;border-radius:16px;box-sizing:border-box}
+body>#family-feedback{position:fixed;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));width:min(380px,100% - 28px);max-height:45dvh;overflow:auto;z-index:90;box-shadow:0 6px 36px #15271d25}
+#payment #family-feedback{margin-top:16px}
+#family-feedback strong{display:block;font-size:15px;margin-right:56px}
+#family-feedback div{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+#family-feedback button{background:#f0f5ef;color:#28543e;font:inherit;font-weight:600;font-size:13px;border:none;border-radius:11px;padding:8px 10px;min-height:36px;width:auto;cursor:pointer}
+#family-feedback .ff-dismiss{float:right;padding:0 2px;background:none;color:#55685d}
+#family-feedback button:hover{background:#e2edde}

@@ -20,6 +20,7 @@
     uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
+  try { if(typeof startFamilyDetails==='function')startFamilyDetails(visit,visible); }catch{}
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);

@@ -57,6 +57,16 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.match(terms.text,/mailto:damasker83@gmail.com/);
   assert.doesNotMatch(terms.text,/тестов|без списания/i);
 });
+test('anonymous step reports require the public origin and reject extra parameters without changing funnel counts',async()=>{
+  const url='/api/family-menu/steps',visit=randomUUID();
+  const data={visit,events:[{step:3,kind:'done',value:7800,seq:1,ms:3500,ago:12}],attempt:1,dropped:0};
+  assert.equal((await route(url,data,{origin:'https://other.invalid'})).status,403);
+  assert.equal((await route(url,{...data,excluded:['private']})).status,400);
+  assert.equal((await route(url,data)).status,200);
+  assert.equal((await route(url,{...data,attempt:2})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_quiz_steps WHERE visit=?').get(visit).n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_web_events WHERE visit=?').get(visit).n,0);
+});
 test('live site requires a same-origin checkout, explicit live mode and consent before issuing the local form',async()=>{
   const endpoint='/api/family-menu/checkout',catalog=(await route('/api/family-menu/catalog')).data;
   const engine=FamilyMenuEngine.withPrices(catalog),state=engine.generate(engine.fresh());

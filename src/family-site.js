@@ -8,6 +8,8 @@ import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
 import {familyCounter} from './family-web/direct.mjs';
+import {recordFamilyDetails} from './family-details.js';
+import {db} from './db.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 
@@ -39,7 +41,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','checkout','status','attribution']);
+const validMethods=new Set(['catalog','events','checkout','status','attribution','steps']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -102,8 +104,13 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
   if(api==='checkout')limit();
-  const data=await bodyJson(req,api==='checkout'?9000:1024);
+  const data=await bodyJson(req,api==='checkout'?9000:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='steps'){
+    if(mode!=='live')return reply(404,{error:'Не найдено'});
+    const ok=recordFamilyDetails(db,data);
+    return reply(ok?200:400,{ok});
+  }
   if(api==='attribution') {
     if(mode!=='live' || (!ads && data.allow!==false))return reply(404,{error:'Не найдено'});
     const ok=setFamilyAdvertisingConsent(data);
@@ -122,6 +129,6 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(data.consent!==true)bad('Подтвердите условия доступа');
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
-  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,
+  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
     adVisit:ads?data.adVisit:undefined,edition:mode==='live'?data.edition:undefined}));
 }

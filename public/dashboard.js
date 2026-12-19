@@ -21,7 +21,7 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
-function showLogin() { window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
+function showLogin() { insights.clear(); window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
 async function renderInterviews(data) {
   const panel=$('#dinner-interviews');
   if (!panel) return;
@@ -117,9 +117,260 @@ function renderPlacement(data) {
   $('#campaign-journey').hidden=Boolean(data.familyOnly);
   $('#family-shortcut').hidden=!family||Boolean(data.familyOnly);
   $('#family-report').hidden=!data.familyOnly;
+  if(!data.familyOnly)insights.clear();
   if(data.familyOnly)window.CampaignJourneyDashboard?.clear();
   else window.CampaignJourneyDashboard?.refresh(data,showLogin);
 }
+
+// Owner-only per-visit diagnostics. Do not retain response data after a filter change or logout.
+const insights=(()=>{
+  let revision=0,page=0,currentPeriod;
+  const filter=$('#fi-filter'),list=$('#fi-list'),status=$('#fi-status'),head=$('#family-insights');
+  const requested=new URL(location.href).searchParams.get('details');
+  let jump=!!requested;
+  if(requested&&[...filter.options].some(o=>o.value===requested))filter.value=requested;
+  const steps=['Магазины','Семья','Расписание','Бюджет','Вкусы и техника','Исключения','Запасы','Расчёт','Оплата'];
+  const choices={price:'Дорого',menu:'Не подошло меню',shop:'Нет магазина',app:'Не хочу в бот',technical:'Ошибка на сайте',
+    later:'Решу позже',exploring:'Просто смотрю',long:'Долго заполнять',payment:'Не смогли оплатить',other:'Другое'};
+  const names={view:'Открыли лендинг',quiz:'Начали анкету',calculated:'Увидели расчёт',checkout:'Начали оформление',
+    waiting:'Сайт ждёт подтверждения',redirect:'Переход в бот',cancel:'Закрытие формы или возврат без оплаты',
+    error:'Ошибка без уточнения',prices_error:'Не загрузились цены',menu_conflict:'Не хватает блюд для этих условий',
+    menu_error:'Не удалось собрать меню',unpriced:'Нет цены на всю корзину',store_error:'Не удалось сменить магазин',
+    checkout_error:'Ошибка при оформлении',status_error:'Не удалось проверить оплату',
+    notice_failed:'Не удалось записать выбор по Метрике',created:'Сайт вернул заказ',
+    returned:'Открыли страницу возврата',failed_return:'Вернулись без подтверждения оплаты',no_key:'Нет ключа заказа в этой вкладке',
+    expired:'Срок заказа истёк',timeout:'Подтверждение оплаты не пришло за время ожидания',paid_screen:'Сайт показал подтверждение оплаты',
+    storage_error:'Нет доступа к хранилищу вкладки',checkout_rejected:'Сайт отклонил параметры заказа',
+    checkout_network:'Ошибка соединения при оформлении',checkout_unavailable:'Касса или выдача временно недоступна',
+    checkout_limit:'Слишком много попыток',checkout_invalid:'Сайт не смог открыть переход к кассе',
+    checkout_timeout:'Истекло время запроса заказа',retry_pay:'Повторили переход к оплате',resume:'Вернулись к заказу',
+    terms_on:'Приняли условия',terms_off:'Сняли отметку об условиях'};
+  const blocked=['Магазин не выбран','','Нет дней или приёмов пищи','Некорректная сумма','Не выбрана техника','Не хватает подходящих блюд','Проверьте количество запасов'];
+  const provider={missing:'Операция пока не найдена. Касса могла открыться до подтверждения реквизитов. Причина неизвестна.',
+    started:'Операция начата, оплата не подтверждена.',cancelled:'Операция отменена или истекло время ожидания. Деньги не получены.',
+    hold:'Сумма зарезервирована.',processing:'Деньги получены, зачисление продолжается.',returned:'Средства возвращены покупателю.',
+    review:'Операция приостановлена для проверки.',success:'Робокасса подтверждает оплату. Если на сайте заказ не оплачен, требуется сверка.'};
+  const clock=(v,full=true)=>{
+    const t=new Date(Date.parse(v)+10800000).toISOString();
+    return (full?t.slice(8,10)+'.'+t.slice(5,7)+' · ':'')+t.slice(11,19);
+  };
+  const time=ms=>ms<1000?'< 1 с':(ms>=60000?Math.floor(ms/60000)+' мин ':'')+Math.floor(ms/1000)%60+' с';
+  const rub=c=>c==null?'нет суммы':(c/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
+  const messenger=v=>v==='max'?'MAX':'Telegram';
+  const source=v=>({budget:'Меню под бюджет',list:'Список покупок',campaign:'Ссылка кампании'})[v];
+  const short=k=>k.slice(0,7).toUpperCase();
+  function field(dl,name,value){
+    if(value!=null&&value!=='')dl.append(node('dt','',name),node('dd','',value));
+  }
+  function entry(out,at,text,warning=false){
+    if(!text)return;
+    const li=node('li',warning?'fi-warn':'');
+    const t=node('time','',clock(at,false));t.dateTime=at;t.title=clock(at);
+    li.append(t,node('span','',text));out.append(li);
+  }
+  function format(i,v,stores,brief=false){
+    if(v==null)return '';
+    if(i===0)return v.map(j=>stores[j]).join(', ')||'Нет выбранных магазинов';
+    if(i===1)return 'Взрослых '+v[0]+' · детей '+v[1];
+    if(i===2){
+      const parts=[],days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+      for(let j=0;j<3;j++){
+        const counts=days.map((d,k)=>v[k*3+j]?d+' × '+v[k*3+j]:null).filter(Boolean);
+        if(counts.length){
+          const regular=days.every((_,k)=>v[k*3+j]===(k<counts.length?v[j]:0));
+          const text=regular&&counts.length>1?'Пн–'+days[counts.length-1]+' × '+v[j]:counts.join(', ');
+          parts.push(['Завтраки','Обеды','Ужины'][j]+' — '+text);
+        }
+      }
+      const totals='Приёмов пищи '+v.filter(Boolean).length+' · порций '+v.reduce((a,b)=>a+b,0);
+      return brief?totals:[totals,...parts].join('\n');
+    }
+    if(i===3)return rub(v*100);
+    if(i===4){
+      const labels={stove:'плита',oven:'духовка',airfryer:'аэрогриль',multi:'мультиварка',microwave:'микроволновка',grill:'электрогриль',steam:'пароварка'};
+      return [{any:'На ваш вкус',quick:'Побыстрее',simple:'Попроще',variety:'Разнообразнее'}[v.style],...v.devices.map(d=>labels[d])].join(', ');
+    }
+    if(i===5||i===6)return 'Позиций '+v;
+    if(i===7)return stores[v.store]+' · '+(v.cost===null?'цены неполные':rub(v.cost));
+  }
+  function answers(dl,values,stores,edits=[]){
+    values?.forEach((v,i)=>field(dl,steps[i]+(edits[i]?' · черновик':''),format(i,v,stores)));
+    const cost=values?.[7]?.cost,limit=values?.[3];
+    if(cost!=null&&limit&&!edits[3]){
+      const delta=cost-limit*100;
+      field(dl,'К бюджету',delta===0?'Ровно по бюджету':(delta>0?'Выше на ':'Ниже на ')+rub(Math.abs(delta)));
+    }
+  }
+  function shell(key,at,title,caption,theme=''){
+    const box=node('details'),summary=node('summary');
+    box.dataset.card=key;
+    summary.append(node('small','',clock(at)+' · '+short(key)),node('strong',theme,title));
+    if(caption)summary.append(node('span','',caption));
+    box.append(summary);list.append(box);
+    return box;
+  }
+  function renderOrder(r,stores,run){
+    const text=r.claimed?'Меню получено':r.paid?'Оплачено, меню ещё не получено':r.expired?'Не оплачен · срок истёк':'Пока не оплачен';
+    const box=shell(r.key,r.at,text,messenger(r.platform)+' · '+rub(r.amount)+(r.handoff?' · переход к кассе отправлен':''),r.paid?'fi-good':'fi-warn');
+    const dl=node('dl');
+    field(dl,'Ссылка',source(r.edition)||'Без подтверждённой метки');
+    field(dl,'Визит',r.visit?short(r.visit):'Связь не установлена');
+    field(dl,'Страница перехода',r.handoff?clock(r.handoff)+' · отправок '+r.handoffs:r.handoffs==null?'Нет данных':'Отправка не зафиксирована');
+    field(dl,'Оплата',r.paid?clock(r.paid):'Подтверждения нет');
+    if(r.issued)field(dl,'Выдана ссылка',clock(r.issued));
+    if(r.claimed)field(dl,'Получено в боте',clock(r.claimed));
+    if(r.values){
+      const values=r.values.slice();
+      if(stores[r.store])values[7]={store:r.store,cost:r.basket};
+      answers(dl,values,stores);
+    }
+    box.append(dl);
+    if(!r.paid){
+      const btn=node('button','','Проверить в Робокассе'),note=node('p','','Отправка страницы перехода не подтверждает, что касса открылась.');
+      btn.type='button';
+      btn.onclick=async()=>{
+        btn.disabled=true;note.textContent='Проверяем статус…';
+        try{
+          const result=await api('family-payment','POST',{key:r.key});
+          if(run===revision)note.textContent=provider[result.status]||'Касса не вернула статус. Повторите позже.';
+        }catch(e){if(run===revision){if(e.status===401)showLogin();else note.textContent='Не удалось проверить статус. Повторите позже.';}}
+        finally{btn.disabled=false;}
+      };
+      box.append(btn,note);
+    }
+  }
+  function renderVisit(r,stores,since){
+    const values=[],edits=[],durations=[],timeline=[],events=new Set(r.events.map(e=>e.action));
+    let platform,reason,problem,stage,terms,final,latestStep,attempts=0,dropped=0;
+    const kinds=new Set(r.steps.map(e=>e.kind));
+    const precise=kinds.has('close')||kinds.has('failed_return');
+    for(const ev of r.events){
+      attempts+=ev.attempt>1?1:0;dropped=Math.max(dropped,ev.dropped);
+      if(ev.action==='cancel'&&precise||ev.action==='error'&&r.events.some(e=>e.action.endsWith('_error'))||
+          ev.action==='calculated'&&kinds.has('result')||ev.action==='checkout'&&kinds.has('submit'))continue;
+      if(names[ev.action])timeline.push({at:ev.at,text:names[ev.action]+(ev.ms!=null?' · за '+time(ev.ms):'')});
+    }
+    let lastStepAt=r.first;
+    for(const e of r.steps){
+      const {step:i,kind:k,value:v}=e;
+      attempts+=e.attempt>1?1:0;dropped=Math.max(dropped,e.dropped);
+      durations[i]=(durations[i]||0)+e.ms;
+      let text=names[k];
+      if(k==='open'){
+        if(i===0&&stage==='close'){values.length=0;edits.length=0;platform=null;terms=null;}
+        if(i<7){values[7]=null;terms=null;}
+        text='Открыли шаг «'+steps[i]+'»';
+      }
+      if(['done','change','result'].includes(k)){
+        values[i]=v;edits[i]=k==='change';
+        text=steps[i]+(edits[i]?' · изменили · ':' · ')+format(i,v,stores,true);
+      }
+      if(k==='terms_on'||k==='terms_off')terms=k==='terms_on';
+      if(k==='block')text=blocked[i];
+      if(k==='platform'||k==='submit'){
+        platform=messenger(v);text=(k==='submit'?'Нажали «Оплатить» · ':'Выбрали ')+platform;
+      }
+      if(k==='close')text='Закрыли на шаге «'+steps[i]+'»';
+      if(k==='reason'){reason=choices[v];text='Ответ посетителя · '+reason;}
+      if(k!=='reason'&&k!=='pause'){stage=k;latestStep=i;}
+      if(e.at>lastStepAt)lastStepAt=e.at;
+      if(text)timeline.push({at:lastStepAt,text});
+    }
+    timeline.sort((a,b)=>a.at.localeCompare(b.at));
+    const paid=r.orders.some(o=>o.paid);
+    const latest=timeline.at(-1)?.text;
+    const issues=timeline.filter(e=>Object.entries(names).some(([k,t])=>e.text===t&&
+      (k.includes('error')||['timeout','menu_conflict','unpriced','no_key','checkout_limit','checkout_invalid','checkout_rejected',
+      'checkout_network','checkout_unavailable','checkout_timeout'].includes(k)))||blocked.includes(e.text));
+    problem=issues.at(-1)?.text;
+    if(paid)final=r.orders.some(o=>o.claimed)?'Меню получено':'Оплата подтверждена';
+    else if(stage==='close')final='Закрыли · '+steps[latestStep];
+    else if(stage==='created')final='Заказ создан';
+    else if(stage==='failed_return')final='Возврат без оплаты';
+    else if(stage==='paid_screen'||events.has('redirect'))final='Переход к получению меню';
+    else if(stage==='block')final=blocked[latestStep];
+    else if(stage==='submit')final='Нажали «Оплатить»';
+    else if(stage==='result'||['platform','terms_on','terms_off'].includes(stage))final='Расчёт получен';
+    else if(latestStep!=null&&latestStep<7&&stage!=='open'&&stage!=='change'&&stage!=='done')final=latest;
+    else if(latestStep!=null&&latestStep<7&&!issues.some(e=>e.at===r.last))final=(r.inactive?'Последний шаг':'Шаг')+' · '+steps[latestStep];
+    else final=latest||'Нет данных о последнем шаге';
+    const caption=[reason?'Ответ · '+reason:null,values[1]?format(1,values[1],stores):null,
+      values[7]?format(7,values[7],stores):values[3]?'Бюджет '+format(3,values[3],stores):null,
+      platform,problem&&problem!==final?problem:null].filter(Boolean).join(' · ');
+    const box=shell(r.key,r.first,final,caption||'Последнее действие в '+clock(r.last,false),paid?'fi-good':r.issue||stage==='close'?'fi-warn':'');
+    if(reason)box.append(node('p','fi-feedback','Ответ посетителя — «'+reason+'»'));
+    const dl=node('dl');
+    field(dl,'Последнее действие',clock(r.last)+(r.inactive?' · нет действий от 30 мин':''));
+    const elapsed=r.events.find(e=>e.action==='calculated')?.ms;
+    if(elapsed!=null)field(dl,'До расчёта',time(elapsed));
+    field(dl,'Источник',source(r.edition)||'Не подтверждён для этого визита');
+    if(problem)field(dl,'Последняя проблема',problem);
+    if(platform)field(dl,'Мессенджер',platform);
+    if(terms!=null)field(dl,'Условия',terms?'Отмечены':'Отметку сняли');
+    if(r.orders.length)field(dl,'Заказы',r.orders.map(o=>short(o.order)+' · '+(o.paid?'оплачен':'пока без оплаты')).join('\n'));
+    else if(events.has('checkout')||stage==='created')field(dl,'Статус заказа','Нет связи с визитом. См. «Все заказы».');
+    answers(dl,values,stores,edits);
+    box.append(dl);
+    if(!r.steps.length)box.append(node('p','',r.first<since?'Этот визит начался до сбора подробностей. Сохранились только события.':'Ответы не зафиксированы.'));
+    const measured=durations.slice(0,8).map((v,i)=>v?steps[i]+' '+time(v):null).filter(Boolean);
+    if(measured.length)box.append(node('h4','','Время на видимых шагах'),node('p','',measured.join(' · ')));
+    box.append(node('h4','','Ход визита'));
+    const log=node('ol');
+    for(const ev of timeline)entry(log,ev.at,ev.text);
+    box.append(log);
+    if(attempts||dropped)box.append(node('p','','Событий с повторной отправкой '+attempts+' · потерь зафиксировано не менее '+dropped));
+  }
+  function clear(){
+    revision++;list.replaceChildren();$('#fi-pages').hidden=true;
+    $('#fi-count').textContent='';status.textContent='';$('#fi-help').textContent='';
+  }
+  async function refresh(next=0,preserve=false){
+    const same=preserve&&currentPeriod===report?.period;
+    const opened=same?[...list.querySelectorAll('details[open]')].map(d=>d.dataset.card):[];
+    currentPeriod=report?.period;
+    if(same)next=page;
+    clear();
+    if(!report?.familyOnly||$('#dashboard').hidden)return;
+    page=next;
+    const run=revision,edition=$('#family-edition').value;
+    for(const button of head.querySelectorAll('[data-fi]'))button.setAttribute('aria-pressed',String(filter.value===button.dataset.fi));
+    status.textContent='Загружаем подробности…';
+    try{
+      const data=await api('family-details?'+new URLSearchParams({filter:filter.value,period:report.period,edition,page}));
+      if(run!==revision||!report?.familyOnly)return;
+      if(!data)throw Error();
+      const {total,stores,visits,orders,pageSize,since}=data;
+      $('#fi-count').textContent=(orders?'Заказов ':'Визитов ')+number(total);
+      $('#fi-help').textContent=(orders?'Статус оплаты по серверному подтверждению. Без согласия заказ показан отдельно от визита.':
+        'Одна карточка на визит. Подробные шаги с '+clock(since)+' мск. '+
+        (edition==='all'?'Показан весь лендинг. ':'По объявлению видны только визиты с подтверждённой связью. ')+
+        (filter.value==='stopped'?'Включены закрытия, проблемы и паузы от 30 минут без известного успеха. ':'')+
+        'Пауза не означает отказ. Время учтено до последнего события на видимой вкладке.');
+      status.textContent=total?'':'За этот период совпадений нет.';
+      if(visits)for(const r of visits)renderVisit(r,stores,since);
+      if(orders)for(const r of orders)renderOrder(r,stores,run);
+      for(const row of list.children)if(opened.includes(row.dataset.card))row.open=true;
+      $('#fi-pages').hidden=total<=pageSize;
+      $('#fi-prev').disabled=!page;$('#fi-next').disabled=(page+1)*pageSize>=total;
+      $('#fi-page').textContent=(page+1)+' из '+Math.ceil(total/pageSize);
+      if(jump){jump=false;head.scrollIntoView({block:'start'});}
+    }catch(e){
+      if(run!==revision)return;
+      if(e.status===401)return showLogin();
+      status.textContent='Подробности временно недоступны. Обновите отчёт.';
+    }
+  }
+  $('#fi-shortcuts').addEventListener('click',e=>{
+    const v=e.target.closest('[data-fi]')?.dataset.fi;
+    if(v){filter.value=v;refresh();}
+  });
+  filter.addEventListener('change',()=>refresh());
+  for(const [id,n] of [['#fi-prev',-1],['#fi-next',1]])$(id).addEventListener('click',()=>{
+    void refresh(Math.max(0,page+n));head.scrollIntoView({block:'start'});
+  });
+  return {refresh,clear};
+})();
+
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
   const body=$('#family-steps'),spend=$('#family-spend');
@@ -154,6 +405,7 @@ function drawFamilyReport(data) {
 }
 async function renderFamilyReport(data) {
   drawFamilyReport(data);
+  void insights.refresh(0,true);
   if(!data.family)return;
   let result;
   try { result=await api('family-spend?period='+$('#family-period').value); }
@@ -436,14 +688,17 @@ $('#login-form').addEventListener('submit', async event => { event.preventDefaul
 $('#logout').addEventListener('click', async () => { try { await api('logout', 'POST', {}); showLogin(); } catch (error) { toast(error.message); } });
 $('#campaign').addEventListener('change', () => load()); $('#refresh').addEventListener('click', () => load(undefined, { sync: true }));
 $('#family-period').addEventListener('change',()=>load());
-$('#family-edition').addEventListener('change',()=>{if(report?.familyOnly)drawFamilyReport(report);});
+$('#family-edition').addEventListener('change',()=>{if(report?.familyOnly){drawFamilyReport(report);void insights.refresh();}});
 $('#add-campaign').addEventListener('click', addCampaign); $('#empty-add').addEventListener('click', addCampaign);
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 for (const [selector, endpoint, method, body] of [ ['#campaign-form', 'campaigns', 'POST', form => ({ slug: form.elements.slug.value.trim(), name: form.elements.name.value.trim() })], ['#stats-form', 'stats', 'PUT', form => ({ slug: form.elements.slug.value, impressions: Number(form.elements.impressions.value), reach: form.elements.reach.value === '' ? null : Number(form.elements.reach.value) })] ]) {
   $(selector).addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button[type="submit"]'); button.disabled = true; form.querySelector('.error').textContent = ''; try { const input = body(form), result = await api(endpoint, method, input); form.closest('dialog').close(); await load(input.slug); toast(endpoint === 'campaigns' ? 'Ссылка создана — скопируйте её в таблице размещений' : 'Статистика сохранена'); } catch (error) { if (error.status === 401) { form.closest('dialog').close(); showLogin(); } else form.querySelector('.error').textContent = error.message; } finally { button.disabled = false; } });
 }
 load(new URL(location.href).searchParams.get('campaign') || undefined);
-setInterval(() => { if ((report || mapOnly) && !document.hidden && !$('#dashboard').hidden) void load(); }, 60000);
+setInterval(() => {
+  if(report?.familyOnly&&$('#fi-list details[open]'))return;
+  if ((report || mapOnly) && !document.hidden && !$('#dashboard').hidden) void load();
+}, 60000);
 
 function renderProductAnalytics(data) {
   const select = $('#product-platform'), container = $('#product-metrics');

@@ -1,5 +1,5 @@
-// The questionnaire lives only in this dialog. No contacts or answers are stored
-// in the browser or sent to analytics. Checkout is owned by the hosting page.
+// Only the limited per-step fields below go to first-party diagnostics.
+// Stock and exclusions are counted. Never serialize the working form for analytics.
 (() => {
   'use strict';
   const sections=['Магазины','Семья','Расписание','Бюджет','Вкусы','Исключения','Запасы'];
@@ -58,6 +58,36 @@
     dialog.innerHTML=`<div class="fq-shell"><div class="fq-top"></div><div class="fq-body"></div><div class="fq-bottom"></div></div>`;
     document.body.append(dialog);
     const top=dialog.querySelector('.fq-top'), body=dialog.querySelector('.fq-body'), bottom=dialog.querySelector('.fq-bottom');
+    const detail=(kind,value)=>{try{window.familyDetail?.(step,kind,value);}catch{}};
+    function answer(){
+      switch(step){
+        case 0:return state.shops.slice();
+        case 1:return [adults,kids];
+        case 2:return state.counts.flat();
+        case 3:return state.limit;
+        case 4:return {style:state.style,devices:E.devices(state).slice()};
+        case 5:return state.excluded.length;
+        case 6:return Object.keys(state.home).length;
+        case 7:return {store:generated.store,cost:E.basket(generated).cost};
+      }
+    }
+    let measured=false,observed='';
+    function showStep(){
+      if(!window.familyDetail||!dialog.open||document.visibilityState!=='visible'||!dialog.getClientRects().length)return;
+      if(!measured){measured=true;detail('open');}
+      if(step===7){
+        const el=body.querySelector('[data-family-result]'),rect=el?.getBoundingClientRect();
+        if(rect&&rect.bottom>0&&rect.top<innerHeight&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible'){
+          const value=answer(),tag=JSON.stringify(value);
+          if(observed!==tag){observed=tag;detail('result',value);}
+        }
+      }
+    }
+    const observe=()=>{try{showStep();}catch{}};
+    if(window.familyDetail){
+      document.addEventListener('visibilitychange',observe);
+      body.addEventListener('scroll',observe,{passive:true});
+    }
 
     function shops(){
       const preview=state.shops.length?E.basket(state,state.store):null;
@@ -66,6 +96,7 @@
           <div><small>${label(family(),'человек','человека','человек')} · пример недели</small><strong>${sample}</strong>
           <span>${preview&&!preview.missing?E.stores[state.store]+' · ':''}${O.schedule(state.counts)}</span></div></div>`+
         title('Где покупаете продукты?','Выберите одну или несколько сетей. Покажем стоимость там, где есть цены на всю корзину.')+
+        (live?'<p class="fq-fine">Для улучшения подбора сохраняем шаги и параметры анкеты на 30 дней. <a href="/privacy.html#family-steps" target="_blank" rel="noopener noreferrer">Какие данные</a></p>':'')+
         `<div class="fq-between"><strong aria-live="polite">Выбрано ${state.shops.length} из ${E.stores.length}</strong><button type="button" class="fq-link" data-fq="all">${state.shops.length===E.stores.length?'Снять выбор':'Выбрать все'}</button></div>
         <div class="fq-stores">${E.stores.map((name,i)=>{
           const a=availability[i], warning=!a.found?(a.stale?'Устарели':'Нет цен'):general(i)?'Общие цены':'';
@@ -216,6 +247,7 @@
       if(reset) body.querySelector('h2').focus({preventScroll:true});
       else if(focus) [...dialog.querySelectorAll('[data-fq]')].find(el=>el.dataset.fq===focus)?.focus({preventScroll:true});
       body.scrollTop=offset;
+      if(window.familyDetail){observe();requestAnimationFrame(observe);}
       if(step===7&&!calculated){
         calculated=true;
         track('calculated');
@@ -227,10 +259,18 @@
       alert.hidden=!message;
     }
     function go(n){
+      if(window.familyDetail){
+        if(n===step+1&&step<7)detail('done',answer());
+        else detail('pause');
+        measured=false;
+        observed='';
+      }
       step=n;
       render();
     }
     function next(){
+      if((step===0&&!state.shops.length)||(step===2&&!countMeals())||(step===3&&!validBudget())||
+        (step===4&&!E.validDevices(E.devices(state))))detail('block');
       if(step===0&&!state.shops.length) return error('Выберите хотя бы один магазин.');
       if(step===2&&!countMeals()) return error('Оставьте хотя бы один день и один приём пищи.');
       if(step===3&&!validBudget()) return error('Введите целую сумму от 1 до 999 999 ₽.');
@@ -238,6 +278,7 @@
       if(step===5){
         const missing=E.unavailableMeals(state);
         if(missing.length){
+          detail('block');
           track('menu_conflict');
           error('Не хватает блюд для этих приёмов пищи ('+missing.join(', ').toLowerCase()+'). Можно изменить технику или расписание. Исключения сохранятся.');
           bottom.querySelector('[role=alert]').insertAdjacentHTML('beforeend',
@@ -248,6 +289,7 @@
       if(step===6){
         const invalid=[...body.querySelectorAll('input')].find(input=>!input.validity.valid);
         if(invalid){
+          detail('block');
           invalid.closest('details').open=true;
           invalid.focus();
           return error('Введите целое число от 0 до '+invalid.max+'.');
@@ -271,6 +313,7 @@
       if(paying||paid||step!==7||!consent?.checked||!generated||E.basket(generated).missing)return;
       error();
       paying=true;
+      detail('submit',platform);
       const button=bottom.querySelector('[data-fq=pay]');
       dialog.setAttribute('aria-busy','true');
       for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=true;
@@ -329,6 +372,7 @@
         case 'platform':
           if(key!=='telegram'&&!(key==='max'&&prices.maxAvailable===true))return;
           platform=key;
+          detail('platform',key);
           for(const el of body.querySelectorAll('[data-fq^="platform:"]'))el.setAttribute('aria-pressed',String(el===button));
           return;
         case 'avoid':
@@ -340,6 +384,7 @@
       if(!state.shops.includes(state.store)) state.store=state.shops[0]??6;
       updateCounts();
       render(false);
+      detail('edit',answer);
     });
     dialog.addEventListener('input',e=>{
       if(paying)return;
@@ -349,10 +394,14 @@
         state.limit=el.valueAsNumber;
         if(el.id==='fq-range')body.querySelector('#fq-limit').value=el.value;
         budgetUpdate();
+        if(validBudget())detail('edit',answer);
+        else detail('discard');
       }else if(el.dataset.stock){
         if(el.valueAsNumber>0&&el.validity.valid)state.home[el.dataset.stock]=el.valueAsNumber*Number(el.dataset.factor||1);
         else delete state.home[el.dataset.stock];
+        detail('edit',answer);
       }else if(el.id==='fq-consent'){
+        detail(el.checked?'terms_on':'terms_off');
         bottom.querySelector('[data-fq=pay]').disabled=!el.checked;
       }
     });
@@ -375,6 +424,8 @@
     });
     dialog.addEventListener('cancel',e=>{if(paying)e.preventDefault();});
     dialog.addEventListener('close',()=>{
+      if(window.familyDetail)document.removeEventListener('visibilitychange',observe);
+      if(!paid)detail('close');
       try { window.familyAdvertising?.place(null); } catch {}
       if(!paid)track('cancel');
       dialog.remove();

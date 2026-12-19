@@ -67,6 +67,8 @@ import { taggedStartSnapshot } from './tagged-bot-starts.js';
 import { landingStartOutcomes } from './landing-start-outcomes.js';
 import { collectionAd, collectionStats } from './my-recipes-campaign.js';
 import { familyAd, familySpend } from './family-dashboard.js';
+import { familyDetailsReport, inspectFamilyPayment } from './family-detail-report.js';
+import { familyFormSent } from './family-details.js';
 import { familyLinkReport, familyPeriod } from './family-link-stats.js';
 import { menuSnapshot, menuReport } from './menu-intents.js';
 import { offerReport } from './offer-comparison.js';
@@ -789,6 +791,7 @@ async function handleRequest(request, response) {
       // Charge only the static Mini App bundles to this bucket, never API calls.
       const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
       if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
+      else if(request.method==='POST'&&url.pathname==='/api/family-menu/steps')rateLimit('family-steps:'+clientIp(request),90);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname.startsWith('/family-menu') || url.pathname.startsWith('/api/family-menu/')) {
         if (await familySiteRoute(request,response,url,{json,bodyJson,limit:()=>rateLimit('family-checkout:'+clientIp(request),10)})) return;
@@ -969,6 +972,15 @@ async function handleRequest(request, response) {
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
         const familyEnabled=mainSite && familyCheckoutMode()==='live';
+        if(familyEnabled && request.method==='GET' && url.pathname==='/api/dashboard/family-details'){
+          return json(response,200,familyDetailsReport(db,url.searchParams));
+        }
+        if(familyEnabled && request.method==='POST' && url.pathname==='/api/dashboard/family-payment'){
+          rateLimit('family-payment-read:'+clientIp(request),12);
+          const input=await bodyJson(request,256);
+          const result=await inspectFamilyPayment(db,input?.key);
+          return result?json(response,200,result):json(response,404,{error:'Заказ недоступен'});
+        }
         if(request.method==='GET' && url.pathname==='/api/dashboard/family-spend' && familyEnabled){
           const {from,to}=familyPeriod(url.searchParams.get('period'),Date.now());
           return json(response,200,{from,to,stats:await familySpend(from,to)});
@@ -1127,7 +1139,13 @@ async function handleRequest(request, response) {
         return response.end(acknowledgement);
       }
       const paymentStart = url.pathname.match(/^\/payment\/start\/([0-9a-f-]{36})$/i);
-      if (request.method === 'GET' && paymentStart) return htmlResponse(response, 200, paymentRedirectDocument(paymentStart[1]), { paymentForm: true });
+      if (request.method === 'GET' && paymentStart) {
+        const document=paymentRedirectDocument(paymentStart[1]);
+        if(familyCheckoutMode()==='live')response.once('finish',()=>{
+          if(response.statusCode===200)try{familyFormSent(db,paymentStart[1]);}catch{console.warn('family_handoff_metric_failed');}
+        });
+        return htmlResponse(response, 200, document, { paymentForm: true });
+      }
       if (request.method === 'GET' && url.pathname === '/payment/success') return htmlResponse(response, 200, paymentReturnDocument('success', url.searchParams.get('order')));
       if (request.method === 'GET' && url.pathname === '/payment/fail') return htmlResponse(response, 200, paymentReturnDocument('fail', url.searchParams.get('order')));
       if (request.method === 'GET' && /^\/dinner-images\/[0-9a-f-]{36}$/i.test(url.pathname)) {

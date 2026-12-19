@@ -10,14 +10,16 @@
     (o.platform===undefined||o.platform==='telegram'||o.platform==='max') && (live||local||sandbox);
   const base='/api/family-menu/', prefix='fw-checkout:';
   const track=name=>window.familyTrack?.(name);
+  const detail=(name,value)=>{try{window.familyDetail?.(8,name,value);}catch{}};
   let generation=0, opening=false;
   async function request(path,data) {
     const response=await fetch(path,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000),
       ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
-    if(!response.ok)throw Error('Сервис временно недоступен. Попробуйте ещё раз.');
+    if(!response.ok)throw Object.assign(Error('Сервис временно недоступен. Попробуйте ещё раз.'),{status:response.status});
     return response.json();
   }
   function panel(title,message,buttons) {
+    detail('reset');
     $('#pay-title').textContent=title;
     $('#pay-message').textContent=message;
     $('#pay-actions').replaceChildren();
@@ -37,6 +39,7 @@
   }
   function close() {
     generation++;
+    detail('reset');
     history.replaceState(null,'','/family-menu/');
     pay.close();
   }
@@ -73,6 +76,7 @@
     try{
       const checkoutKey=uuid.test(id)&&sessionStorage.getItem(prefix+id);
       if(!/^[a-f0-9]{64}$/.test(checkoutKey)) {
+        detail('no_key');
         panel('Откройте вкладку с заказом','Проверить оплату можно в той же вкладке, где вы начали заказ.'+(live?' Если она закрыта, напишите на damasker83@gmail.com. Повторно платить не нужно.':''),[back]);
         return;
       }
@@ -85,9 +89,11 @@
       let result=await status();
       if(run!==generation)return;
       if(result.status==='pending' && failed) {
+        detail('failed_return');
         track('cancel');
         panel('Оплата не завершена','Меню пока не передано в бот. Если деньги списались, проверьте статус. Повторно платить не нужно.',
-          [['Вернуться к оплате',()=>local?resume(id,false,true):location.assign('/payment/start/'+id)],['Проверить статус',()=>resume(id)],back]);
+          [['Вернуться к оплате',()=>{detail('retry_pay');return local?resume(id,false,true):location.assign('/payment/start/'+id);}],['Проверить статус',()=>resume(id)],back]);
+        detail('ask',pay.querySelector('.inside'));
         return;
       }
       if(result.status==='pending'&&simulate&&local&&result.mode==='preview'){
@@ -108,8 +114,9 @@
         }
       }
       if(run!==generation)return;
-      if(['paid','claimed'].includes(result.status))return await continuePaid(result,id,run);
-      if(result.status==='expired')return panel('Срок заказа истёк','Чтобы обновить цены, составьте меню ещё раз.',[back]);
+      if(['paid','claimed'].includes(result.status)){detail('paid_screen');return await continuePaid(result,id,run);}
+      if(result.status==='expired'){detail('expired');return panel('Срок заказа истёк','Чтобы обновить цены, составьте меню ещё раз.',[back]);}
+      detail('timeout');
       panel('Пока нет подтверждения','Если платёж прошёл, повторная оплата не нужна. Вернитесь к проверке чуть позже.',[['Проверить статус',()=>resume(id)],back]);
     }catch{if(generation===run)fail(id);}
   }
@@ -124,6 +131,7 @@
           key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
           previous=value;
         }
+        let stage='storage_error';
         try {
           sessionStorage.setItem(prefix+'probe','ok');
           sessionStorage.removeItem(prefix+'probe');
@@ -131,12 +139,17 @@
           const basketCost=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf)).basket(data.state).cost;
           let adVisit,edition;
           if(live)try{edition=window.familyLinkEdition?.();adVisit=window.familyAdvertising?.visit();}catch{}
+          stage='checkout_network';
           const order=await request(base+'checkout',{...data,basketCost,checkoutKey:key,
             ...(live?{checkoutMode:'live',adVisit,edition}:{})});
+          stage='checkout_invalid';
           if(!validOrder(order,order?.id)||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
+          detail('created');
+          stage='storage_error';
           sessionStorage.setItem(prefix+order.id,key);
           sessionStorage.setItem(prefix+'latest',order.id);
           setRecovery();
+          stage='checkout_invalid';
           if((live||sandbox)&&order.status==='pending') {
             if(order.paymentUrl!==location.origin+'/payment/start/'+order.id)throw Error('Неверный адрес кассы');
             location.assign(order.paymentUrl);
@@ -145,7 +158,9 @@
           if(!local&&order.status==='pending')throw Error('Нет кассы');
           history.replaceState(null,'','/family-menu/?return='+order.id);
           setTimeout(()=>resume(order.id,false,true),0);
-        }catch{
+        }catch(reason){
+          detail(reason?.status===429?'checkout_limit':reason?.status>=500?'checkout_unavailable':
+            reason?.status>=400?'checkout_rejected':reason?.name==='TimeoutError'?'checkout_timeout':stage);
           track('checkout_error');
           track('error');
           throw Error('Не удалось открыть оплату. Проверьте соединение и разрешите хранение данных в этой вкладке. Попробуйте ещё раз.');
@@ -155,6 +170,7 @@
   }
   document.querySelectorAll('[data-start-quiz]').forEach(button=>button.addEventListener('click',async()=>{
     if(opening)return;
+    detail('reset');
     opening=true;
     button.setAttribute('aria-busy','true');
     let stage='prices_error';
@@ -175,14 +191,14 @@
     try {
       const id=sessionStorage.getItem(prefix+'latest');
       button.hidden=!uuid.test(id)||!sessionStorage.getItem(prefix+id);
-      button.onclick=()=>resume(id);
+      button.onclick=()=>{detail('resume');return resume(id);};
     }catch{button.hidden=true;}
   }
   function returned(){
     if(!(live||sandbox||local))return;
     setRecovery();
     const query=new URLSearchParams(location.search);
-    if(query.has('return'))void resume(query.get('return'),query.get('failed')==='1');
+    if(query.has('return')){detail('returned');void resume(query.get('return'),query.get('failed')==='1');}
   }
   window.addEventListener('pageshow',e=>{if(e.persisted)returned();});
   returned();

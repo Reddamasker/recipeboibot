@@ -48,7 +48,7 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
     text('../../public/family-store-marks.js'),text('marks.js'),text('page.js'),
     ads?'try {\n'+familyAdsConstants()+text('ads.js')+'\n} catch {}':'',
-    live?familyEditionScript():'',online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
+    live?familyEditionScript()+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');
   return page.replace('{{script}}',()=>scripts);
 }

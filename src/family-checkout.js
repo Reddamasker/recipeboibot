@@ -7,6 +7,7 @@ import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
 import { setupFamilyAttribution, linkFamilyVisit } from './family-web/attribution.mjs';
 import { setupFamilyLinks, recordOrderEdition } from './family-link-stats.js';
+import { recordFamilyBasket } from './family-details.js';
 
 // All three databases use a single merchant. Preserve every existing test
 // invoice in [900B, 1T) and reserve a separate, lower range for live orders.
@@ -116,7 +117,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, edition} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, edition, basketCost} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -150,6 +151,10 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
             : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
       if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
+      if (live) {
+        try { recordFamilyBasket(db,id,basketCost,at); }
+        catch { console.warn('family_basket_metric_failed'); }
+      }
       if (live && edition) {
         try { recordOrderEdition(db,id,edition,at); }
         catch { console.warn('family_order_edition_failed'); }
