@@ -1,3 +1,4 @@
+import { bundlePaths, requiredFiles } from '../scripts/release-bundle.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -174,7 +175,12 @@ test('every deployment uses the shared policy only after confirmed readiness and
     assert.match(source, /recipeboibot-docker-deploy\.lock/);
     if (!file.includes('max')) {
       const wrapper = fs.readFileSync(file.includes('test') ? 'scripts/deploy-test.js' : 'scripts/deploy.js', 'utf8');
-      for (const dependency of ['deploy/retention.sh', 'deploy/backup.sh']) assert.ok(wrapper.includes(`'${dependency}'`), `${file} must ship ${dependency}`);
+      assert.match(wrapper, /createBundle\(revision, archive\)/);
+      assert.ok(bundlePaths.includes('deploy'));
+      for (const dependency of ['deploy/retention.sh', 'deploy/backup.sh']) {
+        assert.ok(requiredFiles.includes(dependency));
+        if (!file.includes('test')) assert.ok(wrapper.includes("'"+dependency+"'"));
+      }
     }
   }
 });
@@ -253,7 +259,11 @@ test('retention is scheduled independently from successful releases with the sha
   assert.match(fs.readFileSync('deploy/enable-monitor.sh','utf8'),/enable --now recipeboibot-retention.timer/);
   for(const file of ['scripts/deploy.js','scripts/deploy-test.js']) {
     const source=fs.readFileSync(file,'utf8');
-    for(const suffix of ['service','timer']) assert.ok(source.includes(`'deploy/recipeboibot-retention.${suffix}'`));
+    for(const suffix of ['service','timer']) {
+      const dependency = 'deploy/recipeboibot-retention.' + suffix;
+      assert.ok(requiredFiles.includes(dependency));
+      if (!file.includes('test')) assert.ok(source.includes("'"+dependency+"'"));
+    }
   }
 });
 

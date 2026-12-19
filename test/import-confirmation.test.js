@@ -18,7 +18,7 @@ if (!platform) {
   for (const name of ['telegram', 'max']) test('saved link survives notification failures: ' + name, () => {
     const env = { ...process.env, IMPORT_CONFIRMATION_PLATFORM: name };
     delete env.NODE_TEST_CONTEXT;
-    const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
+    const run = spawnSync(process.execPath, ['--import', './scripts/fixtures/max-virtual-time.mjs', fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /confirmation checks passed/);
   });

@@ -234,7 +234,7 @@ for (const platform of ['telegram','max']) test('AI interview · '+platform+' ·
   const dir=fs.mkdtempSync(join(tmpdir(),'interviews-test-'));
   try {
     const script='import assert from "node:assert/strict";\nawait ('+exercise.toString()+')('+JSON.stringify(platform)+','+JSON.stringify(join(dir,'db.sqlite'))+');';
-    const result=spawnSync(process.execPath,['--input-type=module'],{input:script,encoding:'utf8',timeout:30000});
+    const result=spawnSync(process.execPath,['--import', './scripts/fixtures/max-virtual-time.mjs', '--input-type=module'],{input:script,encoding:'utf8',timeout:30000});
     assert.equal(result.status,0,result.stderr||result.stdout);
   } finally { fs.rmSync(dir,{force:true,recursive:true}); }
 });

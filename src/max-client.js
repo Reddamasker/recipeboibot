@@ -2,7 +2,8 @@ import { config } from './config.js';
 import { maxStore } from './max-store.js';
 import { MaxApiError, rememberMaxError, assertMaxDeliveryAvailable } from './max-api-error.js';
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { maxClock } from './max-clock.js';
+
 const htmlEntity = (match, entity) => {
   const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
   if (named[entity]) return named[entity];
@@ -50,7 +51,7 @@ export function maxKeyboard(markup, username) {
   return buttons.length ? [{ type: 'inline_keyboard', payload: { buttons } }] : [];
 }
 
-export function createMaxClient(settings, { fetchImpl = fetch, store = maxStore, sleep = wait, now = Date.now } = {}) {
+export function createMaxClient(settings, { fetchImpl = fetch, store = maxStore, sleep = maxClock.sleep, now = maxClock.now } = {}) {
   const origin = new URL(settings.maxApiOrigin || 'https://platform-api2.max.ru');
   if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== '/' || origin.hostname !== 'platform-api2.max.ru' || origin.port) throw new Error('Invalid MAX API origin');
   const limiter = new Map();

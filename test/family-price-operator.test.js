@@ -1,3 +1,4 @@
+import { bundlePaths, requiredFiles } from '../scripts/release-bundle.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
@@ -11,8 +12,8 @@ import {catalogTools} from '../scripts/samokat-catalog.mjs';
 
 test('test release ships the supplemental price operator used by the isolated suite',async()=>{
   const wrapper=await readFile(new URL('../scripts/deploy-test.js',import.meta.url),'utf8');
-  const archive=wrapper.slice(wrapper.indexOf("['archive'"),wrapper.indexOf('const hash = createHash'));
-  assert.ok(archive.includes("'deploy/family-extra.mjs'")||archive.includes("'deploy'"));
+  assert.ok(wrapper.includes('createBundle(revision, archive)'));
+  assert.ok(bundlePaths.includes('deploy') && requiredFiles.includes('deploy/family-extra.mjs'));
 });
 
 test('daily supplemental prices are test-only, atomic and cannot postpone another scheduled refresh',async t=>{

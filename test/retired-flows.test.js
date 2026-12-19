@@ -107,7 +107,7 @@ db.close();
 for(const platform of ['telegram','max'])test(`${platform}: retire old entry, cached APIs and welcome; preserve current import entry and measured save reminder`,()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'retired-flows-'));
  try{
-  const result=spawnSync(process.execPath,['--input-type=module','-e',probe],{encoding:'utf8',timeout:60000,env:{...process.env,DATABASE_PATH:path.join(dir,'test.sqlite'),BOT_PLATFORM:platform,TELEGRAM_BOT_TOKEN:'123:test',MAX_BOT_TOKEN:'max-test',MAX_BOT_USERNAME:'recipe_test_bot',TELEGRAM_POLLING:'false',TEST_CONTOUR:'false',LEGACY_RECIPE_FLOWS_ENABLED:'',LEGACY_DINNER_NOTIFICATIONS_ENABLED:'true',CHAT_RECIPE_GENERATION_ENABLED:'true',APP_URL:'https://recipes.example.test',DINNER_LLM_ENABLED:'false',DINNER_IMAGES_ENABLED:'false',OPENAI_API_KEY:'unused'}});
+  const result=spawnSync(process.execPath,['--import', './scripts/fixtures/max-virtual-time.mjs', '--input-type=module','-e',probe],{encoding:'utf8',timeout:60000,env:{...process.env,DATABASE_PATH:path.join(dir,'test.sqlite'),BOT_PLATFORM:platform,TELEGRAM_BOT_TOKEN:'123:test',MAX_BOT_TOKEN:'max-test',MAX_BOT_USERNAME:'recipe_test_bot',TELEGRAM_POLLING:'false',TEST_CONTOUR:'false',LEGACY_RECIPE_FLOWS_ENABLED:'',LEGACY_DINNER_NOTIFICATIONS_ENABLED:'true',CHAT_RECIPE_GENERATION_ENABLED:'true',APP_URL:'https://recipes.example.test',DINNER_LLM_ENABLED:'false',DINNER_IMAGES_ENABLED:'false',OPENAI_API_KEY:'unused'}});
   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

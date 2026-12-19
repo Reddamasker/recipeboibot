@@ -259,3 +259,18 @@ test('MAX persisted inbox and ownership survive closing and reopening SQLite', (
   assert.equal(store.claim().eventId, queued.eventId);
   database.close();
 });
+
+test('MAX default clock enforces real spacing and FIFO for simultaneous calls without a network', async () => {
+  const { store, database } = fresh();
+  const calls = [];
+  try {
+    const client = createMaxClient({ maxToken: 'fixture' }, { store, fetchImpl: async (url, options) => {
+      calls.push({ text: JSON.parse(options.body).text, at: performance.now() });
+      return { ok: true, status: 200, json: async () => ({ message: sentMessage }) };
+    } });
+    await Promise.all(['first', 'second'].map(text => client.chatCall('sendMessage', { chat_id: 'max:17', text })));
+    assert.deepEqual(calls.map(c => c.text), ['first', 'second']);
+    // Allow scheduler/clock resolution jitter. Exact logical delay is checked above.
+    assert.ok(calls[1].at - calls[0].at >= 515, 'default MAX transport skipped the wall-clock delay');
+  } finally { database.close(); }
+});

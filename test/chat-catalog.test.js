@@ -159,7 +159,7 @@ async function chatFixture() {
 for(const platform of ['telegram','max'])test(platform+' private chat finds dishes before import, guards callbacks, search ownership and trial access',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dish-query-'));
   try{
-    const child=spawnSync(process.execPath,['--input-type=module','-e','await ('+chatFixture.toString()+')()'],{encoding:'utf8',timeout:60000,
+    const child=spawnSync(process.execPath,['--import', './scripts/fixtures/max-virtual-time.mjs', '--input-type=module','-e','await ('+chatFixture.toString()+')()'],{encoding:'utf8',timeout:60000,
       env:{...process.env,DATABASE_PATH:path.join(dir,'bot.sqlite'),BOT_PLATFORM:platform,TELEGRAM_BOT_TOKEN:'123:fixture',MAX_BOT_TOKEN:'max-fixture',MAX_BOT_USERNAME:'test_bot',TELEGRAM_POLLING:'false',TEST_CONTOUR:'false',LEGACY_RECIPE_FLOWS_ENABLED:'false',APP_URL:'https://recipes.example.test',DINNER_LLM_ENABLED:'false',DINNER_IMAGES_ENABLED:'false',OPENAI_API_KEY:'unused'}});
     assert.equal(child.status,0,child.stderr||child.error?.message);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}

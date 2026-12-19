@@ -4,6 +4,13 @@ set -euo pipefail
 umask 077
 mode=${1:?Missing mode}
 payment_flag=${5:-}
+shared=false
+verified_image=
+proof=/opt/recipeboibot-test/deploy/verified-image.sh
+if [[ "$mode" = --apply && "$payment_flag" = --shared ]]; then
+  shared=true
+  payment_flag=
+fi
 [[ -z "$payment_flag" || ( "$mode" = --apply && "$payment_flag" = --enable-payments ) ]] || { echo 'Payment activation requires --apply --enable-payments' >&2; exit 2; }
 [[ $# -le 5 ]] || exit 2
 root=/opt/recipeboibot-max
@@ -101,6 +108,7 @@ release=${3:?Missing archive checksum}
 expected_tree=${4:?Missing source checksum}
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$release" =~ ^[0-9a-f]{64}$ && "$expected_tree" =~ ^[0-9a-f]{64}$ ]] || exit 2
 archive="/root/recipeboibot-max-release-$release.tgz"
+if [[ "$shared" = true ]]; then archive="/root/recipeboibot-test-release-$release.tgz"; fi
 secret_file="/root/recipeboibot-max-release-$release.env"
 payment_candidate="$root/.env.max-payment-candidate"
 payment_docker_env="$root/.env.max-payment-validation"
@@ -112,6 +120,11 @@ exec 8>/tmp/recipeboibot-docker-deploy.lock
 flock -n 8 || { echo 'Another Docker deployment is running' >&2; exit 1; }
 check_tools
 if [ -f "$root/deploy/storage.py" ]; then python3 "$root/deploy/storage.py" preflight max; fi
+if [[ "$shared" = true ]]; then
+  printf '%s  %s\n' "$release" "$archive" | sha256sum -c -
+  verified_image=$(bash "$proof" max "$revision" "$release" "$expected_tree")
+  [[ -n "$verified_image" ]]
+fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 previous="$image:before-max-$stamp"
 nginx_created=false
@@ -231,10 +244,15 @@ visit('src');visit('public');print(h.hexdigest())
 PY
 )
 [[ "$tree_hash" = "$expected_tree" ]] || { echo 'Archived shared source differs from committed local source' >&2; false; }
-docker compose -f compose.max.yaml build app
-# No production secrets, data volumes or network are exposed to server tests.
-docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/deploy/landing/offers:/app/landing/offers:ro" -v "$PWD/deploy/landing/my-recipes:/app/landing/my-recipes:ro" "$image:latest" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
-tail -n 10 "backups/tests-$stamp.log"
+if [[ "$shared" = true ]]; then
+  docker tag "$verified_image" "$image:latest"
+  echo "Promoting verified image: $verified_image"
+else
+  docker compose -f compose.max.yaml build app
+  # No production secrets, data volumes or network are exposed to server tests.
+  docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/deploy/landing/offers:/app/landing/offers:ro" -v "$PWD/deploy/landing/my-recipes:/app/landing/my-recipes:ro" "$image:latest" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
+  tail -n 10 "backups/tests-$stamp.log"
+fi
 
 # Read-only MAX identity probe, using verified extra trust only in this container.
 test -f deploy/max-ca-bundle.pem
@@ -344,6 +362,9 @@ runtime_tree=$(runtime_hash)
 [[ "$runtime_tree" = "$expected_tree" ]]
 docker exec "$container" node --input-type=module -e 'import {DatabaseSync} from "node:sqlite";const db=new DatabaseSync("/app/data/recipes.sqlite",{readOnly:true});if(db.prepare("PRAGMA integrity_check").get().integrity_check!=="ok"||db.prepare("PRAGMA foreign_key_check").all().length)process.exit(1);db.close();'
 python3 deploy/video-worker.py recipeboibot-max
+if [[ "$shared" = true ]]; then
+  bash "$proof" recipeboibot-max "$revision" "$release" "$expected_tree" "$verified_image"
+fi
 printf '%s\n' "$revision" > DEPLOYED_REVISION
 printf '%s\n' "$release" > DEPLOYED_ARCHIVE_SHA256
 printf '%s\n' "$expected_tree" > DEPLOYED_SOURCE_SHA256

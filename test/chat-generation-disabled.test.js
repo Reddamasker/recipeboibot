@@ -18,7 +18,7 @@ test('chat generation defaults off only in test; each platform supports an expli
 });
 
 for (const platform of ['telegram', 'max']) test(`${platform}: blocked chat requests never reach AI; collection and analytics survive`, () => {
-  const result = spawnSync(process.execPath, ['scripts/check-chat-generation-policy.mjs'], {
+  const result = spawnSync(process.execPath, ['--import', './scripts/fixtures/max-virtual-time.mjs', 'scripts/check-chat-generation-policy.mjs'], {
     encoding: 'utf8', timeout: 60000, env: { ...process.env, BOT_PLATFORM: platform }
   });
   assert.equal(result.status, 0, result.stderr + result.stdout);

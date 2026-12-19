@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 if (!process.env.MULTIPHOTO_PLATFORM) {
   for (const platform of ['telegram', 'max']) test('multi-photo HTTP, chat, retries and analytics: ' + platform, () => {
     const env = { ...process.env, MULTIPHOTO_PLATFORM: platform }; delete env.NODE_TEST_CONTEXT;
-    const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
+    const result = spawnSync(process.execPath, ['--import', './scripts/fixtures/max-virtual-time.mjs', '--test', '--test-concurrency=1', fileURLToPath(import.meta.url)], { encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /tests 11/, result.stdout);
   });
