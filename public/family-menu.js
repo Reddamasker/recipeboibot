@@ -45,7 +45,7 @@
     const date = i => dates[i].toLocaleDateString('ru-RU', { day:'numeric', month:'long', timeZone:'UTC' });
     return (dates[0].getUTCMonth() === dates[6].getUTCMonth() ? dates[0].getUTCDate() : date(0)) + '–' + date(6);
   }
-  function mount(main, { me, esc, ico, num, leave, prices, access }) {
+  function mount(main, { me, esc, ico, num, leave, prices, access, unified }) {
     const E = engine.withPrices(prices);
     // Keep an unrelated local draft intact. Subsequent visits to this purchase
     // retain the edits and checkmarks made in this tab.
@@ -60,14 +60,21 @@
       if(valid(current,0,3))slot=current;
     }catch{}
     const storageKey=i=>rootKey&&bundle?rootKey+':w'+i:rootKey;
+    if(unified && bundle)slot=unified.slot;
     let draftKey=storageKey(slot);
     function originalWeek(i){
       return {state:copy(receipt.initial(i)),adults:access.payload.adults,kids:access.payload.kids,week:firstMonday+i*604800000,checked:[]};
     }
-    const saved = (draftKey && restore(draftKey)) || (bundle?originalWeek(slot):paid ? access.payload : null);
-    let st = saved?.state || E.fresh(), adults = saved?.adults ?? 2, kids = saved?.kids ?? 1;
-    let week = saved?.week ?? nextMonday(), checked = new Set(saved?.checked);
+    const original=bundle?originalWeek(slot):paid?access.payload:null;
+    const local=draftKey&&restore(draftKey);
+    const saved=unified ? unified.value || (local?.week===unified.week?local:null) || original : local||original;
+    const defaults=saved||unified?.settings;
+    let st = defaults?copy(defaults.state):E.fresh(), adults=defaults?.adults??2, kids=defaults?.kids??1;
+    let week = unified?.week ?? saved?.week ?? nextMonday(), checked = new Set(saved?.checked);
+    let planned=!!saved;
+    if(unified&&!planned)st.home={};
     let page = saved ? 'week' : 'setup', step = 0, day = 0, meal = 0, trip = 0, seed = 0;
+    if(unified){page=unified.page;trip=unified.trip??0;}
     let editing = null, undo = null, error = '', target = null, beforeDetail = 0, busy = false;
     let planFlow = null, swapFlow = null, storageFailed = false;
     const A = window.FamilyMenuAnalytics;
@@ -124,6 +131,7 @@
       st = value.state; adults = value.adults; kids = value.kids; week = value.week; checked = new Set(value.checked);
     }
     function remember() {
+      if(unified){unified.save(snapshot());return;}
       try {
         if (!draftKey) throw new Error();
         sessionStorage.setItem(draftKey, JSON.stringify(snapshot())); storageFailed = false;
@@ -142,7 +150,15 @@
     };
     function header() {
       if (page === 'recipe') return '';
-      const heading = ({swap:'Замена блюда',offer:'Семейный доступ',groceries:'Список покупок',budget:'Бюджет недели'})[page] || 'Семейное меню';
+      if(unified && page==='week')return `<header class="fm-header mp-header"><h1>Меню</h1>
+        <div class="um-week-tools">${planned?button('redo',art('refresh'),'fm-round','aria-label="Подобрать другое меню"'):''}
+        <button class="fm-round" data-review="plan-settings" aria-label="Действия с меню">${ico('more')}</button></div></header>
+        <div class="um-calendar"><button data-review="previous-week" aria-label="Предыдущая неделя">${ico('left')}</button>
+        <strong class="fm-range">${range(week)}</strong><button data-review="next-week" aria-label="Следующая неделя">${ico('chevron')}</button></div>`;
+      if(unified && page==='groceries')return `<header class="fm-header">${button('back',ico('left'),'fm-round','aria-label="К меню"')}<h1>Покупки</h1>
+        <button class="fm-round" data-review="shopping-share" aria-label="Поделиться списком" ${!planned&&!unified.count?'disabled':''}>${ico('share')}</button>
+        <button class="fm-round" data-review="shopping-more" aria-label="Ещё действия">${ico('more')}</button></header>`;
+      const heading = ({swap:'Замена блюда',offer:'Семейный доступ',groceries:'Список покупок',budget:'Бюджет недели'})[page] || (unified?'Настройки меню':'Семейное меню');
       const back = page === 'week' || page === 'setup' && !step && !editing ? 'К моему меню' : 'Назад';
       const action = page === 'week' ? button('redo',art('refresh'),'fm-round','aria-label="Подобрать другое меню"')
         : page === 'setup' && editing ? button('cancel','Отмена','fm-text') : '<span></span>';
@@ -318,30 +334,48 @@
         ${button('swap',art('swap'),'fm-swap',`${key} title="Заменить блюдо" aria-label="Заменить — ${fullDays[index]}, ${menus[j]}"`)}</article>`;
     }
     function offerLink() {
+      if(unified)return '';
       if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>';
       return st.shops.length>=2 && chosenBaskets().every(b=>!b.missing && !b.empty && b.required>0)
         ? button('offer','<span><strong>Семейный доступ</strong><small>349 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
+    function daysMarkup(dates,shares){
+      return dates.map((date,index)=>{
+        const personal=unified?.day(date)||'';
+        const cards=planned?st.plan[index].map((id,j)=>st.counts[index][j]?mealRow(id,j,st.counts[index][j],index,shares?.[index][j]):'').join(''):'';
+        return `<section class="fm-day-group" data-group="${index}">
+          ${unified?'<div class="um-day-title">':''}<h2 tabindex="-1"><span>${fullDays[index]} · ${date.getUTCDate()}</span></h2>
+          ${unified?`<button data-review="plan-add" data-date="${date.toISOString().slice(0,10)}" aria-label="Добавить на ${fullDays[index].toLowerCase()}">${ico('plus')}</button></div>`:''}
+          <div class="fm-dishes">${cards}${personal}${!cards&&!personal?`<p class="fm-day-free">${unified?'Нет блюд': 'В этот день дома не едим'}</p>`:''}</div>
+        </section>`;
+      }).join('');
+    }
     function weekView() {
+      if(unified&&!planned){
+        const dates=weekDates(week);
+        return `<div class="fm-overview">${button('edit','<span>Бюджет</span><strong>Указать</strong><small>На неделю</small>','fm-money')}
+          ${button('groceries',`<span>${num(unified.count,['продукт','продукта','продуктов'])}</span><strong>Покупки</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
+          <button data-fm="edit" class="um-start">${ico('magic')}Составить меню на неделю</button>
+          <button data-review="plan-add" class="um-add">${ico('plus')}Добавить блюдо или заметку</button>
+          ${daysMarkup(dates)}`;
+      }
       const dates = weekDates(week), b = currentBasket(), shares = sharesFor(b);
       const balance = b.missing ? null : st.limit*100-b.cost;
-      const active = b.rows.filter(r=>r.remaining>0).length;
+      const active = b.rows.filter(r=>r.remaining>0).length+(unified?.count||0);
       const budget = b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Не все цены известны</small>` :
-        `<span>Бюджет</span><strong>${qty(st.limit,'₽')}</strong>
+        `<span>Бюджет</span><strong>${unified?price(b.cost):qty(st.limit,'₽')}</strong>${unified?`<small>из ${qty(st.limit,'₽')}</small>`:''}
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
       return storePills() +
         `${scopeNote()}<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
         ${button('groceries',`<span>${num(active,['продукт','продукта','продуктов'])}</span><strong>Список покупок</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
+        ${unified?.additional?'<p class="fm-fine um-coverage">В бюджете учтены только блюда из расчёта. Дополнительные продукты без цены.</p>':''}
         <p class="fm-hint">${O.diversity(st)} · ${O.schedule(st.counts)}</p>
         <div class="fm-week-note"><span>${caption()}</span>
         ${button('calendar',ico('calendar')+'Выбрать день'+ico('down'),'fm-calendar-button','aria-expanded="false" aria-controls="fm-weekdays"')}</div>
         <div id="fm-weekdays" class="fm-days" hidden>${dates.map((date,i)=>button('day',`<small>${days[i]}</small><strong>${date.getUTCDate()}</strong>`,'',
           `data-i="${i}" aria-label="${fullDays[i]}, ${date.getUTCDate()}"`)).join('')}</div>` +
-        st.plan.map((row,index)=>`<section class="fm-day-group" data-group="${index}">
-          <h2 tabindex="-1"><span>${fullDays[index]} · ${dates[index].getUTCDate()}</span></h2>
-          <div class="fm-dishes">${row.map((id,j)=>st.counts[index][j]?mealRow(id,j,st.counts[index][j],index,shares?.[index][j]):'').join('') || '<p class="fm-day-free">В этот день дома не едим</p>'}</div>
-        </section>`).join('') + offerLink();
+        daysMarkup(dates,shares) + offerLink();
     }
     function budgetView() {
       const b = currentBasket(), rec = receipt?null:E.pickDinner(st), shares = sharesFor(b);
@@ -431,7 +465,13 @@
         </details></article>`;
     }
     function shopping() {
+      if(unified&&!planned)return (unified.count?'':'<p class="fm-info">Добавь продукты кнопкой «+» или составь меню на неделю.</p>')+unified.extra();
       const b = currentBasket();
+      if(unified)unified.share([0,1].map(part=>[part?'К пятнице':'Сейчас',...b.rows.filter(r=>part?r.next:r.first).map(r=>{
+        const pack=r.packs?.[part]||r.pack, amount=part?r.next:r.first;
+        const label=pack?.size?amount+' × '+qty(pack.size,items[r.k].unit):qty(amount,items[r.k].unit);
+        return stores[r.locations?.[part]??st.store]+' · '+items[r.k].name+' — '+label+(checked.has(purchaseId(r,part))?' (куплено)':'');
+      })].join('\n')).join('\n\n'));
       const rows = b.rows.filter(r=>trip ? r.next : r.first);
       const done = rows.filter(r=>checked.has(purchaseId(r,trip))).length;
       const atHome = b.rows.filter(r=>r.used);
@@ -449,7 +489,7 @@
         }).join('')}
         ${atHome.length ? `<details class="fm-details" data-open="home"><summary>Уже есть дома${ico('down')}</summary>
         ${atHome.map(r=>`<p>${esc(items[r.k].name)} · ${qty(r.used,items[r.k].unit)}</p>`).join('')}</details>` : ''}
-        ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}`;
+        ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}${unified?.extra()||''}`;
     }
     function offer() {
       return cover() + question('349 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
@@ -462,6 +502,7 @@
         const nav = [['week',ico('calendar'),'Меню'], ['budget',art('budget'),'Бюджет'],
           ['groceries',ico('basket'),'Покупки'], ['edit',ico('settings'),'Настройки']];
         const revert = page==='week' && undo ? `<div class="fm-undo" role="status"><span>${esc(undo.label)}</span>${button('undo','Отменить','fm-text')}</div>` : '';
+        if(unified)return `<div class="um-status"><p role="alert" ${error?'':'hidden'}>${esc(error)}</p>${revert}</div>`;
         return `<footer class="fm-dock"><p role="alert" ${error?'':'hidden'}>${esc(error)}</p>${revert}<nav aria-label="Семейное меню">${
           nav.map(([name,icon,label])=>button(name,icon+`<span>${label}</span>`,'',name===page?'aria-current="page"':'')).join('')
         }</nav></footer>`;
@@ -480,7 +521,9 @@
       const markup = (['week','budget','groceries'].includes(page)?weekPicker():'')+
         ({setup,week:weekView,recipe,swap,groceries:shopping,budget:budgetView,offer})[page]();
       main.dataset.page = page;
+      if(unified)main.classList.toggle('mp-view',page==='week');
       main.innerHTML = header() + `<section class="fm-panel">${markup}${storageFailed ? '<p class="fm-fine">Браузер не сохранил эту неделю. Она доступна до закрытия страницы.</p>':''}</section>` + footer();
+      if(unified)unified.drawn(page,trip);
         if (page==='budget' && st.shops.length>2) {
           const options = main.querySelector('.fm-store-options');
           const active = options?.querySelector?.('[aria-pressed=true]');
@@ -517,7 +560,7 @@
       try {
         const previous = redo ? snapshot() : editing;
         const next = E.recommend(copy(st),redo?++seed:0);
-        st = next; page = 'week'; day = Math.max(0,st.counts.findIndex(row=>row.some(Boolean)));
+        st = next; planned=true; page = 'week'; day = Math.max(0,st.counts.findIndex(row=>row.some(Boolean)));
         if (previous) undo = { value:previous, label:'Меню обновлено' };
         editing = null; trip = 0;
         remember(); draw();
@@ -543,6 +586,7 @@
     function cancelSetup() {
       closePlan();
       if (!editing) return leave();
+      if(unified?.cameFromProfile)return leave();
       apply(editing); editing = null; page = returnSettings; draw();
       if (page==='week') window.scrollTo(0,weekScroll);
     }
@@ -553,6 +597,7 @@
         step--; draw(); return;
       }
       if (page==='week') {
+        if (unified && main.querySelector('#fm-weekdays')?.hidden!==false)return;
         if (main.querySelector('#fm-weekdays')?.hidden===false) return toggleCalendar(false);
         return leave();
       }
@@ -625,6 +670,7 @@
       const {fm,field,key} = el.dataset, i = Number(el.dataset.i);
       switch(fm) {
         case 'paid-week': case 'restore-week': {
+          if(unified && fm==='paid-week'){if(bundle&&valid(i,0,3)&&i!==slot)unified.choose(i);return;}
           if(!bundle||!['week','budget','groceries'].includes(page))return;
           if(fm==='paid-week'){
             if(!valid(i,0,3)||slot===i)return;
@@ -696,6 +742,7 @@
           break;
         }
         case 'edit':
+          if(unified&&!planned){editing=null;return beginSetup();}
           returnSettings=page;
           if (page==='week') weekScroll=window.scrollY;
           editing=snapshot();return beginSetup();
@@ -776,6 +823,7 @@
       main.querySelector(`select[data-day="${el.dataset.day}"][data-meal="${el.dataset.meal}"]`)?.focus({preventScroll:true});
     }
     function onKey(event) {
+      if(unified && document.querySelector('dialog[open]'))return;
       if (event.key==='Escape') {event.preventDefault();back();}
       if (event.key==='Enter' && event.target.id==='fm-limit') {event.preventDefault();nextStep();}
     }
@@ -785,7 +833,12 @@
     document.addEventListener('keydown',onKey);
     const native = window.RecipePlatform?.sdk?.BackButton;
     try { native?.onClick?.(back); native?.show?.(); } catch { /* Older clients keep the inline button. */ }
-    if (saved) draw(); else beginSetup();
+    if(unified){
+      if(!unified.value&&local?.week===week)unified.save(snapshot());
+      if(page==='setup'){editing=planned?snapshot():null;beginSetup();}
+      else if(page==='groceries'&&unified.opening){page='week';openSection('groceries');}
+      else draw();
+    }else if (saved) draw(); else beginSetup();
     return () => {
       closePlan();
       closeSwap();

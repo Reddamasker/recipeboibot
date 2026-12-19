@@ -5818,6 +5818,10 @@ async function boot() {
       replace: true,
       historyState: launchRoute.entry==='social' && launchParams.get('entry')==='social' ? history.state || {} : {}
     });
+    else if (state.me.testContour && state.me.platform==='telegram' && !launchParams.has('recipe') && !launchParams.has('entry') &&
+      (!launchParams.has('view') || launchParams.get('view')==='menu' || launchParams.get('view')==='collection' && launchParams.get('v')==='production-1')) {
+      setRoute({view:'meal-plan'},{replace:true});
+    }
     else if (state.me.platform === 'max' && state.me.chatStarted === false && !launchParams.has('recipe') && (!launchParams.has('view') || ['menu', 'dinner'].includes(launchParams.get('view')))) setRoute({ view: 'collection' }, { replace: true });
     const welcome = window.RecipeReview?.beginWelcome(new URLSearchParams(location.search));
     window.miniProbe?.('profile-loaded');

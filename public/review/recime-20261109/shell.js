@@ -83,7 +83,7 @@
     return value;
   }
   function applyWorkspace(value){if(!ui.workspace||value.version>=ui.workspace.version)ui.workspace=value;ui.workspaceError='';}
-  function redrawWorkspace(){if(!root.classList.contains('review-shell'))return;({collection:recipesPage,'meal-plan':planner,groceries,discover})[ui.section]?.();}
+  function redrawWorkspace(){if(!root.classList.contains('review-shell')||ui.loadingMenu?.isConnected)return;({collection:recipesPage,'meal-plan':planner,groceries,discover})[ui.section]?.();}
   async function ensureWorkspace(force=false){
     if(ui.workspaceLoading){if(!force)return ui.workspaceLoading;await ui.workspaceLoading.catch(()=>{});return ensureWorkspace(true);}
     if(ui.workspace&&!force)return ui.workspace;
@@ -259,6 +259,10 @@
         }
         const data = await response.json().catch(()=>null);
         if (!response.ok) throw new Error(data?.error || 'Не удалось подобрать блюда. Повтори попытку.');
+        if(oneMenu() && calendar().ready && weekStart===dateKey(dayList()[0])){
+          const dinners=calendar().dinners;
+          for(const [i,day] of data.days.entries())if(dinners[i]&&!day.occupied){day.occupied=true;day.existingTitle=dinners[i];}
+        }
         return data;
       },
       ready:()=>{ if (!flow || flow.failed) flow = flowFor('plan.apply'); },
@@ -382,10 +386,10 @@
       if (group.title) lines.unshift(group.title);
       return lines.join('\n');
     });
-    return ['Список покупок', ...sections].join('\n\n');
+    return ['Список покупок', ...(oneMenu()&&ui.familyShare?[ui.familyShare]:[]), ...sections].join('\n\n');
   }
   async function shareGroceries(){
-    if(!ui.workspace?.groceries.items.length)return;
+    if(!ui.workspace?.groceries.items.length&&!(oneMenu()&&ui.familyShare))return;
     const text=groceryShareText(),flow=workspaceInteraction('groceries_share');
     if(navigator.share){try{await navigator.share({title:'Список покупок',text});workspaceInteractionEvent(flow,'handed_off');return;}catch(error){if(error.name==='AbortError'){workspaceInteractionEvent(flow,'cancelled');return;}}}
     try{await navigator.clipboard.writeText(text);const message='Список скопирован';toast(message);const until=Date.now()+3500;const observe=()=>{if(workspaceToastVisible(message))workspaceInteractionEvent(flow,'copied');else if(Date.now()<until&&toastEl.textContent===message)setTimeout(()=>requestAnimationFrame(observe),50);};requestAnimationFrame(observe);}
@@ -417,8 +421,94 @@
   const num=(n,forms)=>`${n} ${forms[n%100>=11&&n%100<=14?2:n%10===1?0:n%10>=2&&n%10<=4?1:2]}`;
   const button=(action,label,name,cls='r-action',extra='')=>`<button type="button" class="${cls}" data-review="${action}" ${extra}>${name?ico(name):''}<span>${esc(label)}</span>${cls.includes('r-action')?ico('chevron'):''}</button>`;
   function dayList(){const now=new Date(),date=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));const weekday=(date.getUTCDay()+6)%7;date.setUTCDate(date.getUTCDate()-weekday+ui.week*7);return Array.from({length:7},(_,i)=>new Date(date.getTime()+i*86400000));}
-  function navigation(){return `<nav class="r-nav" aria-label="Разделы приложения">${[['collection','Рецепты','bookmark'],['meal-plan','Меню','calendar'],['groceries','Покупки','basket'],['discover','Подобрать','compass']].map(([v,t,i])=>`<button type="button" data-review-view="${v}" aria-current="${ui.section===v?'page':'false'}">${ico(i)}<span>${t}</span></button>`).join('')}</nav>`;}
-  function setMarkup(content,step='other'){ui.disposePlanner?.();ui.disposePlanner=null;root.classList.add('review-shell');root.dataset.analyticsStep=step;root.innerHTML=content+navigation();window.__miniRendered=true;
+  const oneMenu=()=>state.me?.testContour===true && state.me?.platform==='telegram';
+  function calendar(){
+    return ui.calendar??=window.UnifiedMenu.create({api});
+  }
+  function showMenuProfile(){
+    const account=calendar(), access=account.access, flow=window.FamilyMenuAnalytics?.start('profile');
+    const info=access?'Доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'}):'Тестовый доступ';
+    ui.section='profile';ui.navigation=null;
+    setMarkup(title('Профиль')+`<main class="um-profile">
+      <div class="um-person">${ico('user')}<div><h2>${esc(state.me.displayName||'Мой профиль')}</h2><p>Telegram</p></div></div>
+      <h2>Меню на неделю</h2>
+      <div class="um-group">
+        ${button('menu-edit','Семья и предпочтения','settings')}
+        <p>Магазины, порции, бюджет, техника, исключения и запасы</p>
+        <div class="um-access">${ico('calendar')}<span>${info}</span></div>
+      </div>
+      <h2>Аккаунт</h2><div class="um-group">
+        ${state.payment?.available||state.payment?.trial?button('menu-billing','Личная подписка и оплата','book'):''}
+        ${button('profile','Настройки аккаунта','user')}
+        ${button('menu-feedback','Обратная связь','share')}
+      </div><div data-menu-sync role="status" hidden></div></main>`);
+    account.shown(root.querySelector('.um-person'));
+    window.FamilyMenuAnalytics?.visible(flow,root.querySelector('.um-person'));
+  }
+  function mountWeek(page,requireOrder=false){
+    const c=calendar();
+    if(!c.ready||!ui.workspace){
+      const section=page==='profile'?'profile':page==='groceries'?'groceries':'meal-plan';
+      ui.section=section;
+      setMarkup('<main class="um-loading" role="status">Загружаем меню…</main>');
+      const target=root.querySelector('.um-loading');
+      ui.loadingMenu=target;
+      return Promise.all([c.ready?null:c.load(),ensureWorkspace()]).then(()=>{
+        if(target.isConnected){ui.loadingMenu=null;mountWeek(page,requireOrder);}
+      }).catch(()=>{
+        if(target.isConnected){
+          ui.loadingMenu=null;
+          target.innerHTML='Не удалось загрузить меню. <button data-review="retry-menu">Повторить</button>';
+        }
+      });
+    }
+    if(requireOrder&&!c.access){
+      ui.section='meal-plan';
+      return setMarkup('<main class="um-loading">Не удалось открыть оплаченное меню. Проверь аккаунт и срок доступа.<button data-review="retry-menu">Повторить</button></main>');
+    }
+    if(ui.weekChosen)c.offset=ui.week;
+    else {ui.week=c.offset;ui.weekChosen=true;}
+    if(page==='profile')return showMenuProfile();
+    ui.section=page==='groceries'?'groceries':'meal-plan';
+    const inOrder=c.access && c.slot>=0 && c.slot<(c.access.payload.bundle?4:1);
+    const extras=ui.workspace.groceries;
+    const entries=plannedEntries();
+    const apiOptions={
+      opening:!root.querySelector('.um[data-page="'+page+'"]'),page,week:c.week,slot:c.slot,trip:ui.trip,settings:c.settings,value:c.value,save:c.save,
+      choose:i=>{ui.week+=i-c.slot;ui.trip=0;mountWeek(ui.menuPage);resetPageScroll();},
+      count:extras.items.length,additional:extras.items.length>0||entries.some(r=>r.kind!=='note'),cameFromProfile:page==='setup'&&ui.fromProfile,
+      share:text=>{ui.familyShare=text;},
+      day:date=>MealPlanReference.entriesForDay(entries.filter(row=>row.date===dateKey(date))),
+      extra:()=>GroceriesReference.render({...extras,embedded:true,recipesCollapsed:Boolean(ui.groceryCollapsed),sortMode:ui.grocerySort||'aisle'}),
+      drawn:(name,trip)=>{
+        ui.disposePlanner?.();ui.disposePlanner=null;
+        ui.trip=trip;ui.menuPage=name;
+        ui.section=name==='groceries'?'groceries':name==='week'?'meal-plan':'menu-detail';
+        if(name==='week'){ui.disposePlanner=MealPlanReference.mount(root);ui.fromProfile=false;}
+        const here=new URLSearchParams(location.search);
+        if(['week','groceries'].includes(name)&&here.get('view')!==ui.section)setRoute({view:ui.section},{replace:true});
+        if(name==='week' && !ui.goalWeekVisible && here.get('entry')==='week'){
+          ui.goalWeekVisible=true;window.RecipeAnalytics?.observe(root.querySelector('.mp-header h1'),'screen_view','goal_week');
+        }
+        if(name==='week'||name==='groceries'){
+          c.shown(root.querySelector('.fm-header'));
+          observeWorkspace();
+        }
+        try{const native=window.RecipePlatform?.sdk?.BackButton;if(name==='week')native?.hide?.();else native?.show?.();}catch{}
+      }
+    };
+    ui.familyShare='';
+    setMarkup(`<main class="fm um" aria-label="Меню и покупки"></main>${workspaceNotice()}<div data-menu-sync role="status" hidden></div>`);
+    const main=root.querySelector('.um');
+    ui.disposeFamily=window.FamilyMenu.mount(main,{me:state.me,esc,ico,num,prices:c.prices,access:inOrder?c.access:null,unified:apiOptions,
+      leave:()=>{setRoute({view:ui.fromProfile?'profile':'meal-plan'},{replace:true});ui.fromProfile=false;void render();}});
+  }
+  function navigation(){
+    const tabs=oneMenu()?[['meal-plan','Меню','calendar'],['collection','Рецепты','bookmark'],['discover','Подобрать','compass'],['profile','Профиль','user']]:[['collection','Рецепты','bookmark'],['meal-plan','Меню','calendar'],['groceries','Покупки','basket'],['discover','Подобрать','compass']];
+    const active=oneMenu()&&['groceries','menu-detail'].includes(ui.section)?'meal-plan':ui.section;
+    return `<nav class="r-nav" aria-label="Разделы приложения">${tabs.map(([v,t,i])=>`<button type="button" data-review-view="${v}" aria-current="${active===v?'page':'false'}">${ico(i)}<span>${t}</span></button>`).join('')}</nav>`;
+  }
+  function setMarkup(content,step='other'){ui.disposeFamily?.();ui.disposeFamily=null;ui.disposePlanner?.();ui.disposePlanner=null;root.classList.add('review-shell');root.dataset.analyticsStep=step;root.innerHTML=content+navigation();window.__miniRendered=true;
     const query=new URLSearchParams(location.search);
     if(ui.welcome && ui.welcome.view===ui.section && query.get('entry')===ui.welcome.entry){
       root.querySelector('main')?.insertAdjacentHTML('beforebegin','<button type="button" class="r-plain r-welcome-change" data-review="welcome-change">Выбрать другую задачу</button>');
@@ -426,7 +516,7 @@
     if(query.get('entry')==='welcome' && query.get('view')===ui.section && ['collection','discover'].includes(ui.section)){
       try{window.RecipeAnalytics?.observe(root.querySelector('header')||root.querySelector('main'),'screen_view','welcome_'+ui.section);}catch{}
     }
-    if(ui.section==='meal-plan' && query.get('view')==='meal-plan' && query.get('entry')==='week' && !query.has('recipe')){
+    if(!oneMenu() && ui.section==='meal-plan' && query.get('view')==='meal-plan' && query.get('entry')==='week' && !query.has('recipe')){
       window.RecipeAnalytics?.observe(root.querySelector('.mp-header h1'),'screen_view','goal_week');
     }
   }
@@ -492,10 +582,11 @@
   }
   function recipesPage(){
     ui.section='collection';if(typeof watchLibraryJobs==='function')watchLibraryJobs(refreshImportRows);const book=books().find(item=>item.key===ui.book);
-    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"')+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">Изменить</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+('<div data-import-jobs>'+state.jobs.map(job=>jobCard(job)).join('')+recentlyImported()+'</div>')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
+    setMarkup('<header class="r-header"><button class="r-logo" data-review-view="collection" aria-label="Твои рецепты">Рецепты</button>'+(oneMenu()?'':button('profile','Профиль','user','r-round r-profile','aria-label="Профиль"'))+'</header><div class="r-librarytabs" role="tablist" aria-label="Личная коллекция"><button role="tab" aria-selected="'+(ui.tab==='books')+'" data-review="tab" data-tab="books">Подборки</button><button role="tab" aria-selected="'+(ui.tab==='all')+'" data-review="tab" data-tab="all">Все рецепты</button></div><main class="r-library">'+workspaceNotice()+(ui.book?'<div class="r-breadcrumb"><button class="r-plain" data-review="all-books" aria-label="Все подборки">'+ico('left')+'</button><span>'+esc(book?.name||'Подборка недоступна')+'</span>'+(book?.id?'<button class="r-plain" data-review="manage-book" aria-label="Изменить подборку">Изменить</button>':'')+'</div>':'')+'<div class="r-searchbar">'+searchField('r-library-search',ui.query,'Найти рецепт')+'<div class="r-search-tools"><button class="r-plain" data-review="sort" aria-label="Сортировать по названию" aria-pressed="'+ui.sort+'">'+ico('sort')+'</button><button class="r-plain" data-review="layout" aria-label="'+(ui.list?'Показать плиткой':'Показать списком')+'">'+ico(ui.list?'grid':'list')+'</button></div></div>'+('<div data-import-jobs>'+state.jobs.map(job=>jobCard(job)).join('')+recentlyImported()+'</div>')+collectionOnboarding()+'<div id="r-library-items" class="'+(ui.list?'r-list':'r-grid')+'">'+libraryItems()+'</div></main><button class="r-fab" data-review="import" aria-label="Добавить рецепт">'+ico('plus')+'</button>','collection');
     workspaceStarted();
   }
   function planner(){
+    if(oneMenu())return mountWeek('week');
     ui.section='meal-plan';const dates=dayList(),entries=plannedEntries(),fmt=date=>date.toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
     if(ui.planTipDismissed===undefined){try{ui.planTipDismissed=localStorage.getItem('recipe-menu-swipe-tip:'+state.me.id)==='hidden';}catch{ui.planTipDismissed=false;}}
     const days=dates.map(day=>({key:dateKey(day),weekday:day.toLocaleDateString('ru-RU',{weekday:'long',timeZone:'UTC'}),dateLabel:day.toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'}),isToday:dateKey(day)===localDate()}));
@@ -504,6 +595,7 @@
     setMarkup(content.replace('<p class="mp-sr-only"',workspaceNotice()+'<p class="mp-sr-only"'));ui.disposePlanner=MealPlanReference.mount(root);workspaceStarted();
   }
   function groceries(){
+    if(oneMenu())return mountWeek('groceries');
     ui.section='groceries';
     setMarkup(GroceriesReference.render({items:ui.workspace?.groceries.items||[],sources:ui.workspace?.groceries.sources||[],loading:!ui.workspace,noticeHtml:workspaceNotice(),recipesCollapsed:Boolean(ui.groceryCollapsed),sortMode:ui.grocerySort||'aisle'}));
     workspaceStarted();
@@ -1139,6 +1231,10 @@
       ui.chatFlow=null;ui.chatRetry=null;
     }
     const visit=beginWelcome(params);
+    if(oneMenu() && ['profile','family-menu','menu-setup'].includes(view)){
+      if(view==='family-menu')ui.weekChosen=false;
+      return mountWeek(view==='profile'?'profile':view==='menu-setup'?'setup':'week',view==='family-menu'&&params.get('entry')==='family');
+    }
     if(view==='family-menu'){
       const maxFamily=state.me?.platform==='max';
       if (!state.me?.testContour && !state.me?.familyAccess && params.get('entry')!=='family') {
@@ -1179,7 +1275,7 @@
         return socialWelcome();
       }
       if(visit.entry==='draft'){
-        planner();
+        await planner();
         if(!visit.opened){visit.opened=true;autoPlan(visit);}
       }else{
         discover();
@@ -1219,8 +1315,8 @@
       }
       return;
     }
-    if(view==='import-errors'){return window.ImportFailuresView.render(root,api,()=>{setRoute({view:'collection'});void render();});}window.ImportFailuresView?.clear();root.classList.remove('import-failures');if(view==='menu'){params.set('view','collection');setRoute(Object.fromEntries(params),{replace:true});view='collection';}ui.detailRevision++;if(['meal-plan','groceries','discover'].includes(view)){({ 'meal-plan':planner,groceries,discover })[view]();const recipeId=new URLSearchParams(location.search).get('recipe');if(recipeId)await openRecipe(recipeId,false);return;}if(['collection',null,''].includes(view)){await oldRender();return;}root.classList.remove('review-shell');await oldRender();};
-  root.addEventListener('click',async event=>{const el=event.target.closest('button,a[data-review]');if(!el||!root.contains(el)||!root.classList.contains('review-shell'))return;if(el.dataset.reviewView){ui.book=null;ui.query='';ui.detailRevision++;ui.navigation=null;setRoute({view:el.dataset.reviewView});await render();resetPageScroll();if(el.dataset.reviewView!=='discover'&&!ui.saving&&!ui.uncertain)void ensureWorkspace(true).catch(()=>{});return}const a=el.dataset.review;if(!a)return;try{switch(a){
+    if(view==='import-errors'){return window.ImportFailuresView.render(root,api,()=>{setRoute({view:'collection'});void render();});}window.ImportFailuresView?.clear();root.classList.remove('import-failures');if(view==='menu'){params.set('view','collection');setRoute(Object.fromEntries(params),{replace:true});view='collection';}ui.detailRevision++;if(['meal-plan','groceries','discover'].includes(view)){await ({ 'meal-plan':planner,groceries,discover })[view]();const recipeId=new URLSearchParams(location.search).get('recipe');if(recipeId)await openRecipe(recipeId,false);return;}if(['collection',null,''].includes(view)){await oldRender();return;}root.classList.remove('review-shell');await oldRender();};
+  root.addEventListener('click',async event=>{const el=event.target.closest('button,a[data-review]');if(!el||!root.contains(el)||!root.classList.contains('review-shell'))return;if(el.dataset.reviewView){ui.book=null;ui.query='';ui.detailRevision++;ui.navigation=null;setRoute({view:el.dataset.reviewView});await render();resetPageScroll();if(el.dataset.reviewView!=='discover'&&el.dataset.reviewView!=='profile'&&!ui.saving&&!ui.uncertain)void ensureWorkspace(true).catch(()=>{});return}const a=el.dataset.review;if(!a)return;try{switch(a){
     case 'welcome-change':
       choiceDialog('С чем тебе помочь?',window.__recipePlatform.welcomeGoals.map(({text,view,entry})=>({label:text,run:()=>{
         ui.welcome=null;
@@ -1237,6 +1333,10 @@
     case 'recipe':await openRecipe(el.dataset.recipeId,true);break;
     case 'forward-guide':showForwardGuide();break;
     case 'import':chooseImportSource();break;
+    case 'retry-menu':ui.calendar=null;await render();break;
+    case 'menu-edit':ui.fromProfile=ui.section==='profile';setRoute({view:'menu-setup'});await render();resetPageScroll();break;
+    case 'menu-billing':openOffer();break;
+    case 'menu-feedback':setRoute({view:'feedback'});await render();break;
     case 'profile':settingsSheet();break;
     case 'quick':importSheet();break;
     case 'new-book':if(await canEdit())collectionForm();break;
@@ -1251,8 +1351,8 @@
     }
     case 'manage-book':if(await canEdit()){const book=ui.workspace.collections.find(item=>item.id===ui.book);if(book)manageCollection(book);else toast('Подборка уже удалена.');}break;
     case 'recipe-actions':if(await canEdit()){const recipe=recipeById(el.dataset.recipeId);if(recipe)recipeChoices(recipe);}break;
-    case 'previous-week':ui.week--;planner();break;case 'next-week':ui.week++;planner();break;
-    case 'plan-settings':if(await canEdit())choiceDialog('Моё меню',[{label:'Перейти к этой неделе',run:()=>{ui.week=0;planner();}},{label:'Умный план на неделю',run:autoPlan},{label:'Продукты из выбранной недели',run:groceriesFromPlan}]);break;
+    case 'previous-week':ui.week--;ui.trip=0;planner();break;case 'next-week':ui.week++;ui.trip=0;planner();break;
+    case 'plan-settings':if(await canEdit())choiceDialog('Моё меню',[...(oneMenu()?[{label:'Семья и предпочтения',run:()=>{ui.fromProfile=false;setRoute({view:'menu-setup'});void render();}},{label:'Добавить блюдо или заметку',run:()=>choosePlanRecipe()}]:[]),{label:'Перейти к этой неделе',run:()=>{ui.week=0;planner();}},{label:oneMenu()?'Подобрать ужины на свободные дни':'Умный план на неделю',run:autoPlan},{label:'Продукты из выбранной недели',run:groceriesFromPlan}]);break;
     case 'plan-add':if(await canEdit())choosePlanRecipe(el.dataset.date||null);break;
     case 'plan-magic':if(await canEdit())autoPlan();break;
     case 'family-menu':setRoute({view:'family-menu'});await render();resetPageScroll();break;

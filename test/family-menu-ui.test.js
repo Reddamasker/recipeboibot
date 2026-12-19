@@ -31,11 +31,11 @@ test('both Mini Apps ship the family planner in the existing menu, before the wo
 });
 
 // Drive the shipped event handlers without a platform token or a DOM dependency.
-function ui({ platform='telegram', id=12, storage=new Map(), prices, access }={}) {
+function ui({ platform='telegram', id=12, storage=new Map(), prices, access, unified }={}) {
   const events=[], handlers={}, controls={}, back={};
   const empty = {focus(){},scrollIntoView(){},closest(){return this;},setAttribute(){}};
   const main={
-    dataset:{}, innerHTML:'',
+    dataset:{}, innerHTML:'', classList:{toggle(){}},
     addEventListener(name,fn){handlers[name]=fn;}, removeEventListener(name){delete handlers[name];},
     contains:()=>true, querySelectorAll:()=>[], querySelector:s=>controls[s]??={...empty}
   };
@@ -55,13 +55,36 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access }={}
   });
   ctx.window=ctx;
   for (const name of ['family-menu-data.js','family-menu-engine.js','family-savings.js','family-menu-options.js','family-store-marks.js','family-menu.js']) vm.runInContext(source(name),ctx);
-  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,access,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
+  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,access,unified,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
   const click=(fm,props={})=>handlers.click({target:{closest:()=>({dataset:{fm,...props}})}});
   const advance=n=>{for(let i=0;i<n;i++)click('next');};
   const read=()=>JSON.parse(storage.get('family-menu:1:'+platform+':'+id));
   const input=(props)=>handlers.input({target:{dataset:{},checkValidity:()=>true,...props}});
   return {main,events,click,advance,input,back,destroy,controls,storage,read};
 }
+
+test('one menu joins the same week, personal entries and groceries across reopens',()=>{
+  let saved;
+  const unified={page:'week',week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
+    day:date=>date.getUTCDay()===1?'<p>Своя запись</p>':'',extra:()=>'<p>Свои покупки</p>',
+    save:value=>{saved=structuredClone(value);}};
+  const a=ui({unified});
+  assert.match(a.main.innerHTML,/Составить меню на неделю/);
+  assert.match(a.main.innerHTML,/Своя запись/);
+  assert.equal(a.main.innerHTML.match(/data-review="plan-add" data-date=/g).length,7);
+  a.click('edit');a.advance(7);
+  assert.equal(saved.week,unified.week);
+  assert.match(a.main.innerHTML,/Своя запись/);
+  a.click('groceries');
+  assert.match(a.main.innerHTML,/Свои покупки/);
+  const key=a.main.innerHTML.match(/data-fm="check" data-key="([^"]+)"/)[1];
+  a.click('check',{key});assert.deepEqual(saved.checked,[key]);
+  a.destroy();
+  const b=ui({unified:{...unified,page:'groceries',value:saved,opening:true}});
+  assert.match(b.main.innerHTML,/data-fm="check" data-key="[^"]+" aria-pressed="true"/);
+  b.click('back');assert.match(b.main.innerHTML,/Своя запись/);
+  b.destroy();
+});
 
 test('all 13 networks are selectable, while a failed feed keeps the menu, swaps and list usable without demo totals', () => {
   const a=ui({prices:null});

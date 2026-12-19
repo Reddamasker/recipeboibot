@@ -135,6 +135,25 @@ test('collection start persists and source/account filters precede workspace agg
   assert.ok(!JSON.stringify(result).includes('private-test'));
 });
 
+test('unified profile and saves respect rollout dates, retry ids and older bridges',()=>{
+  const start='2026-12-19T13:00:00.000Z', after='2026-12-19T13:01:00.000Z', older='2026-12-18T10:00:00.000Z';
+  const events=['family_profile','family_save'].flatMap(kind=>{
+    const flow_id=randomUUID();
+    return ['started','visible','visible'].map(outcome=>({event:'workspace_interaction',user_id:'A',step:'other',created_at:after,
+      flow_id,detail_json:JSON.stringify({kind,outcome}),duration_ms:outcome==='started'?null:112}));
+  });
+  const result=workspaceReport(events,older,older,older,older,start);
+  assert.equal(validWorkspaceReport(result),true);
+  assert.equal(result.interactions.kinds.family_profile.matchedVisible,1);
+  assert.equal(result.interactions.kinds.family_save.visibleTiming.p50,112);
+  const previous=workspaceReport(events,older,older,older,older);
+  assert.equal(validWorkspaceReport(previous),true);
+  assert.equal(previous.interactions.kinds.family_save,undefined);
+  assert.equal(workspaceReport(events,older,older,older,older,'2026-12-20T00:00:00Z').interactions.kinds.family_profile.started,0);
+  delete result.interactions.kinds.family_save;
+  assert.equal(validWorkspaceReport(result),false);
+});
+
 test('bounded exact workspace schema rejects unexpected data and impossible counters', () => {
   const empty = workspaceReport([], collectionStart);
   assert.equal(validWorkspaceReport(empty), true);

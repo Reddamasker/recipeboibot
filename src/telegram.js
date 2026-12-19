@@ -566,7 +566,7 @@ export function webAppUrl(params = {}) {
 
 export async function configureTelegramMenuButton() {
   if (config.botPlatform === 'max') return;
-  const url = webAppUrl({ view: 'collection', v: 'production-1' });
+  const url = webAppUrl(config.testContour ? { view: 'meal-plan', v: 'week-1' } : { view: 'collection', v: 'production-1' });
   if (!url) throw new Error('APP_URL is not configured for the Telegram menu button');
   await telegram('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Меню', web_app: { url } } });
   await telegram('setMyCommands', { commands: [

@@ -83,6 +83,7 @@ import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, catalogHandoffResolveForTarget, acceptCatalogHandoffOutcome, registerCatalogAcquisitionVisit } from './catalog-handoff-transport.js';
 import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from './recipe-engagement.js';
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
+import { createMenuWeeks } from './menu-weeks.js';
 import { createRecipeWorkspace } from './recipe-workspace.js';
 import { createRecipeCardStore } from './recipe-card.js';
 import { workspaceFeature, menuMilestone } from './workspace-analytics.js';
@@ -253,12 +254,26 @@ function catalogDetail(response, user, recipe) {
   return json(response, 200, withEngagementReceipts(user.id, preview));
 }
 
+const menuWeeks = config.testContour && config.botPlatform==='telegram' ? createMenuWeeks(db) : null;
+
 async function api(request, response, url) {
   const previewGroceries = url.pathname === '/api/workspace/groceries-preview';
   const previewPlan = url.pathname === '/api/workspace/smart-plan-preview';
   const user = authenticate(request, { readOnly: previewGroceries || previewPlan });
   identifyProductUser(user.id);
   if (!config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(url.pathname, request.method)) throw Object.assign(new Error('Этот сценарий отключён. Откройте коллекцию или каталог рецептов.'), { status: 410 });
+  if (menuWeeks && url.pathname==='/api/workspace/menu-weeks') {
+    const input=request.method==='POST'?await bodyJson(request,24000):null;
+    const access=getFamilyAccess(user.id);
+    const scope=access?.id||'demo';
+    if(request.method==='GET')return json(response,200,{scope,access,weeks:menuWeeks.list(user.id,scope)});
+    if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
+    try { return json(response,200,menuWeeks.save(user.id,scope,input)); }
+    catch(error) {
+      if([400,409].includes(error.status))return json(response,error.status,{error:error.message});
+      throw error;
+    }
+  }
   if (previewGroceries || previewPlan) {
     if (request.method !== 'POST') return json(response, 405, { error: 'Метод не поддерживается' });
     try {
@@ -786,7 +801,7 @@ async function handleRequest(request, response) {
       }
       // Reopening the filter grid in a WebView without cache can fetch 35
       // product photos each time. Share the existing static photo budget.
-      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:dinner\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[2345]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
+      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:(?:dinner|family-menu)\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[2345]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
       // Several dish buttons can open separate uncached WebViews in one minute.
       // Charge only the static Mini App bundles to this bucket, never API calls.
       const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);

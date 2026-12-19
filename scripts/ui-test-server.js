@@ -38,7 +38,7 @@ http.createServer(async (req, res) => {
   if (fixtureOnly && url.pathname === '/preview/family-menu') {
     res.writeHead(302, { location: '/app?view=family-menu', 'cache-control': 'no-store' });
     res.end();
-  } else if (fixtureOnly && url.pathname === '/app' && url.searchParams.get('view') === 'family-menu') {
+  } else if (fixtureOnly && url.pathname === '/app' && (url.searchParams.get('view') === 'family-menu' || process.env.FAMILY_CHECKOUT_PREVIEW==='1')) {
     // Rebuild on every local preview so the same link follows UI changes.
     const init = makeTelegramInitData(user, isMax ? config.maxToken : config.telegramToken);
     const page = buildMiniAppDocument(path.resolve('public'), { botPlatform: config.botPlatform }).bytes.toString();

@@ -186,5 +186,5 @@
     const dispose = () => {if(disposed)return;disposed = true;reset();listeners.forEach(([target,type,fn,options]) => target.removeEventListener(type,fn,options));if(mounts.get(root) === dispose)mounts.delete(root);};
     mounts.set(root,dispose);return dispose;
   }
-  window.MealPlanReference = Object.freeze({render,mount});
+  window.MealPlanReference = Object.freeze({render,mount,entriesForDay:entries=>{const id=++rendering;return entries.map((entry,i)=>entryMarkup(entry,i,id)).join('');}});
 })();

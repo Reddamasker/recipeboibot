@@ -20,7 +20,7 @@ const keys=new Set(Object.keys(globalThis.FamilyMenuData.items));
 // Expose MAX only after the receiving app has passed the signed readiness probe.
 const maxReady=()=>familyMaxAvailable() && existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-max.ready'));
 const bad=(message='Проверьте параметры меню')=>{throw Object.assign(Error(message),{status:400});};
-export function validatedFamilyMenu(body,prices,now=Date.now()) {
+export function validateMenuSettings(body) {
   if(!object(body)||!object(body.state)||!integer(body.adults,1,6)||!integer(body.kids,0,6-body.adults))bad();
   const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=body.state;
   if(devices!==undefined&&(!globalThis.FamilyMenuEngine.validDevices(devices)||noOven!==!devices.includes('oven')))bad();
@@ -30,6 +30,10 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
      !integer(limit,1,999999)||!object(home)||Object.entries(home).some(([k,n])=>!keys.has(k)||!integer(n,0,99999))||
      !Array.isArray(excluded)||excluded.length>keys.size||excluded.some(k=>!keys.has(k))||new Set(excluded).size!==excluded.length||
      typeof noOven!=='boolean'||!['any','quick','simple','variety'].includes(style))bad();
+  return {counts,shops,store,limit,home,excluded,noOven,style,plan,devices};
+}
+export function validatedFamilyMenu(body,prices,now=Date.now()) {
+  const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=validateMenuSettings(body);
   if(!prices || prices.region!=='Москва')bad('Цены недоступны');
   const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
   if(body.comparison!==undefined){
