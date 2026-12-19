@@ -9,23 +9,27 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 
 test('sharing and copying groceries produce readable lines with the checked status', async () => {
   const shell = fs.readFileSync(new URL('../public/review/recime-20261109/shell.js', import.meta.url), 'utf8');
-  const code = shell.slice(shell.indexOf('  function groceryShareText('), shell.indexOf('  function itemChoices('));
+  const code = shell.slice(shell.indexOf('  const oneMenu='), shell.indexOf('  function calendar(')) +
+    shell.slice(shell.indexOf('  function groceryShareText('), shell.indexOf('  function itemChoices('));
   const items = [
     {name:'Молоко', quantity:1, unit:'л', checked:false},
     {name:'Яйца', quantity:6, unit:'шт', comment:'С1', checked:true},
   ];
   const expected = 'Список покупок\n\nМолоко — 1 л\nЯйца (С1) — 6 шт (куплено)';
-  for (const mode of ['share', 'copy']) {
+  const familyShare='Сейчас\nЛента · Хлеб — 1 × 400 г (куплено)';
+  for (const mode of ['share', 'copy']) for (const [platform,testContour] of [['telegram',false],['telegram',true],['max',true]]) {
     let text;
     const navigator = mode === 'share'
       ? {share: async message => {text = message.text;}}
       : {clipboard: {writeText: async value => {text = value;}}};
     await vm.runInNewContext(code + '\nshareGroceries()', {
-      ui:{workspace:{groceries:{items, sources:[]}}, grocerySort:'name'}, navigator,
+      state:{me:{platform,testContour}},
+      ui:{workspace:{groceries:{items, sources:[]}}, grocerySort:'name',familyShare}, navigator,
       GroceriesReference:context.window.GroceriesReference, workspaceInteraction:() => ({}),
       workspaceInteractionEvent:() => {}, toast:() => {}, requestAnimationFrame:() => {},
     });
-    assert.equal(text, expected);
+    assert.equal(text, platform==='telegram' && testContour
+      ? expected.replace('Список покупок','Список покупок\n\n'+familyShare) : expected);
   }
 });
 

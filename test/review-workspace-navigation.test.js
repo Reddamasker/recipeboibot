@@ -59,6 +59,7 @@ function contentHarness() {
   vm.createContext(sandbox);
   vm.runInContext(groceriesView, sandbox, { filename: 'groceries-view.js' });
   for (const code of [
+    section(shell, '  const oneMenu=', '  function calendar('),
     section(shell, '  function recipeChecklist(', '  function planForm('),
     section(shell, '  function archiveRecipeDialog(', '  function removeGrocerySource('),
     section(shell, '  function workspaceInteraction(', '  function shoppingChoices('),
@@ -233,6 +234,7 @@ function routeHarness(view, directRecipe = false) {
   };
   vm.createContext(sandbox);
   for (const code of [
+    section(shell, '  const oneMenu=', '  function calendar('),
     section(shell, '  function beginWelcome(', '  const previousRecipeDetail='),
     section(core, 'function setRoute(', 'const trialGuideKey'),
     section(core, 'let recipeOpenRevision = 0;', 'async function waitForRecipeImage('),
