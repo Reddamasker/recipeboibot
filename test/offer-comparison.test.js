@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buildOffers,names} from '../scripts/build-offers.js';
+import {bundlePaths,requiredFiles} from '../scripts/release-bundle.js';
 Object.assign(process.env,{DATABASE_PATH:join(mkdtempSync(join(tmpdir(),'offers-')),'db.sqlite'),BOT_PLATFORM:'telegram',TELEGRAM_POLLING:'false',TEST_CONTOUR:'false',DASHBOARD_PREVIEW:'false',TELEGRAM_BOT_TOKEN:'test-only',OPENAI_API_KEY:'disabled'});
 const {db,upsertTelegramUser}=await import('../src/db.js');
 const {createServer}=await import('../src/server.js');
@@ -184,10 +185,15 @@ test('menu intent cohorts: attribution, one paid click, first effects, closed da
 });
 
 test('server test bundles supply both landing inputs read-only on Telegram test and MAX',()=>{
+  for(const file of ['landing/offers/preview.mjs','landing/my-recipes/metrika-frame.js']){
+    assert.ok(bundlePaths.includes(file.slice(0,file.lastIndexOf('/'))));
+    assert.ok(requiredFiles.includes(file));
+    assert.ok(readFileSync(file).length>0);
+  }
   for(const name of ['test','max']){
     const wrapper=readFileSync('scripts/deploy-'+name+'.js','utf8');
     const remote=readFileSync('deploy/apply-'+name+'-release.sh','utf8');
-    for(const dir of ['landing/offers','landing/my-recipes'])assert.ok(wrapper.includes("'"+dir+"'"));
+    assert.ok(wrapper.includes('createBundle(revision, archive)'));
     assert.ok(remote.includes("--transform='s,^landing/,deploy/landing/,'"));
     for(const dir of ['offers','my-recipes'])assert.ok(remote.includes('$PWD/deploy/landing/'+dir+':/app/landing/'+dir+':ro'));
   }
