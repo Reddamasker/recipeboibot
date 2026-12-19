@@ -17,7 +17,7 @@ const covers=s=>s.plan.flatMap((row,i)=>row.filter((_,j)=>s.counts[i][j]).map(id
 
 test('appended catalogue is reachable, priced by known keys, and has independent recipes and pictures',()=>{
   const ids=new Set(D.catalogPool.flat());
-  assert.ok(ids.size>=112);
+  assert.ok(ids.size>=114);
   assert.deepEqual([...ids].sort((a,b)=>a-b),Array.from({length:D.dishes.length-60},(_,i)=>60+i));
   assert.equal(new Set(D.dishes.map(([name])=>name)).size,D.dishes.length);
   const pictures=new Set(),recipes=new Set(),steps=new Set();
@@ -48,6 +48,17 @@ test('four people in Lenta get different dinners in the target range, redo avoid
     }
     assert.ok(covers(next).filter(src=>!covers(x).includes(src)).length>=5);
     assert.deepEqual(E.generate(x).plan,x.plan);
+  }
+});
+
+test('all thirteen stores can offer seven distinct dinners for four on the Moscow snapshot',()=>{
+  assert.equal(E.stores.length,13);
+  for(const [store,name] of E.stores.entries()){
+    const state=E.recommend({...week(7000),store,shops:[store]});
+    assert.equal(state.store,store);
+    assert.equal(new Set(covers(state)).size,7,name);
+    const b=E.basket(state);
+    assert.ok(!b.missing && b.cost>0 && b.cost<=700000,name);
   }
 });
 

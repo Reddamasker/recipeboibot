@@ -87,7 +87,7 @@ test('real prices are isolated between mounts and drive every calculation includ
   assert.equal(basket(st,12).status,'unavailable');
   const next=live.generate({...st,limit:11800});
   assert.equal(next.store,12);
-  assert.equal(live.basket(next).cost,1096923);
+  assert.equal(live.basket(next).cost,1094309);
   const share=live.mealShares(next).flat().reduce((a,b)=>a+b,0);
   assert.equal(share,live.basket(next).cost);
   const suggestion=live.pickDinner(next);
@@ -195,7 +195,7 @@ test('fit an affordable week without changing portions, generating another week 
   const a = generate(st);
   assert.deepEqual(st, original);
   assert.deepEqual(a.counts, st.counts);
-  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [548463, 561327]);
+  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [547157, 524565]);
   const higher=generate({...st,limit:8000});
   assert.notDeepEqual(higher.plan,st.plan);
   assert.ok(basket(higher).cost>=720000 && basket(higher).cost<=760000);
