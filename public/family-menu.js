@@ -69,7 +69,7 @@
     const button = (action, text, cls = '', props = '') => `<button type="button" class="${cls}" data-fm="${action}" ${props}>${text}</button>`;
     const selected = yes => `aria-pressed="${Boolean(yes)}"`;
     const tick = yes => `<span class="fm-tick" aria-hidden="true">${yes ? ico('check') : ''}</span>`;
-    const photo = (n, cls = '') => `<img src="${esc(photos[n])}" alt="" class="${cls}" referrerpolicy="no-referrer">`;
+    const photo = (n, cls = '') => `<img src="${esc(photos[n])}" alt="" class="${cls}" loading="${cls==='fm-food'?'eager':'lazy'}" decoding="async" referrerpolicy="no-referrer">`;
     const cover = () => `<div class="fm-cover">${photo(11)}${photo(1)}${photo(7)}</div>`;
     const {demo, date, region, availability} = E.info;
     const priceScope = [region && esc(region), date].filter(Boolean).join(' · ');

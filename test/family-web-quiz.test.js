@@ -110,7 +110,7 @@ test('family website requires consent and transfers exactly the generated Lenta 
   const q=form();
   assert.equal(q.body.innerHTML.match(/data-fq="shop:/g).length,13);
   q.next(7);
-  assert.match(q.body.innerHTML,/5\s324 ₽/);
+  assert.match(q.body.innerHTML,/5\s457 ₽/);
   assert.match(q.body.innerHTML,/data-family-result/);
   assert.doesNotMatch(q.footer.innerHTML,/Условия доступа/);
   assert.match(q.footer.innerHTML,/href="\/family-menu\/terms"/);
@@ -123,7 +123,7 @@ test('family website requires consent and transfers exactly the generated Lenta 
   assert.equal(q.orders.length,1);
   const {state,adults,kids,consent}=q.orders[0];
   assert.deepEqual([state.store,adults,kids,consent],[6,2,1,true]);
-  assert.equal(E.basket(state).cost,532400);
+  assert.equal(E.basket(state).cost,545700);
   assert.deepEqual(q.events,['calculated']);
   assert.equal(q.dialog.open,false);
 });

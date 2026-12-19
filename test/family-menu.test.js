@@ -35,10 +35,12 @@ test('budget boundaries use kopecks, keep a matching plan and never manufacture 
   assert.deepEqual(E.budgetRange(7000),{low:630000,high:665000,cap:700000});
   assert.deepEqual(E.budgetRange(123),{low:11070,high:11685,cap:12300});
   const priced={...st,limit:6600};
-  assert.deepEqual(E.recommend(priced).plan,st.plan);
+  const varied=E.recommend(priced);
+  assert.equal(new Set(varied.plan.flat().map(id=>photos[id])).size,21);
+  assert.ok(basket(varied).cost>=594000 && basket(varied).cost<=627000);
   const home=Object.fromEntries(Object.keys(items).map(k=>[k,99999]));
   const covered=E.recommend({...st,limit:7000,home});
-  assert.deepEqual(covered.plan,st.plan);
+  assert.deepEqual(covered.plan,varied.plan);
   assert.equal(basket(covered).cost,0);
   const offline=withPrices(null,now);
   assert.equal(offline.basket(offline.recommend({...st,limit:7000})).cost,null);
@@ -85,7 +87,7 @@ test('real prices are isolated between mounts and drive every calculation includ
   assert.equal(basket(st,12).status,'unavailable');
   const next=live.generate({...st,limit:11800});
   assert.equal(next.store,12);
-  assert.equal(live.basket(next).cost,1114772);
+  assert.equal(live.basket(next).cost,1096923);
   const share=live.mealShares(next).flat().reduce((a,b)=>a+b,0);
   assert.equal(share,live.basket(next).cost);
   const suggestion=live.pickDinner(next);
@@ -193,7 +195,7 @@ test('fit an affordable week without changing portions, generating another week 
   const a = generate(st);
   assert.deepEqual(st, original);
   assert.deepEqual(a.counts, st.counts);
-  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [557387, 589013]);
+  assert.deepEqual(a.shops.map(i => basket(a,i).cost), [548463, 561327]);
   const higher=generate({...st,limit:8000});
   assert.notDeepEqual(higher.plan,st.plan);
   assert.ok(basket(higher).cost>=720000 && basket(higher).cost<=760000);

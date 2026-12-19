@@ -79,7 +79,8 @@ test('all 13 networks are selectable, while a failed feed keeps the menu, swaps 
   assert.match(a.main.innerHTML,/Нет итога/);
   const plan=a.read().state.plan;
   assert.match(a.main.innerHTML,/7 завтраков · 7 обедов · 7 ужинов/);
-  assert.ok(a.main.innerHTML.includes(new Set(plan.flat()).size+' разных блюд'));
+  assert.equal(new Set(plan.flat()).size,21);
+  assert.ok(a.main.innerHTML.includes('21 разное блюдо'));
   a.click('store',{i:'12'});
   assert.equal(a.read().state.store,12);
   a.click('store',{i:'13'});
@@ -230,7 +231,8 @@ test('week feed, day-specific swap, recipe sections and budget navigation preser
   assert.equal(a.main.innerHTML.match(/class="fm-day-group"/g).length,7);
   assert.equal(a.main.innerHTML.match(/data-fm="recipe"/g).length,21);
   a.click('recipe',{day:'1',i:'2'});
-  assert.match(a.main.innerHTML,/Гречка с курицей/);
+  assert.equal(before.state.plan[1][2],140);
+  assert.match(a.main.innerHTML,/Голубцы с гречкой и морковью/);
   a.click('instructions');
   assert.match(a.main.innerHTML,/fm-guide/);
   assert.ok(a.events.some(([kind,outcome])=>kind==='instructions' && outcome==='visible'));
@@ -238,6 +240,7 @@ test('week feed, day-specific swap, recipe sections and budget navigation preser
   assert.match(a.main.innerHTML,/fm-ingredients/);
   a.back.fn();
   a.click('swap',{day:'1',i:'2'});
+  assert.match(a.main.innerHTML,/loading="lazy"/);
   a.click('target',{i:'8'});a.click('confirm');
   assert.equal(a.read().state.plan[1][2],8);
   assert.deepEqual(a.read().state.plan[0],before.state.plan[0]);
