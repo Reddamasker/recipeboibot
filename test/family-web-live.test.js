@@ -250,3 +250,27 @@ test('only authenticated live order status can open the selected production bot 
     if(options.missing||options.base)assert.equal(browser.requests.length,0);
   }
 });
+
+test('a live comparison is rebuilt on the server, not trusted from the anonymous request',async()=>{
+  const prices=(await route('/api/family-menu/catalog')).data;
+  const planner=FamilySavings(prices,Date.parse(prices.asOf));
+  const config={...planner.engine.fresh(),store:6,shops:[6,7]};
+  const report=planner.calculate(config);
+  const quote=planner.quote(report);
+  const state={...report.weeks[0].plan,shops:[6,7]};
+  const body={state,comparison:1,quote,adults:2,kids:1,consent:true,checkoutMode:'live',checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
+  const url='/api/family-menu/checkout';
+  const altered=structuredClone(body);altered.quote[2][1]++;
+  for(const invalid of [altered,{...body,basketCost:body.basketCost+1},{...body,quote:[]},{...body,consent:false},{...body,state:{...state,shops:[7,6]}}]){
+    assert.equal((await route(url,invalid)).status,400);
+  }
+  const created=await route(url,{...body,bundle:{weeks:['untrusted']}});
+  assert.equal(created.status,200);assert.equal(created.data.priceRub,349);
+  assert.equal(created.data.status,'pending');
+  assert.equal(created.data.paymentUrl,origin+'/payment/start/'+created.data.id);
+  assert(!created.data.payload&&!created.data.bundle);
+  assert.equal((await route(url,body)).data.id,created.data.id);
+  const row=db.prepare('SELECT payload_json,paid_at FROM family_web_orders WHERE id=?').get(created.data.id);
+  assert.equal(row.paid_at,null);
+  assert.deepEqual(JSON.parse(row.payload_json).bundle,JSON.parse(JSON.stringify(planner.pack(report))));
+});

@@ -12,6 +12,7 @@ import {recordFamilyDetails} from './family-details.js';
 import {db} from './db.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
+import '../public/family-savings.js';
 
 const integer=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -31,6 +32,18 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
      typeof noOven!=='boolean'||!['any','quick','simple','variety'].includes(style))bad();
   if(!prices || prices.region!=='Москва')bad('Цены недоступны');
   const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
+  if(body.comparison!==undefined){
+    if(body.comparison!==1||shops[0]!==store||!Array.isArray(body.quote))bad();
+    const planner=globalThis.FamilySavings({...prices,asOf:new Date(now).toISOString()},now);
+    let report;
+    try{ report=planner.calculate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style,...(devices?{devices}:{})}); }
+    catch{bad('Для этих условий не получается собрать меню');}
+    const quote=planner.quote(report);
+    if(!quote||quote[0][1]!==body.basketCost||JSON.stringify(quote)!==JSON.stringify(body.quote)||
+      JSON.stringify(report.weeks[0].plan.plan)!==JSON.stringify(plan))
+      bad('Цены или меню изменились. Обновите расчёт перед оплатой.');
+    return {state:{...report.weeks[0].plan,shops},adults:body.adults,kids:body.kids,bundle:planner.pack(report)};
+  }
   let state;
   try {state=E.generate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style,...(devices?{devices}:{})});}
   catch {bad('Для этих условий не получается собрать меню');}

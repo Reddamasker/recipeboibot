@@ -34,8 +34,7 @@
       return row;
     } catch { return null; }
   }
-  function nextMonday() {
-    const now = new Date();
+  function nextMonday(now = new Date()) {
     return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + (8 - now.getDay()) % 7);
   }
   function weekDates(start) {
@@ -51,8 +50,21 @@
     // Keep an unrelated local draft intact. Subsequent visits to this purchase
     // retain the edits and checkmarks made in this tab.
     const paid=access?.payload && Date.parse(access.expiresAt)>Date.now();
-    const key = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id + (paid?':'+access.id:'') : '';
-    const saved = (key && restore(key)) || (paid ? access.payload : null);
+    const rootKey = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id + (paid?':'+access.id:'') : '';
+    const bundle=paid&&access.payload.bundle?.version===1?access.payload.bundle:null;
+    const receipt=bundle?FamilyReceipt(FamilySavings(prices),access.payload):null;
+    const firstMonday=bundle?nextMonday(new Date(Date.parse(access.expiresAt)-30*86400000)):null;
+    let slot=0;
+    if(bundle&&rootKey)try{
+      const current=Number(sessionStorage.getItem(rootKey+':week'));
+      if(valid(current,0,3))slot=current;
+    }catch{}
+    const storageKey=i=>rootKey&&bundle?rootKey+':w'+i:rootKey;
+    let draftKey=storageKey(slot);
+    function originalWeek(i){
+      return {state:copy(receipt.initial(i)),adults:access.payload.adults,kids:access.payload.kids,week:firstMonday+i*604800000,checked:[]};
+    }
+    const saved = (draftKey && restore(draftKey)) || (bundle?originalWeek(slot):paid ? access.payload : null);
     let st = saved?.state || E.fresh(), adults = saved?.adults ?? 2, kids = saved?.kids ?? 1;
     let week = saved?.week ?? nextMonday(), checked = new Set(saved?.checked);
     let page = saved ? 'week' : 'setup', step = 0, day = 0, meal = 0, trip = 0, seed = 0;
@@ -77,7 +89,20 @@
     const general = Object.values(prices?.stores?.[9]?.items || {}).some(p=>p?.general===true);
     const generalNote = '<p class="fm-fine fm-region">ВкусВилл показывает общие цены. Регион и наличие не подтверждены.</p>';
     const scopeNote = () => general && st.shops.includes(9) ? generalNote : '';
-    const caption = () => st.store===9 && general ? 'Общие цены · '+date : demo ? 'Пример на 18.12.2026' : !hasPrices ? 'Цены недоступны' : priceScope || 'Цены по магазинам';
+    const caption = () => receipt?.same(st,slot)?'Расчёт на '+bundle.date:st.store===9 && general ? 'Общие цены · '+date : demo ? 'Пример на 18.12.2026' : !hasPrices ? 'Цены недоступны' : priceScope || 'Цены по магазинам';
+    const currentBasket=(state=st)=>receipt?receipt.basket(state,slot):E.basket(state);
+    const sharesFor=(basket=currentBasket())=>E.mealShares(st,st.store,basket);
+    function weekPicker(){
+      if(!bundle)return '';
+      return '<div class="fm-month" aria-label="Недели меню">'+bundle.weeks.map((_,i)=>
+        button('paid-week','Неделя '+(i+1),'',`data-i="${i}" ${selected(slot===i)}`)).join('')+'</div>'+
+        (receipt.same(st,slot)?'':button('restore-week','Вернуть первоначальный расчёт','fm-text'));
+    }
+    function routeSummary(b){
+      if(b.missing)return coverageNote(b);
+      return '<div class="fm-route">'+(b.stores.length?b.stores.map(i=>setupShopMark(i)+esc(stores[i])).join(' + '):'Всё есть дома')+
+        '<b>'+price(b.cost)+'</b></div>';
+    }
     const note = '<p class="fm-fine">' + (demo
       ? 'Цены для примера на 18.12.2026 есть только у «Пятёрочки» и «Перекрёстка». Адрес не учитывается.'
       : !hasPrices ? 'Сейчас цены недоступны. Меню и список покупок можно составить без расчёта стоимости.'
@@ -100,8 +125,9 @@
     }
     function remember() {
       try {
-        if (!key) throw new Error();
-        sessionStorage.setItem(key, JSON.stringify(snapshot())); storageFailed = false;
+        if (!draftKey) throw new Error();
+        sessionStorage.setItem(draftKey, JSON.stringify(snapshot())); storageFailed = false;
+        if(bundle)sessionStorage.setItem(rootKey+':week',String(slot));
       } catch { storageFailed = true; }
     }
     let weekScroll = 0, returnSettings = 'week', recipePane = 'ingredients';
@@ -256,7 +282,7 @@
       }).join('')}</div>`;
     }
     function shopSummary() {
-      const current = E.basket(st,st.store);
+      const current = currentBasket();
       const balance = current.missing ? null : st.limit * 100 - current.cost;
       const selection = st.shops.length>2 ? `<p class="fm-store-count">Магазины · ${st.shops.length}</p>` + storeOptions() :
         `<div class="fm-grid fm-totals">${st.shops.map(i => {
@@ -268,9 +294,10 @@
         coverageNote(current) + `<details class="fm-price-gaps"><summary>Без актуальной цены · ${current.required-current.found}${ico('down')}</summary>
           ${current.rows.filter(row=>row.missing).map(row=>`<p>${esc(items[row.k].name)} · ${sourceIssue[row.issue]}</p>`).join('')}</details>` :
         `<div class="fm-balance ${balance<0?'over':''}"><span>Бюджет ${qty(st.limit,'₽')}</span><strong>${balance<0?'Сверх на ':'Остаток '}${price(Math.abs(balance))}</strong></div>`;
-      return selection + scopeNote() + breakdown + `<p class="fm-caption">${caption()}</p>`;
+      return (receipt?routeSummary(current):selection) + scopeNote() + breakdown + `<p class="fm-caption">${caption()}</p>`;
     }
     function storePills() {
+      if(receipt)return routeSummary(currentBasket());
       if (st.shops.length>2) {
         const b = E.basket(st);
         return `<details class="fm-switch-shop" data-open="shops"><summary>${setupShopMark(st.store)}
@@ -296,7 +323,7 @@
         ? button('offer','<span><strong>Семейный доступ</strong><small>349 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
     function weekView() {
-      const dates = weekDates(week), b = E.basket(st), shares = E.mealShares(st);
+      const dates = weekDates(week), b = currentBasket(), shares = sharesFor(b);
       const balance = b.missing ? null : st.limit*100-b.cost;
       const active = b.rows.filter(r=>r.remaining>0).length;
       const budget = b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Не все цены известны</small>` :
@@ -317,7 +344,7 @@
         </section>`).join('') + offerLink();
     }
     function budgetView() {
-      const b = E.basket(st), rec = E.pickDinner(st), shares = E.mealShares(st);
+      const b = currentBasket(), rec = receipt?null:E.pickDinner(st), shares = sharesFor(b);
       const top = `<div class="fm-cost-card"><h2 class="fm-title">${range(week)}</h2><p>${portions(sum(st.counts.flat()))} на неделю</p>${shopSummary()}</div>`;
       return top +
         `<section class="fm-cost-card fm-breakdown"><h3>Две закупки</h3>
@@ -331,7 +358,7 @@
         note + offerLink();
     }
     function recipe() {
-      const id = st.plan[day][meal], n = st.counts[day][meal], cost = E.mealShares(st)?.[day][meal];
+      const id = st.plan[day][meal], n = st.counts[day][meal], cost = sharesFor()?.[day][meal];
       const [name, ingredients] = dishes[id];
       const method=E.cooking(st,id);
       const showGuide = recipePane === 'instructions';
@@ -353,6 +380,10 @@
     }
     function changePreview(id) {
       const candidate = copy(st); candidate.plan[day][meal] = id;
+      if(receipt){
+        const a=currentBasket(),b=currentBasket(candidate),missing=a.missing||b.missing;
+        return [{shop:'Вся неделя',amount:shortStatus(b),diff:missing?null:b.cost-a.cost,missing,i:st.store}];
+      }
       return st.shops.map(i=>{
         const a = E.basket(st,i), b = E.basket(candidate,i);
         const missing = a.missing || b.missing;
@@ -362,7 +393,7 @@
     function swap() {
       const old = st.plan[day][meal];
       const choices = E.choices(st,day,meal).filter(id=>id!==old);
-      const help = E.basket(st).missing ? 'Замена доступна без сравнения цен.' : `Рядом с блюдами — разница в цене за неделю для магазина «${stores[st.store]}».`;
+      const help = receipt?'После замены пересчитаем покупки на эту неделю по доступным ценам.':E.basket(st).missing ? 'Замена доступна без сравнения цен.' : `Рядом с блюдами — разница в цене за неделю для магазина «${stores[st.store]}».`;
       return question(fullDays[day]+' · '+menus[meal].toLowerCase(), `Сейчас — ${esc(dishes[old][0])}. ${help}`) +
         (choices.map(id=>{
           const amounts = changePreview(id), current = amounts.find(r=>r.i===st.store);
@@ -377,9 +408,10 @@
         `<div><span>${row.shop}</span><strong>${row.amount}</strong><small class="${row.diff<0?'less':'more'}">${row.missing?'':adjustment(row.diff)}</small></div>`).join('');
     }
     function purchaseId(row, part) {
-      return [st.store,part,row.k,part ? row.next : row.first].join('-');
+      return [row.locations?.[part]??st.store,part,row.k,part ? row.next : row.first].join('-');
     }
     function shoppingRow(row) {
+      if(row.packs)row={...row,pack:row.packs[trip]};
       const {k,pack = {},required,used,remaining,excess,missing,issue} = row;
       const item = items[k], n = trip ? row.next : row.first, cost = trip ? row.b : row.a;
       const label = pack.size ? `${n} × ${qty(pack.size,item.unit)}` : qty(n,item.unit);
@@ -399,21 +431,25 @@
         </details></article>`;
     }
     function shopping() {
-      const b = E.basket(st,st.store);
+      const b = currentBasket();
       const rows = b.rows.filter(r=>trip ? r.next : r.first);
       const done = rows.filter(r=>checked.has(purchaseId(r,trip))).length;
       const atHome = b.rows.filter(r=>r.used);
       return storePills() + scopeNote() + coverageNote(b) +
         `<div class="fm-trips">${[b.a,b.b].map((v,i)=>button('trip',`<span>${i?'К пятнице':'Сейчас'}</span>${b.missing?'':`<strong>${price(v)}</strong>`}`,'',`data-i="${i}" ${selected(trip===i)}`)).join('')}</div>
         ${rows.length?`<div class="fm-shopping-progress"><p aria-live="polite">Куплено ${done} из ${rows.length}</p><progress value="${done}" max="${rows.length}"></progress></div>`:'<p class="fm-info">Для этой закупки ничего не нужно.</p>'}
-        ${groups.map(([name,keys])=>{
+        ${b.stores?b.stores.map(i=>{
+          const group=rows.filter(r=>r.locations[trip]===i);
+          const subtotal=group.reduce((n,r)=>n+(trip?r.b:r.a),0);
+          return group.length?`<section class="fm-aisle"><h3>${esc(stores[i])}<small>${price(subtotal)}</small></h3>${group.map(shoppingRow).join('')}</section>`:'';
+        }).join(''):groups.map(([name,keys])=>{
           const group = rows.filter(r=>keys.includes(r.k));
           const marked = group.filter(r=>checked.has(purchaseId(r,trip))).length;
           return group.length?`<section class="fm-aisle"><h3>${name}<small>${marked} / ${group.length}</small></h3>${group.map(shoppingRow).join('')}</section>`:'';
         }).join('')}
         ${atHome.length ? `<details class="fm-details" data-open="home"><summary>Уже есть дома${ico('down')}</summary>
         ${atHome.map(r=>`<p>${esc(items[r.k].name)} · ${qty(r.used,items[r.k].unit)}</p>`).join('')}</details>` : ''}
-        ${note}${offerLink()}`;
+        ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}`;
     }
     function offer() {
       return cover() + question('349 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
@@ -441,7 +477,8 @@
     function draw(reset = true) {
       const open = reset ? [] : [...main.querySelectorAll('details[open]')].map(el=>el.dataset.open);
       const focus = reset ? null : document.activeElement?.dataset;
-      const markup = ({setup,week:weekView,recipe,swap,groceries:shopping,budget:budgetView,offer})[page]();
+      const markup = (['week','budget','groceries'].includes(page)?weekPicker():'')+
+        ({setup,week:weekView,recipe,swap,groceries:shopping,budget:budgetView,offer})[page]();
       main.dataset.page = page;
       main.innerHTML = header() + `<section class="fm-panel">${markup}${storageFailed ? '<p class="fm-fine">Браузер не сохранил эту неделю. Она доступна до закрытия страницы.</p>':''}</section>` + footer();
         if (page==='budget' && st.shops.length>2) {
@@ -587,6 +624,19 @@
       if (error) alertUser('');
       const {fm,field,key} = el.dataset, i = Number(el.dataset.i);
       switch(fm) {
+        case 'paid-week': case 'restore-week': {
+          if(!bundle||!['week','budget','groceries'].includes(page))return;
+          if(fm==='paid-week'){
+            if(!valid(i,0,3)||slot===i)return;
+            remember();slot=i;draftKey=storageKey(slot);
+          }
+          const flow=start(page==='week'?'plan':page);
+          const previous=fm==='restore-week'?snapshot():null;
+          apply((!previous&&draftKey&&restore(draftKey))||originalWeek(slot));
+          trip=0;weekScroll=0;day=Math.max(0,st.counts.findIndex(row=>row.some(Boolean)));
+          undo=previous?{value:previous,label:'Возвращён первоначальный расчёт'}:null;
+          remember();draw();visible(flow,main.querySelector('.fm-month'));return;
+        }
         case 'back': return back();
         case 'cancel': return cancelSetup();
         case 'next': return nextStep();

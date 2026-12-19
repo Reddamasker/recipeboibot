@@ -191,6 +191,12 @@ const insights=(()=>{
       return [{any:'На ваш вкус',quick:'Побыстрее',simple:'Попроще',variety:'Разнообразнее'}[v.style],...v.devices.map(d=>labels[d])].join(', ');
     }
     if(i===5||i===6)return 'Позиций '+v;
+    if(i===7&&Number.isInteger(v.base)){
+      const route=[v.first,v.second].filter(Number.isInteger).map(id=>stores[id]).join(' + ');
+      return route+' · '+rub(v.cost)+' за неделю · основной магазин '+stores[v.store]+' '+rub(v.base)+
+        ' · экономия за неделю '+rub(v.base-v.cost)+(v.second!==null?' · из неё за второй заход '+rub(v.single-v.cost):'')+
+        ' · за 4 недели '+rub(v.month);
+    }
     if(i===7)return stores[v.store]+' · '+(v.cost===null?'цены неполные':rub(v.cost));
   }
   function answers(dl,values,stores,edits=[]){
@@ -256,6 +262,8 @@ const insights=(()=>{
       attempts+=e.attempt>1?1:0;dropped=Math.max(dropped,e.dropped);
       durations[i]=(durations[i]||0)+e.ms;
       let text=names[k];
+      if(k==='sample')text='Сравнили магазины в примере · '+v.map(j=>stores[j]).join(', ');
+      if(k==='breakdown')text='Открыли детали · '+({month:'четыре недели',products:'выгода по продуктам',stores:'цены по магазинам'})[v];
       if(k==='open'){
         if(i===0&&stage==='close'){values.length=0;edits.length=0;platform=null;terms=null;}
         if(i<7){values[7]=null;terms=null;}
@@ -272,7 +280,7 @@ const insights=(()=>{
       }
       if(k==='close')text='Закрыли на шаге «'+steps[i]+'»';
       if(k==='reason'){reason=choices[v];text='Ответ посетителя · '+reason;}
-      if(k!=='reason'&&k!=='pause'){stage=k;latestStep=i;}
+      if(!['reason','pause','sample','breakdown'].includes(k)){stage=k;latestStep=i;}
       if(e.at>lastStepAt)lastStepAt=e.at;
       if(text)timeline.push({at:lastStepAt,text});
     }

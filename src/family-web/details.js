@@ -94,6 +94,7 @@ function startFamilyDetails(visit,visible) {
   window.familyDetail=(step,kind,value=null)=>{
     try{
       if(!visible())return;
+      if(step===7&&kind==='sample'){push(step,kind,value);return;}
       if(step===8){
         if(kind==='ask')return ask(step,value);
         if(kind==='reset')return dismiss();

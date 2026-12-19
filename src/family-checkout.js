@@ -128,7 +128,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
   if (!payload?.state || !Array.isArray(payload.state.plan) || payload.state.plan.length !== 7 ||
       !Number.isInteger(payload.adults) || !Number.isInteger(payload.kids) ||
       payload.adults < 1 || payload.kids < 0 || payload.adults + payload.kids > 6 ||
-      !data || Buffer.byteLength(data) > 8192) throw error('Проверьте параметры семейного меню');
+      !data || Buffer.byteLength(data) > (payload.bundle?.version===1 ? 65536 : 8192)) throw error('Проверьте параметры семейного меню');
   return transaction(() => {
     let order = db.prepare('SELECT * FROM family_web_orders WHERE browser_hash=?').get(hash);
     if (order && (order.mode !== mode || order.payload_json !== data || expired(order, at) ||

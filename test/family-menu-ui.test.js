@@ -31,7 +31,7 @@ test('both Mini Apps ship the family planner in the existing menu, before the wo
 });
 
 // Drive the shipped event handlers without a platform token or a DOM dependency.
-function ui({ platform='telegram', id=12, storage=new Map(), prices }={}) {
+function ui({ platform='telegram', id=12, storage=new Map(), prices, access }={}) {
   const events=[], handlers={}, controls={}, back={};
   const empty = {focus(){},scrollIntoView(){},closest(){return this;},setAttribute(){}};
   const main={
@@ -54,8 +54,8 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices }={}) {
     }
   });
   ctx.window=ctx;
-  for (const name of ['family-menu-data.js','family-menu-engine.js','family-menu-options.js','family-store-marks.js','family-menu.js']) vm.runInContext(source(name),ctx);
-  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
+  for (const name of ['family-menu-data.js','family-menu-engine.js','family-savings.js','family-menu-options.js','family-store-marks.js','family-menu.js']) vm.runInContext(source(name),ctx);
+  const destroy=ctx.FamilyMenu.mount(main,{me:{platform,id},prices,access,esc:String,num:(n,forms)=>n+' '+forms[0],ico:()=>'',leave:()=>events.push(['left'])});
   const click=(fm,props={})=>handlers.click({target:{closest:()=>({dataset:{fm,...props}})}});
   const advance=n=>{for(let i=0;i<n;i++)click('next');};
   const read=()=>JSON.parse(storage.get('family-menu:1:'+platform+':'+id));
@@ -274,4 +274,34 @@ test('an impossible edit keeps the prior plan, and native back cancels an unfini
   for(let i=0;i<7;i++)a.back.fn();
   assert.equal(a.main.dataset.page,'week');assert.deepEqual(a.read(),before);
   a.destroy();
+});
+
+test('paid weeks and store groups in Telegram and MAX persist per-order checks and drafts',async()=>{
+  await import('../public/family-menu-data.js');
+  await import('../public/family-menu-engine.js');
+  await import('../public/family-savings.js');
+  const prices=JSON.parse(fs.readFileSync(new URL('../src/family-web/moscow-20261218.json',import.meta.url),'utf8'));
+  const S=FamilySavings(prices,Date.parse(prices.asOf));
+  const order={...S.engine.fresh(),store:6,shops:[6,7]};
+  const r=S.calculate(order);
+  const payload={state:{...r.weeks[0].plan,shops:order.shops},adults:2,kids:1,bundle:S.pack(r)};
+  const access={id:'isolated',expiresAt:new Date(Date.now()+30*86400000).toISOString(),payload};
+  for(const platform of ['telegram','max']){
+    const storage=new Map();
+    const a=ui({platform,storage,prices,access});
+    assert.equal(a.main.innerHTML.match(/data-fm="paid-week"/g).length,4);
+    a.click('groceries');
+    const key=a.main.innerHTML.match(/data-fm="check"[^>]+data-key="([^"]+)"/)[1];
+    a.click('check',{key});
+    for(const i of [1,2,3]){
+      a.click('paid-week',{i:String(i)});
+      assert.match(a.main.innerHTML,/fm-aisle/);
+      assert(a.main.innerHTML.includes((r.weeks[i].chosen.cost/100).toLocaleString('ru-RU',{minimumFractionDigits:2})));
+    }
+    a.destroy();
+    const b=ui({platform,storage,prices,access});
+    b.click('paid-week',{i:'0'});b.click('groceries');
+    assert(b.main.innerHTML.includes('data-key="'+key+'" aria-pressed="true"'));
+    b.destroy();
+  }
 });

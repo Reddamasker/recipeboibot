@@ -171,3 +171,15 @@ test('detail queue freezes when hidden, retries the same sequence, never stores 
   assert.equal(values.at(-1).events.at(-1).ms,600);
   assert.doesNotMatch(JSON.stringify([...storage]),/7899|4567|quick|stove/);
 });
+
+test('comparison actions keep sample interactions separate from personal results and limit fields',t=>{
+  const db=fixture(t);
+  const result={store:6,first:6,second:7,cost:528400,base:551344,single:551344,month:96198};
+  const item=batch(ev(1,7,'sample',[6,7]),ev(2,7,'result',result),ev(3,7,'breakdown','month'));
+  assert(recordFamilyDetails(db,item,now));
+  assert(recordFamilyDetails(db,{...item,attempt:2},now));
+  assert.equal(db.prepare('SELECT count(*) n FROM family_quiz_steps').get().n,3);
+  assert(!recordFamilyDetails(db,batch(ev(4,7,'result',{...result,notes:'extra'})),now));
+  assert(!recordFamilyDetails(db,batch(ev(4,7,'result',{...result,base:1})),now));
+  assert(!recordFamilyDetails(db,batch(ev(4,7,'breakdown','recipe')),now));
+});

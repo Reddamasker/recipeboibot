@@ -122,7 +122,7 @@
   }
   function begin(prices,source) {
     let key=null,previous='';
-    window.startFamilyQuiz({prices,live,
+    window.startFamilyQuiz({prices,live,...window.FamilyComparison?.selection(),
       ...(source.hasAttribute('data-use-example')?{initialCount:Number($('#people').value),initialShop:Number($('#shop').value)}:{}),
       onPay:async data=>{
         if(!(live||sandbox||local))throw Error('В файле доступен только пример меню. Оплата отключена.');
@@ -136,7 +136,7 @@
           sessionStorage.setItem(prefix+'probe','ok');
           sessionStorage.removeItem(prefix+'probe');
           track('checkout');
-          const basketCost=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf)).basket(data.state).cost;
+          const basketCost=data.comparison===1?data.quote[0][1]:FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf)).basket(data.state).cost;
           let adVisit,edition;
           if(live)try{edition=window.familyLinkEdition?.();adVisit=window.familyAdvertising?.visit();}catch{}
           stage='checkout_network';

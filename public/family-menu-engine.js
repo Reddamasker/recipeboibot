@@ -183,14 +183,14 @@
 
   // Snapshot normalization belongs to one mount. Never mix live prices with
   // offline fixtures or retain references to an incoming payload.
-  function withPrices(prices, now = Date.now()) {
+  function withPrices(prices, now = Date.now(), weekOffset = 0) {
     const demo = prices===undefined;
     const asOf = typeof prices?.asOf==='string' ? Date.parse(prices.asOf) : NaN;
     const snapshot = demo ? timeForDay('18.12.2026') : Number.isFinite(asOf) ? moscowDay(asOf) : null;
     // Both checkout and browser use the price snapshot's Moscow week. Rolling
     // the catalogue on Mondays keeps identical inputs stable within the week.
     const firstWeek=timeForDay('14.12.2026');
-    const cycle=Math.floor(((snapshot??firstWeek)-firstWeek)/7);
+    const cycle=Math.floor(((snapshot??firstWeek)-firstWeek)/7)+weekOffset;
     const rotationFor=(day,slot,seed,n)=>(day*13+slot*7+cycle*17+Math.abs(Math.trunc(seed))*29)%n;
     const today = moscowDay(now);
     const catalog = stores.map((name,i)=>{
@@ -556,8 +556,7 @@
     // Attribute each purchased product to the meals that use it, including
     // pack rounding, discounts and pantry deductions. Cumulative rounding keeps
     // the sum of all 21 cells equal to the full basket down to the last kopeck.
-    function mealShares(state, shop = state.store) {
-      const b = basket(state, shop);
+    function mealShares(state, shop = state.store, b = basket(state, shop)) {
       if (b.missing) return null;
       const result = week.map(() => [0, 0, 0]);
       for (const row of b.rows) {

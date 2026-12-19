@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#faf8fc">
+  <title>Семейное меню на неделю со списком покупок — Твои рецепты</title>
+  <meta name="description" content="Узнайте, во сколько обойдётся меню на неделю для вашей семьи. Выберите магазин, посмотрите блюда на каждый день и список покупок.">
+  <link rel="icon" href="{{asset:avatar}}">
+  <style>{{style}}</style>
+</head>
+<body id="top">
+<header><div class="wrap bar">
+  <a class="brand" href="#top"><img src="{{asset:avatar}}" width="46" height="46" alt="">Твои рецепты</a>
+  <nav><a href="#compare">Сравнить цены</a><a href="#faq">Вопросы</a></nav>
+  <button class="btn mini" data-start-quiz>Собрать меню</button>
+</div></header>
+<main>
+<section class="hero wrap">
+  <div class="lead">
+    <p class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg>Москва <span>·</span> Семейное меню</p>
+    <h1>Меню на неделю.<br><em>Где купить<br> дешевле?</em></h1>
+    <p class="lede">Соберём завтраки, обеды и ужины для вашей семьи. Сравним цены в магазинах рядом и покажем, сколько можно сэкономить за четыре недели.</p>
+    <div class="actions">
+      <button class="btn" data-start-quiz>Рассчитать своё меню</button>
+      <a class="subtle" href="#compare">Посмотреть пример</a>
+    </div>
+    <p class="fine">Расчёт бесплатный. 349 ₽ за 30 дней на семью. {{payment-note}}</p>
+    {{ads}}
+    <button id="resume-order" type="button" class="subtle" hidden>Проверить оплату и открыть меню</button>
+  </div>
+  <div class="visual">
+    <img class="hero-food" src="/assets/dinner/pasta-tomato.jpg" alt="Паста с кабачками и томатами из семейного меню" fetchpriority="high">
+    <div class="paper" id="sample" hidden>
+      <p class="ticket-title">Неделя на троих</p>
+      <div class="receipt-line"><span>Только «Лента»</span><strong id="ex-base"></strong></div>
+      <div class="receipt-line"><span>«Лента» и «Ашан»</span><strong id="ex-both"></strong></div>
+      <div class="perforation"></div>
+      <div class="receipt-line"><span>Выгода за неделю</span><strong id="ex-gain"></strong></div>
+      <div class="receipt-line positive"><b>За 4 недели</b><strong id="ex-month"></strong></div>
+    </div>
+  </div>
+</section>
+<section id="compare">
+  <div class="wrap">
+    <div class="section-top">
+      <div><p class="eyebrow" id="mode-label">Пример на троих</p><h2 id="result-title">Сколько можно сэкономить?</h2></div>
+      <button class="edit" data-start-quiz>Изменить меню</button>
+    </div>
+    <p id="context">Проверяем цены…</p>
+    <div class="layout">
+      <div id="shops"></div>
+      <div class="estimate" id="estimate" tabindex="-1">
+        <div id="result" aria-live="polite"><p>Сравниваем цены в магазинах Москвы.</p></div>
+      </div>
+    </div>
+    <div class="cta">
+      <div><h3>Семейный доступ на 30 дней</h3><p>Меню, рецепты и списки покупок по магазинам. Один платёж за всю семью, без автопродления.</p></div>
+      <div class="demo"><button class="btn" data-start-quiz>Рассчитать своё меню</button><small>Расчёт до оплаты</small></div>
+    </div>
+  </div>
+</section>
+<section class="wrap faq" id="faq">
+  <h2>Перед покупкой</h2>
+  <div>
+    <details><summary>Как сравниваются цены?</summary><p>Сначала подбираем блюда для основного магазина. В соседних сетях ищем продукты для тех же блюд и порций. Учитываем фасовку, минимальный вес, известные скидки за количество и ваши запасы. Если часть цен отсутствует, сравниваем только известные позиции. У разных сетей могут отличаться марки и размеры упаковок.</p></details>
+    <details><summary>Сколько раз нужно идти в магазин?</summary><p>Планируем основную закупку в начале недели и, если нужно, докупаем свежие продукты к пятнице. Предлагаем максимум один дополнительный заход в соседнюю сеть за неделю. Если целиком купить продукты в одной сети выгоднее или столько же, рекомендуем её.</p></details>
+    <details><summary>Откуда берётся сумма за четыре недели?</summary><p>Для каждого из четырёх недельных меню сравниваем обычную закупку с предложенным вариантом. В обоих расчётах переносим остатки круп, муки, макарон, масла, соли и части замороженных продуктов. Запасы, которые вы указали, расходуются по мере готовки. Все четыре недели считаем по одному каталогу цен. Итог зависит от будущих цен и наличия. Стоимость дороги и ваше время не учитываем.</p></details>
+    <details><summary>Где получить меню после оплаты?</summary><p>Выберите мессенджер под расчётом и примите условия. После подтверждения оплаты вернитесь на сайт и откройте бота по кнопке. Нажмите «Запустить», если мессенджер предложит. Кнопка «Открыть моё меню» в сообщении бота откроет рецепты и списки покупок.</p></details>
+    <details><summary>Что входит в стоимость?</summary><p>349 ₽ за 30 дней на семью, без автопродления. Продукты, дорога и доставка оплачиваются отдельно. Цены зависят от адреса и наличия товаров.</p></details>
+  </div>
+</section>
+</main>
+<footer class="wrap"><a class="brand" href="#top"><img alt="" src="{{asset:avatar}}" width="36" height="36">Твои рецепты</a>{{legal}}<a href="#top">Наверх</a></footer>
+<dialog id="payment" aria-labelledby="pay-title"><div class="inside"><p class="eyebrow">Семейный доступ</p><h2 id="pay-title"></h2><p id="pay-message" role="status"></p><div id="pay-actions"></div></div></dialog>
+<script>{{script}}</script>
+</body>
+</html>

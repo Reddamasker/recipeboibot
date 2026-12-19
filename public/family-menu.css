@@ -479,3 +479,11 @@
   .fm[data-page=setup] .fm-pantry .fm-stock{grid-template-columns:24px minmax(0,1fr) 56px 23px;gap:4px;font-size:13px}
   .fm[data-page=setup] .fm-pantry .family-product{width:24px;height:24px}
 }
+
+/* Paid four-week menus, served alongside existing personal drafts. */
+.fm .fm-month{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0 12px}
+.fm .fm-month button{background:var(--review-highlight,#f7eef2);border-radius:11px;min-height:44px;font-size:13px;font-weight:600;line-height:1.2;padding:7px 3px}
+.fm .fm-month [aria-pressed=true]{color:white;background:var(--review-accent,#9c3656)}
+.fm .fm-route{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:14px;font-weight:550;margin:12px 0}
+.fm .fm-route .fm-mark,.fm .fm-route .fm-mark svg{display:block;width:24px;height:24px}
+.fm .fm-route b{margin-left:auto;white-space:nowrap}

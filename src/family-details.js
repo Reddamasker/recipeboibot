@@ -14,7 +14,11 @@ const validStep=[
   a=>number(a,999999,1),
   a=>object(a,['style','devices'])&&types.includes(a.style)&&unique(a.devices,7,x=>appliances.includes(x)),
   a=>number(a,250),a=>number(a,250),
-  a=>object(a,['store','cost'])&&number(a.store,12)&&(a.cost===null||number(a.cost,10000000000))
+  a=>(object(a,['store','cost'])&&number(a.store,12)&&(a.cost===null||number(a.cost,10000000000)))||
+    (object(a,['store','cost','base','first','second','single','month'])&&number(a.store,12)&&number(a.first,12)&&
+      (a.second===null||number(a.second,12)&&a.second!==a.first&&a.first===a.store)&&
+      number(a.cost,10000000000)&&number(a.single,10000000000,a.cost)&&number(a.base,10000000000,a.single)&&
+      number(a.month,40000000000,-40000000000))
 ];
 const payment=['created','returned','failed_return','no_key','expired','timeout','paid_screen','storage_error',
   'checkout_rejected','checkout_network','checkout_unavailable','checkout_limit','checkout_invalid','retry_pay','resume','checkout_timeout'];
@@ -22,6 +26,8 @@ const reasons=['price','menu','shop','app','technical','later','exploring','long
 function validEvent(e) {
   if(!object(e,['seq','step','kind','ms','value','ago'])||!number(e.seq,128,1)||!number(e.step,8)||!number(e.ms,day)||!number(e.ago,30000))return false;
   const {step,kind,value}=e;
+  if(kind==='sample')return step===7&&validStep[0](value)&&value.length>0;
+  if(kind==='breakdown')return step===7&&['month','products','stores'].includes(value);
   if(kind==='reason')return reasons.includes(value);
   if(step===8)return payment.includes(kind)&&value===null;
   if(kind==='open'||kind==='pause'||kind==='close')return value===null;

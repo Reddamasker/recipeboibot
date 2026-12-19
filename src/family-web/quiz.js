@@ -31,7 +31,7 @@
   const photo=id=>pictures[id]?`<img src="${pictures[id]}" alt="">`:'';
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
-  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,live=false}={}) {
+  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,nearby,live=false}={}) {
     const current=document.getElementById('family-quiz');
     if(current?.open) return;
     const timestamp=Date.parse(prices?.asOf);
@@ -43,7 +43,10 @@
     const address=i=>[basis(i),date].filter(Boolean).join(' · ');
     const state=E.fresh();
     state.store=Number.isInteger(initialShop)&&E.stores[initialShop]?initialShop:6;
-    state.shops=[state.store];
+    const comparison=window.FamilyComparison;
+    const savings=comparison?FamilySavings(prices,Number.isFinite(timestamp)?timestamp:Date.now()):null;
+    let report=null,quote=null;
+    state.shops=nearby?.includes(state.store)?nearby.slice():[state.store];
     const count=Number.isInteger(initialCount)&&initialCount>=1&&initialCount<=6?initialCount:3;
     let platform='telegram';
     let adults=Math.min(2,count),kids=count-adults,step=0,skipLunch=false,generated=null,paying=false,paid=false,calculated=false;
@@ -68,7 +71,12 @@
         case 4:return {style:state.style,devices:E.devices(state).slice()};
         case 5:return state.excluded.length;
         case 6:return Object.keys(state.home).length;
-        case 7:return {store:generated.store,cost:E.basket(generated).cost};
+        case 7:{
+          if(!quote)return {store:generated.store,cost:comparison?null:E.basket(generated).cost};
+          const w=report.weeks[0];
+          return {store:state.store,cost:w.chosen.cost,base:w.baseline.cost,first:w.chosen.id,
+            second:w.chosen.other??null,single:w.single.cost,month:report.amount};
+        }
       }
     }
     let measured=false,observed='';
@@ -90,6 +98,10 @@
     }
 
     function shops(){
+      if(comparison)return title('Где покупаете продукты?','Выберите привычную сеть и магазины, куда готовы зайти дополнительно.')+
+        comparison.controls(state,'quiz')+
+        '<p class="fq-fine">'+esc(region)+' · '+esc(date)+'. Цены зависят от адреса. У «ВкусВилла» общие цены без привязки к городу.</p>'+
+        (live?'<p class="fq-fine">Для улучшения подбора сохраняем шаги и параметры анкеты на 30 дней. <a href="/privacy.html#family-steps" target="_blank" rel="noopener noreferrer">Какие данные</a></p>':'');
       const preview=state.shops.length?E.basket(state,state.store):null;
       const sample=preview&&!preview.missing?money(preview.cost)+' за неделю':'Меню и список покупок';
       return `<div class="fq-sample"><div>${[0,5,11,9,10,7].map(photo).join('')}</div>
@@ -187,6 +199,13 @@
       return offers.get(store);
     }
     function result(){
+      if(comparison){
+        const heading=quote?'Ваше меню готово':'Нужен другой магазин';
+        return '<div data-family-result>'+title(heading,label(family(),'человек','человека','человек')+' · '+O.schedule(state.counts))+
+          '<div class="fq-savings">'+comparison.render(state,report,date)+'</div></div>'+
+          (quote?'<div class="fq-between"><button type="button" class="fq-link" data-fq="change-shops">Изменить магазины</button><button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button></div>'+offer():
+            report.missing?'':'<p class="fq-fine">Для одной из следующих недель не хватает цен. Выберите другой основной магазин.</p>');
+      }
       const b=E.basket(generated), i=generated.store;
       const diff=b.missing?null:generated.limit*100-b.cost;
       const day=generated.counts.findIndex(row=>row.some(Boolean));
@@ -217,14 +236,17 @@
         <div class="fq-card">${dishesShown}</div>`;
     }
     function offer(){
-      return `<section class="fq-offer"><h3>Открыть всю неделю</h3>
+      return `<section class="fq-offer"><h3>${comparison?'Меню на четыре недели':'Открыть всю неделю'}</h3>
         <p>Все рецепты, замена блюд и список покупок с учётом запасов. Продукты и доставка оплачиваются отдельно.</p>
-        ${prices.maxAvailable===true?`<div class="fq-destination"><strong>Где открыть меню?</strong><div class="fq-pairs">
+        ${comparison?'':prices.maxAvailable===true?`<div class="fq-destination"><strong>Где открыть меню?</strong><div class="fq-pairs">
           ${['telegram','max'].map(x=>tile('platform:'+x,'<b>'+(x==='max'?'MAX':'Telegram')+'</b>',platform===x)).join('')}
         </div></div>`:live?'<p>После оплаты откроется бот «Твои рецепты» в Telegram.</p>':'<p>После подтверждения меню откроется в тестовом боте Telegram.</p>'}
         ${live?'<p>Доступ закрепится за одним аккаунтом. После оплаты вернитесь в эту вкладку, чтобы открыть меню.</p>':''}
         </section>`;
     }
+    const destination=()=>!comparison?'':prices.maxAvailable===true?
+      '<div class="fq-delivery"><span>Где открыть?</span>'+['telegram','max'].map(x=>chip('platform:'+x,x==='max'?'MAX':'Telegram',platform===x)).join('')+'</div>':
+      '<p class="fq-channel">После оплаты откроется '+(live?'Telegram':'тестовый Telegram')+'</p>';
     const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 349 ₽ за 30 дней, без автопродления.':' на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
     function render(reset=true){
@@ -238,10 +260,10 @@
         <div class="fq-stage"><b>${sections[step]}</b><span>Шаг ${step+1} из ${sections.length}</span></div>`:''}`;
       body.innerHTML=views[step]();
       try { window.familyAdvertising?.place(step===0?body:null); } catch {}
-      const canPay=step===7&&!E.basket(generated).missing;
+      const canPay=step===7&&(comparison?!!quote:!E.basket(generated).missing);
       if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 349 ₽':'Тестовая оплата · 349 ₽'):step===7?'Выбрать другой магазин':'Далее';
-      bottom.innerHTML=`<p hidden role="alert"></p>${canPay?consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>`;
+      bottom.innerHTML=`<p hidden role="alert"></p>${canPay?destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>`;
       if(step===3) budgetUpdate();
       if(open) for(const el of body.querySelectorAll('details')) el.open=open.has(el.dataset.section);
       if(reset) body.querySelector('h2').focus({preventScroll:true});
@@ -276,7 +298,7 @@
       if(step===3&&!validBudget()) return error('Введите целую сумму от 1 до 999 999 ₽.');
       if(step===4&&!E.validDevices(E.devices(state)))return error('Выберите хотя бы один прибор.');
       if(step===5){
-        const missing=E.unavailableMeals(state);
+        const missing=E.unavailableMeals(comparison?{...state,shops:[state.store]}:state);
         if(missing.length){
           detail('block');
           track('menu_conflict');
@@ -295,7 +317,11 @@
           return error('Введите целое число от 0 до '+invalid.max+'.');
         }
         try{
-          generated=E.recommend(state);
+          if(comparison){
+            report=savings.calculate(state);
+            quote=savings.quote(report);
+            generated={...(report.weeks?.[0]?.plan||report.plan),shops:state.shops.slice()};
+          }else generated=E.recommend(state);
           state.store=generated.store;
           offers.clear();
           offers.set(generated.store,generated);
@@ -305,12 +331,12 @@
           return error(reason.message||'Не удалось составить меню. Проверьте исключения и расписание.');
         }
       }
-      if(step===7&&E.basket(generated).missing) return go(0);
+      if(step===7&&(comparison?!quote:E.basket(generated).missing)) return go(0);
       if(step<7) go(step+1);
     }
     async function pay(){
       const consent=bottom.querySelector('#fq-consent');
-      if(paying||paid||step!==7||!consent?.checked||!generated||E.basket(generated).missing)return;
+      if(paying||paid||step!==7||!consent?.checked||!generated||(comparison?!quote:E.basket(generated).missing))return;
       error();
       paying=true;
       detail('submit',platform);
@@ -319,7 +345,7 @@
       for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=true;
       button.textContent=live?'Открываем оплату…':'Открываем тестовую оплату…';
       try{
-        await onPay({state:generated,adults,kids,consent:true,platform});
+        await onPay({state:generated,adults,kids,consent:true,platform,...(quote?{comparison:1,quote}:{})});
         paid=true;
         dialog.close();
       }catch(reason){
@@ -352,6 +378,11 @@
         case 'back': return go(step-1);
         case 'next': return next();
         case 'pay': return void pay();
+        case 'change-shops': return go(0);
+        case 'nearby':
+          if(!comparison||step!==0||i===state.store||!E.stores[i])return;
+          state.shops=state.shops.includes(i)?state.shops.filter(j=>j!==i):[...state.shops,i];
+          break;
         case 'change-budget': return go(3);
         case 'change-devices': return go(4);
         case 'change-schedule': return go(2);
@@ -406,7 +437,12 @@
       }
     });
     dialog.addEventListener('change',e=>{
-      if(e.target.id!=='fq-choice'||step!==7)return;
+      if(comparison&&step===0&&e.target.matches('[data-primary]')){
+        comparison.changePrimary(state,Number(e.target.value));
+        render(false);body.querySelector('[data-primary]')?.focus({preventScroll:true});
+        detail('edit',answer);return;
+      }
+      if(comparison||e.target.id!=='fq-choice'||step!==7)return;
       const i=Number(e.target.value);
       if(!generated.shops.includes(i))return;
       try{
@@ -422,6 +458,10 @@
       render(false);
       body.querySelector('#fq-choice')?.focus({preventScroll:true});
     });
+    dialog.addEventListener('toggle',e=>{
+      if(!comparison||step!==7||!e.target.open||!e.target.matches('.savings-details details'))return;
+      detail('breakdown',e.target.hasAttribute('data-month')?'month':e.target.hasAttribute('data-products')?'products':'stores');
+    },true);
     dialog.addEventListener('cancel',e=>{if(paying)e.preventDefault();});
     dialog.addEventListener('close',()=>{
       if(window.familyDetail)document.removeEventListener('visibilitychange',observe);
