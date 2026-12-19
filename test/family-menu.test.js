@@ -16,6 +16,20 @@ function feed() {
   return {region:'Москва',asOf:'2026-12-18T12:00:00Z',stores:stores.map((name,i)=>({name,items:i===12?all:{}}))};
 }
 
+test('switching from an unpriced store yields the same week and amount when checkout recalculates',()=>{
+  const live=withPrices(feed(),now);
+  for(const style of ['any','simple','quick','variety']){
+    const request={...fresh(),shops:[0,12],store:0,limit:99999,excluded:['m'],style};
+    const displayed=live.generate(request),validated=live.generate({...request,store:displayed.store});
+    assert.equal(displayed.store,12);
+    assert.deepEqual(displayed.shops,[0,12]);
+    assert.deepEqual(displayed.plan,validated.plan);
+    assert.equal(live.basket(displayed).cost,live.basket(validated).cost);
+    assert.ok(live.basket(displayed).cost>0);
+    assert.equal(live.basket({...displayed,store:0}).cost,null);
+  }
+});
+
 test('real prices are isolated between mounts and drive every calculation including generation and replacements', () => {
   assert.deepEqual(stores,['Пятёрочка','Перекрёсток','Магнит','Дикси','Чижик','Светофор','Лента','Ашан','Метро','ВкусВилл','Азбука вкуса','Яндекс Лавка','Самокат']);
   const data=feed(), st=fresh();

@@ -353,13 +353,17 @@
         const replacement=pricedWeek(next,next.store,seed);
         if (replacement) next.plan=replacement.plan;
       }
-      if (basket(next).missing) {
-        const complete = next.shops.find(i=>!basket(next,i).missing);
-        if (complete!==undefined) next.store=complete;
-        else if (!demo) for(const shop of next.shops) {
-          if (shop===next.store) continue;
-          const replacement=pricedWeek(next,shop,seed);
-          if (replacement) { next.store=shop;next.plan=replacement.plan;break; }
+      if (next.shops.length>1 && basket(next).missing) {
+        // Checkout regenerates from the displayed store. Rebuild under exactly
+        // those conditions, even when it could price the previous store's menu.
+        // A single-store call cannot enter this branch again.
+        const alternatives=next.shops.filter(i=>i!==next.store);
+        const complete=alternatives.filter(i=>!basket(next,i).missing);
+        for(const store of new Set([...complete,...alternatives])) {
+          const request={...state,store,shops:[store]};
+          if(unavailableMeals(request).length)continue;
+          const trial=generate(request,seed);
+          if(!basket(trial).missing)return {...trial,shops:next.shops};
         }
       }
       const limit = Math.round(next.limit * 100);
