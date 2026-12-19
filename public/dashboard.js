@@ -100,18 +100,67 @@ async function renderPilot(data, wave) {
 }
 function renderPlacement(data) {
   const ad=data.journeyOnly ? data.campaign : data.collectionAd;
+  const family=data.familyOnly?data.campaign:data.familyAd;
   const selected=data.campaign?.slug || 'all';
   const select=$('#campaign');
   select.replaceChildren(new Option('Все пользователи','all'),
+    ...(family?[new Option(family.name,family.slug)]:[]),
     ...(ad?[new Option(ad.name,ad.slug)]:[]),
-    ...data.campaigns.filter(c=>c.slug!==ad?.slug).map(c=>new Option(c.name,c.slug)));
+    ...data.campaigns.filter(c=>c.slug!==ad?.slug && c.slug!==family?.slug).map(c=>new Option(c.name,c.slug)));
   select.value=selected;
   const url=new URL(location.href);
   url.searchParams.set('campaign',selected);
   history.replaceState(null,'',url);
-  $('.dashboard-details').hidden=Boolean(data.journeyOnly);
-  $('#journey-all').hidden=$('#journey-ad').hidden=!data.journeyOnly;
-  window.CampaignJourneyDashboard?.refresh(data,showLogin);
+  $('.dashboard-details').hidden=Boolean(data.journeyOnly||data.familyOnly);
+  $('#journey-all').hidden=!(data.journeyOnly||data.familyOnly);
+  $('#journey-ad').hidden=!data.journeyOnly;
+  $('#campaign-journey').hidden=Boolean(data.familyOnly);
+  $('#family-shortcut').hidden=!family||Boolean(data.familyOnly);
+  $('#family-report').hidden=!data.familyOnly;
+  if(data.familyOnly)window.CampaignJourneyDashboard?.clear();
+  else window.CampaignJourneyDashboard?.refresh(data,showLogin);
+}
+function drawFamilyReport(data) {
+  const f=data.family, edition=$('#family-edition').value;
+  const body=$('#family-steps'),spend=$('#family-spend');
+  body.replaceChildren();
+  spend.replaceChildren();
+  $('#family-date').textContent='';
+  $('#family-coverage').textContent='';
+  if(!f){$('#family-date').textContent='Статистика сайта пока недоступна.';return;}
+  const money=n=>(n/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
+  const date=d=>d.split('-').reverse().join('.');
+  const stamp=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const ad=data.spend?.[edition],selected=edition==='all'?f.tagged:f.byEdition[edition];
+  const range=f.from===f.to?date(f.from):date(f.from)+' – '+date(f.to);
+  $('#family-date').textContent='Директ № 717740041 · '+range+(ad?' · данные Директа на '+stamp(data.spend.at)+' МСК':'');
+  for(const [label,value] of [['Показы',ad?.impressions],['Клики',ad?.clicks],['Расход с НДС',ad?.kopecks]]){
+    const item=node('div','',label);
+    item.append(node('strong','',value==null?(data.spend===undefined?'…':'Нет данных'):label==='Расход с НДС'?money(value):number(value)));
+    spend.append(item);
+  }
+  const partial=Date.parse(f.since)>Date.parse(f.from+'T00:00:00+03:00');
+  $('#family-coverage').textContent=(data.spend===null?'Директ временно недоступен. ':'')+
+    (partial?'Метки считаем с '+stamp(f.since)+' МСК. Более ранние действия видны только в колонке «Весь сайт».':
+    'В колонке «С меткой» учтены ссылки выбранной кампании или объявления. Они также входят в общий итог сайта.');
+  for(const [key,label] of [['view','Визиты'],['quiz','Начали анкету'],['calculated','Получили расчёт'],
+    ['checkout','Перешли к оплате'],['orders','Создали заказ'],['paid','Оплатили'],['claimed','Получили меню'],
+    ['kopecks','Оплачено'],['cancel','Закрыли форму'],['error','Столкнулись с ошибкой']]){
+    const row=node('tr'),heading=node('th','',label);
+    heading.scope='row';row.append(heading);
+    for(const source of [selected,f.site])row.append(node('td','',key==='kopecks'?money(source[key]):number(source[key])));
+    body.append(row);
+  }
+}
+async function renderFamilyReport(data) {
+  drawFamilyReport(data);
+  if(!data.family)return;
+  let result;
+  try { result=await api('family-spend?period='+$('#family-period').value); }
+  catch(error) { if(error.status===401 && report===data)return showLogin(); }
+  if(report!==data || $('#dashboard').hidden)return;
+  data.spend=result?.from===data.family.from && result?.to===data.family.to ? result.stats : null;
+  drawFamilyReport(data);
 }
 async function renderCollectionStats(data) {
   const label=$('#journey-direct');
@@ -146,14 +195,15 @@ function render(data) {
     }
   }
   renderPlacement(data);
-  if(data.journeyOnly) {
+  if(data.journeyOnly||data.familyOnly) {
     window.LandingHeatmapDashboard?.clear();
     $('#dashboard-loading').hidden=true;
     $('#login').hidden=true;
     $('#dashboard').hidden=false;
-    $('#contour').textContent='Telegram и MAX';
+    $('#contour').textContent=data.familyOnly?'Сайт':'Telegram и MAX';
     $('#updated').textContent='Обновлено '+new Date(data.generatedAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК';
-    void renderCollectionStats(data);
+    if(data.familyOnly)void renderFamilyReport(data);
+    else void renderCollectionStats(data);
     return;
   }
   window.UserAdJourneysDashboard?.refresh(data);
@@ -316,7 +366,7 @@ async function load(slug, { sync = false } = {}) {
     $('#dashboard').hidden = false;
     return window.LandingHeatmapDashboard.refresh({}, showLogin);
   }
-  if (busy) return; busy = true; $('#campaign').disabled=true; $('#refresh').disabled = true; $('#page-error').hidden = true;
+  if (busy) return; busy = true; $('#campaign').disabled=true; $('#family-period').disabled=true; $('#refresh').disabled = true; $('#page-error').hidden = true;
   $('#direct-sync').disabled = true;
   try {
     const requested = new URL(location.href).searchParams.get('campaign');
@@ -325,9 +375,11 @@ async function load(slug, { sync = false } = {}) {
     if (sync && report?.directStats && !report.preview && report.contour === 'main') {
       try { await api('direct-sync', 'POST', { campaign: slug }); } catch (error) { if (error.status === 401) throw error; toast(error.message); }
     }
-    const data = await api(initial?'funnel?initial=1':'funnel?campaign='+encodeURIComponent(slug));
+    const period=slug==='ya-family-menu-202612'?'&period='+$('#family-period').value:'';
+    const data = await api(initial?'funnel?initial=1':'funnel?campaign='+encodeURIComponent(slug)+period);
+    if(data.familyOnly)data.period=$('#family-period').value;
     render(data);
-    if(data.journeyOnly)return;
+    if(data.journeyOnly||data.familyOnly)return;
     void loadWebLoginDiagnostics();
     void loadGeneratedCatalog();
   }
@@ -340,7 +392,11 @@ async function load(slug, { sync = false } = {}) {
       $('#login-error').textContent = 'Не удалось загрузить отчёт. Обновите страницу.';
     } else { if(report)$('#campaign').value=report.campaign?.slug||'all'; $('#page-error').textContent = error.message; $('#page-error').hidden = false; }
   }
-  finally { busy = false; $('#campaign').disabled=false; $('#refresh').disabled = false; $('#direct-sync').disabled = !report || report.preview || report.contour !== 'main'; }
+  finally {
+    if(report?.familyOnly)$('#family-period').value=report.period;
+    busy=false; $('#campaign').disabled=false; $('#family-period').disabled=false; $('#refresh').disabled=false;
+    $('#direct-sync').disabled=!report || report.preview || report.contour!=='main';
+  }
 }
 async function loadWebLoginDiagnostics() {
   const revision=++webLoginDiagnosticsRevision,panel=$('#web-login-diagnostics'),content=$('#web-login-diagnostics-content'),status=$('#web-login-diagnostics-status');
@@ -379,6 +435,8 @@ function editStats(campaign) { const form = $('#stats-form'); form.elements.slug
 $('#login-form').addEventListener('submit', async event => { event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true; $('#login-error').textContent = ''; try { await api('login', 'POST', { password: $('#password').value }); $('#password').value = ''; await load(new URL(location.href).searchParams.get('campaign') || undefined); } catch (error) { $('#login-error').textContent = error.message; } finally { button.disabled = false; } });
 $('#logout').addEventListener('click', async () => { try { await api('logout', 'POST', {}); showLogin(); } catch (error) { toast(error.message); } });
 $('#campaign').addEventListener('change', () => load()); $('#refresh').addEventListener('click', () => load(undefined, { sync: true }));
+$('#family-period').addEventListener('change',()=>load());
+$('#family-edition').addEventListener('change',()=>{if(report?.familyOnly)drawFamilyReport(report);});
 $('#add-campaign').addEventListener('click', addCampaign); $('#empty-add').addEventListener('click', addCampaign);
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 for (const [selector, endpoint, method, body] of [ ['#campaign-form', 'campaigns', 'POST', form => ({ slug: form.elements.slug.value.trim(), name: form.elements.name.value.trim() })], ['#stats-form', 'stats', 'PUT', form => ({ slug: form.elements.slug.value, impressions: Number(form.elements.impressions.value), reach: form.elements.reach.value === '' ? null : Number(form.elements.reach.value) })] ]) {
@@ -528,7 +586,7 @@ function renderProductAnalytics(data) {
       const ads=a.familyAds;
       const adRows=(ads?.rows||[]).map(r=>[r.campaign,r.ad||'Без номера',r.visits,r.quiz,r.calculated,
         r.checkout,r.orders,r.paid,r.claimed,number(r.kopeks/100),r.errors]);
-      table('Семейное меню из Директа',['Кампания','Объявление','Визиты','Анкеты','Расчёты','К оплате',
+      table('Семейное меню из Директа · с согласием на Метрику',['Кампания','Объявление','Визиты','Анкеты','Расчёты','К оплате',
         'Заказы','Оплаты','Получили меню','Оплачено, ₽','Ошибки'],adRows,
         ads ? 'С '+new Date(ads.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
           ' МСК, до 30 дней. Только визиты с рекламной меткой и согласием. Шаги считаются по визитам, оплаты и выдача по заказам. Внутренние заказы исключаем после привязки. Суммы до возвратов и комиссий.'+

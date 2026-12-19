@@ -12,11 +12,27 @@ const {recordLandingView}=await import('../src/landing-funnel.js');
 const {recordDirectLandingClick}=await import('../src/landing-direct-links.js');
 const {recordTaggedStart}=await import('../src/tagged-bot-starts.js');
 const {offers,offerReport,parseSpend,spendReader}=await import('../src/offer-comparison.js');
+const {familySpendReader}=await import('../src/family-dashboard.js');
 const at='2026-12-17T11:00:00.000Z',now='2026-12-20T11:00:00.000Z';
 const filters={from:'2026-12-16',to:'2026-12-17',campaign:'ya-my-recipes-202612'};
 const opts={now,origin:'https://recipeboibot-max.89-223-123-75.sslip.io',token:'a'.repeat(43),reader:()=>null};
 const header='AdId\tImpressions\tClicks\tCost\n';
 const tsv=header+offers[0].id+'\t150\t5\t8.46\n'+offers[2].id+'\t17\t2\t0.98\n1929960028882678109\t9\t3\t12.00\n';
+test('family campaign spend is isolated, includes VAT, and retains an unrecognised ad only in the total',async()=>{
+  let calls=0;
+  const read=familySpendReader({token:'fake',login:'test',transport:async(_,init)=>{
+    const {params}=JSON.parse(init.body);
+    assert.equal(params.IncludeVAT,'YES');
+    assert.deepEqual(params.SelectionCriteria.Filter[0].Values,['717740041']);
+    calls++;
+    return new Response(header+'1930174373516323420\t296\t22\t110.52\n1930174373516323421\t107\t8\t49.61\n789\t2\t1\t1.20\n');
+  }});
+  const [a,b]=await Promise.all([read(filters.from,filters.to),read(filters.from,filters.to)]);
+  assert.equal(calls,1);assert.deepEqual(a,b);
+  assert.deepEqual(a.all,{impressions:405,clicks:31,kopecks:16133});
+  assert.equal(a.budget.clicks,22);assert.equal(a.list.clicks,8);
+  assert.equal(await familySpendReader({token:'fake',login:'test',transport:async()=>new Response('error')})('a','b'),null);
+});
 test('exact Direct IDs, VAT, cache, failure and empty report',async()=>{
   assert.equal(new Set(offers.map(a=>a.id)).size,6);
   assert.throws(()=>parseSpend('not a report'));

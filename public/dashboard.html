@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=catalog-search-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-diagnostics-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-link-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-link-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -23,6 +23,29 @@
       <div class="heading"><div><p class="eyebrow">ПРИВЛЕЧЕНИЕ И АКТИВАЦИЯ</p><h1>Воронка пользователей</h1><p class="subtitle">Где приходят, пробуют и остаются.</p></div><div class="updated"><span class="status-dot"></span><span id="updated">Загружаем данные</span><button id="refresh" class="secondary">Обновить</button></div></div>
       <div class="toolbar"><div class="filters"><label for="campaign">Размещение</label><select id="campaign"><option value="all">Все пользователи</option></select></div><button id="add-campaign" class="primary">Создать рекламную ссылку</button></div>
       <p id="page-error" class="error" role="alert" hidden></p>
+      <a class="report-back" id="family-shortcut" href="/dashboard?campaign=ya-family-menu-202612" hidden>Семейное меню · от показов до оплаты</a>
+      <section id="family-report" class="panel" hidden aria-labelledby="family-title">
+        <div class="family-heading"><h2 id="family-title">Семейное меню</h2>
+          <div class="family-filters">
+            <select id="family-period" aria-label="Период отчёта">
+              <option value="run">С запуска, до 30 дней</option><option value="today">Сегодня</option>
+            </select>
+            <select id="family-edition" aria-label="Объявление">
+              <option value="all">Вся кампания</option><option value="budget">Меню под бюджет</option><option value="list">Список покупок</option>
+            </select>
+          </div>
+        </div>
+        <p id="family-date" class="panel-note"></p>
+        <div id="family-spend" aria-live="polite"></div>
+        <p id="family-coverage"></p>
+        <table aria-label="Действия на сайте"><thead><tr><th scope="col">Этап</th><th scope="col" id="family-source">С меткой</th><th scope="col">Весь сайт</th></tr></thead><tbody id="family-steps"></tbody></table>
+        <details class="methodology"><summary>Как читать отчёт</summary>
+          <p>Показы, клики и расход с НДС поступают из Яндекс Директа и могут обновляться с задержкой. Учитываем время Москвы.</p>
+          <p>«С меткой» показывает действия по ссылкам выбранной кампании или объявления. Ссылку можно переслать. При потере меток источник неизвестен. Вся кампания включает ссылки без номера конкретного объявления.</p>
+          <p>«Весь сайт» включает и визиты с меткой, и остальные визиты на странице семейного меню. Столбцы нельзя складывать. Каждый шаг считаем один раз за визит в день первого выполнения. Заказы считаем отдельно по дате создания, оплату подтверждает касса. Суммы до комиссий и возвратов.</p>
+          <p>Считаем группы переходов. Конкретный клик связываем с заказом и передаём в Метрику только с согласия посетителя.</p>
+        </details>
+      </section>
       <section id="owner-survey" hidden><h2>Проверка опроса владельцем · тестовый Telegram</h2><p></p><p></p></section>
       <section id="dinner-interviews" hidden><h2>Интервью о выборе ужина</h2><div></div></section>
       <section id="survey-after-start" hidden><h2>Архив опроса через 24 часа после первого запуска</h2><div></div></section>

@@ -75,25 +75,44 @@ test('the preview records server confirmations separately and excludes linked in
   assert.doesNotMatch(JSON.stringify(result),/claimed_at|user_id|token|plan|kopeks|payload/);
 });
 
+import {familyEditionScript,familyCampaign,familyEditions,familySearchId} from '../src/family-web/direct.mjs';
 const script=readFileSync(new URL('../src/family-web/events.js',import.meta.url),'utf8');
-function browser({protocol='https:',search='',fail=false,internal=false}={}) {
+function browser({protocol='https:',search='',fail=false,internal=false,live=false,reload=false,store=new Map()}={}) {
   const events=[],listeners={},timers=[];
   let now=0;
   const document={visibilityState:'hidden',readyState:'complete',
     addEventListener:(k,fn)=>{listeners[k]=fn;},querySelector:()=>({getClientRects:()=>[1],getBoundingClientRect:()=>({top:10,bottom:200})})};
-  const context={window:{},document,location:{protocol,search},crypto:{randomUUID},URLSearchParams,
+  const context={window:{},document,location:{protocol,search,origin:'https://dishfinder.ru'},crypto:{randomUUID},URLSearchParams,
     localStorage:{getItem:()=>internal?String(Date.now()+300000):null},
-    sessionStorage:{getItem:()=>null,setItem(){}},performance:{now:()=>now},getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
+    sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},performance:{now:()=>now,getEntriesByType:()=>[{type:reload?'reload':'navigate'}]},getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
     requestAnimationFrame:fn=>fn(),innerHeight:420,setTimeout:fn=>timers.push(fn),AbortSignal,
     fetch:async(url,request)=>{
       events.push({url,params:JSON.parse(request.body),referrer:request.referrerPolicy});
       return {ok:!fail || events.length>1};
     }};
-  runInNewContext(script,context);
+  runInNewContext((live?familyEditionScript():'')+script,context);
   return {events,timers,listeners,window:context.window,show(value,time) {
     now=time;document.visibilityState=value?'visible':'hidden';listeners.visibilitychange?.();
   }};
 }
+test('public offer survives a reload, never leaks the click and cannot spill into a new organic visit or return',async()=>{
+  const store=new Map();
+  const search='?'+new URLSearchParams({...familyCampaign,campaign_id:familySearchId,ad_id:familyEditions.list,yclid:'1234567890987654321012345'});
+  const b=browser({store,search,live:true});
+  assert.equal(b.window.familyLinkEdition(),undefined);
+  assert.equal(b.events.length,0);
+  b.show(true,5);b.window.familyTrack('quiz');await new Promise(r=>setImmediate(r));
+  assert.equal(b.window.familyLinkEdition(),'list');
+  assert.deepEqual(b.events.map(e=>e.params.edition),['list','list']);
+  assert.doesNotMatch(JSON.stringify([b.events,...store.values()]),/yclid|1234567890987654321012345|1930174373516323421|campaign_id/);
+  const r=browser({store,search,live:true,reload:true});r.show(true,5);r.window.familyTrack('checkout');
+  assert.equal(r.events.length,1);assert.equal(r.events[0].params.visit,b.events[0].params.visit);
+  const next=browser({store,search:'',live:true});next.show(true,5);
+  assert.notEqual(next.events[0].params.visit,b.events[0].params.visit);
+  assert.equal(next.events[0].params.edition,undefined);
+  const back=browser({search:search+'&return=private',live:true});back.show(true,5);
+  assert.equal(back.events.length,0);assert.equal(back.window.familyLinkEdition,undefined);
+});
 test('only visible views and results count, no URL or payment payload leaves the page, retries reuse the visit',async()=>{
   const b=browser({fail:true});
   assert.equal(b.events.length,0);

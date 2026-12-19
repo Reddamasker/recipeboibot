@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { familyCheckoutMode } from './family-checkout.js';
 import { recordFamilyConsent } from './family-web/attribution.mjs';
+import { countFamilyLink, editions } from './family-link-stats.js';
 
 const diagnostics=['notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
 const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',...diagnostics];
@@ -28,15 +29,25 @@ export function setFamilyAdvertisingConsent(data) {
 }
 export function recordFamilyWebEvent(event) {
   if(!mode || mode!==familyCheckoutMode() || !event || typeof event!=='object' ||
-     Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped'].includes(k)))return false;
+     Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped','edition'].includes(k)) ||
+     (event.edition!==undefined && (mode!=='live' || !editions.includes(event.edition))))return false;
   const {visit,action,duration,attempt,dropped}=event;
   if(typeof visit!=='string' || !validId.test(visit) || !actions.includes(action) ||
      !Number.isSafeInteger(attempt) || attempt<1 || attempt>3 ||
      !Number.isSafeInteger(dropped) || dropped<0 || dropped>8 ||
      !(duration===null || (action==='calculated' && Number.isSafeInteger(duration) && duration>=0 && duration<=86400000)))return false;
   try {
-    db.prepare('INSERT OR IGNORE INTO family_web_events VALUES(?,?,?,?,?,?,?)')
-      .run(mode,visit,action,duration,attempt,dropped,new Date().toISOString());
+    const now=Date.now();
+    db.exec('SAVEPOINT family_event');
+    try {
+      const {changes}=db.prepare('INSERT OR IGNORE INTO family_web_events VALUES(?,?,?,?,?,?,?)')
+        .run(mode,visit,action,duration,attempt,dropped,new Date(now).toISOString());
+      if(changes && event.edition)countFamilyLink(db,event.edition,action,now);
+      db.exec('RELEASE family_event');
+    } catch (error) {
+      db.exec('ROLLBACK TO family_event; RELEASE family_event');
+      throw error;
+    }
     return true; // An acknowledged retry must not be sent again.
   } catch {
     counters.writeFailures++;

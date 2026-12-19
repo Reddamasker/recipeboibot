@@ -7,20 +7,27 @@
   try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
   const key='family-web-events-v1', actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',
     'notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
-  const returning=new URLSearchParams(location.search).has('return');
+  const query=new URLSearchParams(location.search);
+  const returning=query.has('return') || query.has('failed');
+  const edition=typeof familyEdition==='function' && location.origin==='https://dishfinder.ru' &&
+    window.top===window.self ? familyEdition(query) : undefined;
+  const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
   const visible=()=>document.visibilityState==='visible';
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   let prior;
   try { prior=JSON.parse(sessionStorage.getItem(key)); } catch {}
-  const resume=!window.familyAdvertising?.fresh && prior && uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
+  const resume=!window.familyAdvertising?.fresh && prior && (returning || (prior.edition===edition && (!edition || reload))) &&
+    uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
+  // The checkout receives the same coarse label, never the anonymous visit ID.
+  if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
   const queue=new Map();
   let elapsed=0, shown=visible()?performance.now():null, opened=null, dropped=0, resultPending=false;
   const active=()=>elapsed+(shown===null?0:Math.max(0,performance.now()-shown));
   function save() {
-    try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),sent:[...sent],pending:[...queue.values()]})); } catch {}
+    try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),edition,sent:[...sent],pending:[...queue.values()]})); } catch {}
   }
   async function send(entry) {
     if(queue.get(entry.action)!==entry)return;
@@ -28,7 +35,7 @@
     try {
       const response=await fetch('/api/family-menu/events',{method:'POST',keepalive:true,referrerPolicy:'no-referrer',
         credentials:'omit',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4500),
-        body:JSON.stringify({visit,action,duration,attempt:entry.attempt,dropped})});
+        body:JSON.stringify({visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
       if(!response.ok)throw Error('Rejected');
       queue.delete(action);
       sent.add(action);
@@ -48,7 +55,7 @@
     try { window.familyAdvertising?.track(action); } catch {}
     if(action==='quiz')opened=active();
     const duration=action==='calculated' && opened!==null ? Math.min(86400000,Math.max(0,Math.round(active()-opened))) : null;
-    const entry={action,duration,attempt:1};
+    const entry={action,duration,attempt:1,edition};
     queue.set(action,entry);
     save();
     void send(entry);
@@ -83,7 +90,8 @@
   },true);
   if(resume && Array.isArray(prior.pending))for(const old of prior.pending.slice(0,actions.length)){
     if(!old||!actions.includes(old.action)||sent.has(old.action)||queue.has(old.action))continue;
-    const entry={action:old.action,duration:Number.isSafeInteger(old.duration)?old.duration:null,attempt:2};
+    const entry={action:old.action,duration:Number.isSafeInteger(old.duration)?old.duration:null,attempt:2,
+      edition:['budget','list','campaign'].includes(old.edition)?old.edition:undefined};
     queue.set(entry.action,entry);
     void send(entry);
   }

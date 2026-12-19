@@ -66,6 +66,8 @@ import { recordDirectLandingClick } from './landing-direct-links.js';
 import { taggedStartSnapshot } from './tagged-bot-starts.js';
 import { landingStartOutcomes } from './landing-start-outcomes.js';
 import { collectionAd, collectionStats } from './my-recipes-campaign.js';
+import { familyAd, familySpend } from './family-dashboard.js';
+import { familyLinkReport, familyPeriod } from './family-link-stats.js';
 import { menuSnapshot, menuReport } from './menu-intents.js';
 import { offerReport } from './offer-comparison.js';
 import { campaignJourneySnapshot, campaignJourneyReport, campaignJourneyFilters } from './campaign-journey.js';
@@ -966,6 +968,11 @@ async function handleRequest(request, response) {
           return json(response, 200, { ok: true });
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
+        const familyEnabled=mainSite && familyCheckoutMode()==='live';
+        if(request.method==='GET' && url.pathname==='/api/dashboard/family-spend' && familyEnabled){
+          const {from,to}=familyPeriod(url.searchParams.get('period'),Date.now());
+          return json(response,200,{from,to,stats:await familySpend(from,to)});
+        }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/menu-intents' && mainSite) {
           return json(response,200,await menuReport(campaignJourneyFilters(url.searchParams),{placement:url.searchParams.get('placement')||'search'}));
         }
@@ -976,16 +983,22 @@ async function handleRequest(request, response) {
           return json(response,200,{stats:await collectionStats()});
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/funnel') {
+          if(familyEnabled && url.searchParams.get('campaign')===familyAd.slug){
+            const campaigns=db.prepare('SELECT slug,name FROM acquisition_campaigns WHERE slug NOT IN (?,?) ORDER BY created_at').all(collectionAd.slug,familyAd.slug);
+            return json(response,200,{familyOnly:true,campaign:familyAd,collectionAd,campaigns,contour:'main',
+              family:familyLinkReport(db,url.searchParams.get('period')),generatedAt:new Date().toISOString()});
+          }
           // A reporting placement is not a new bot deep-link source. Never
           // render the legacy account cohort (or the all-users totals) as this ad.
           if (mainSite && (url.searchParams.get('campaign')===collectionAd.slug ||
              (!url.searchParams.has('campaign') && url.searchParams.get('initial')==='1'))) {
             const campaigns=db.prepare('SELECT slug,name FROM acquisition_campaigns WHERE slug<>? ORDER BY created_at').all(collectionAd.slug);
-            return json(response,200,{journeyOnly:true,campaign:collectionAd,campaigns,contour:'main',
+            return json(response,200,{journeyOnly:true,campaign:collectionAd,campaigns,contour:'main',familyAd:familyEnabled?familyAd:undefined,
               platform:'combined',generatedAt:new Date().toISOString()});
           }
           const report = await mergeMaxFunnelReport(dashboardFunnelReport(url.searchParams.get('campaign') || 'all'));
           if (mainSite) report.collectionAd=collectionAd;
+          if (familyEnabled) report.familyAd=familyAd;
           if (config.testContour && (!url.searchParams.get('campaign') || url.searchParams.get('campaign') === 'all')) {
             const preview = ownerSurveyReport();
             if (preview?.runs) report.ownerSurveyPreview = preview;

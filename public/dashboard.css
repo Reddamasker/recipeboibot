@@ -28,3 +28,31 @@
   .catalog-search-report :is(th,td):first-child{width:48%}
   .catalog-search-report :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 }
+#family-report{max-width:880px;margin:0 auto 18px}
+.family-heading,.family-filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.family-heading h2{font-size:22px;letter-spacing:-.6px}
+.family-filters select{max-width:100%;margin:0;font-size:13px;width:auto;min-width:0}
+#family-date{font-size:13px;margin:10px 0 16px}
+#family-spend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#family-spend>div{background:var(--soft);border-radius:11px;padding:14px;color:var(--green);font-size:13px}
+#family-spend strong{display:block;font-size:24px;font-variant-numeric:tabular-nums;margin-top:5px;letter-spacing:-.6px}
+#family-coverage{font-size:13px;line-height:1.55;color:#506659;margin:18px 0 8px}
+#family-report table{min-width:0;width:100%;margin:0;table-layout:fixed}
+#family-report :is(th,td){font-size:14px;padding:12px 4px;line-height:1.3;overflow-wrap:anywhere}
+#family-report thead th{font-size:12px;color:#596e61}
+#family-report th:first-child{width:46%;font-weight:500}
+#family-report :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+#family-report td:nth-child(2){font-weight:650;color:var(--green)}
+#family-report .methodology{font-size:13px;line-height:1.55}
+#family-report .methodology p{margin-top:10px}
+@media(max-width:600px){
+  #family-report{padding:16px 13px}
+  .family-filters{width:100%;gap:8px;display:grid;grid-template-columns:1fr}
+  .family-filters select{width:100%;font-size:15px}
+  #family-spend{gap:6px;grid-template-columns:1fr 1fr}
+  #family-spend>div{padding:10px 11px;font-size:12px}
+  #family-spend strong{font-size:19px}
+  #family-spend>div:last-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+  #family-spend>div:last-child strong{margin:0}
+  #family-report :is(th,td){font-size:13px;padding:10px 2px}
+}

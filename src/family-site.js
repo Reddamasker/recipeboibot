@@ -123,5 +123,5 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,
-    adVisit:ads?data.adVisit:undefined}));
+    adVisit:ads?data.adVisit:undefined,edition:mode==='live'?data.edition:undefined}));
 }

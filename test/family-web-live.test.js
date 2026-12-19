@@ -13,6 +13,7 @@ Object.assign(process.env,{
   NODE_ENV:'production',FAMILY_LIVE_ENABLED:'1',FAMILY_CHECKOUT_PREVIEW:'0',
   DATABASE_PATH:path.join(directory,'site.sqlite'),BOT_PLATFORM:'telegram',TEST_CONTOUR:'false',
   TELEGRAM_POLLING:'false',TEST_BOT_USERNAME:'',APP_URL:'https://recipeboibot.89-223-123-75.sslip.io',
+  YANDEX_DIRECT_TOKEN:'',DASHBOARD_PREVIEW:'false',
   TELEGRAM_BOT_TOKEN:'isolated-fake-id',ROBOKASSA_MERCHANT_LOGIN:'fake-for-test',
   ROBOKASSA_PASSWORD1:'test-only-p1',ROBOKASSA_PASSWORD2:'test-only-p2',
   ROBOKASSA_HASH_ALGORITHM:'md5',ROBOKASSA_TEST:'false',PAYMENT_TAX:'none',YANDEX_METRIKA_COUNTER_ID:'114158743'
@@ -134,6 +135,70 @@ test('a consented click is linked exactly once, stays separate from the menu, an
   assert.equal((await route('/api/family-menu/status',{id:response.data.id,checkoutKey:attributed.checkoutKey})).status,200);
 });
 
+test('anonymous link totals are separate from ad consent and survive retries without tying an order to a visit',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const visit=randomUUID(),post='/api/family-menu/events';
+  const event={visit,edition:'budget',action:'view',duration:null,attempt:1,dropped:0};
+  for(const other of [{edition:'invalid'},{edition:123},{yclid:'456'},{url:'private'}])
+    assert.equal((await route(post,{...event,...other})).status,400);
+  for(const action of ['view','quiz','calculated','checkout','notice_declined','cancel','error']){
+    assert.equal((await route(post,{...event,action})).status,200);
+    assert.equal((await route(post,{...event,action,attempt:2,edition:'list'})).status,200);
+  }
+  await route(post,{...event,visit:randomUUID(),edition:undefined});
+  await route(post,{...event,visit:randomUUID(),edition:'campaign'});
+  const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+    checkoutKey:randomBytes(32).toString('hex'),basketCost:E.basket(state).cost,edition:'budget'};
+  const pay='/api/family-menu/checkout',id=(await route(pay,order)).data.id;
+  assert.equal((await route(pay,{...order,edition:'list'})).data.id,id);
+  const read=()=>familyLinkReport(db,'today');
+  assert.equal(read().tagged.paid,0);
+  assert.equal(read().tagged.orders,1);
+  assert.equal(read().tagged.view,2);
+  assert.ok(read().site.view>read().tagged.view);
+  assert.equal(read().byEdition.list.view,0);
+  assert.equal(read().byEdition.budget.quiz,1);
+  assert.equal(read().byEdition.budget.error,1);
+  assert.equal(read().byEdition.budget.cancel,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_order_attribution').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_web_attribution').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_link_days').get().n,7);
+  assert.deepEqual(db.prepare('PRAGMA table_info(family_link_days)').all().map(row=>row.name),['day','edition','action','n']);
+  db.prepare('UPDATE family_web_orders SET paid_at=created_at WHERE id=?').run(id);
+  assert.equal(read().byEdition.budget.kopecks,34900);
+  assert.equal(read().byEdition.budget.paid,1);
+  assert.equal(read().byEdition.budget.claimed,0);
+  db.prepare('INSERT INTO family_web_max_orders VALUES(?,?,0)').run(id,'anonymous-max');
+  db.prepare('UPDATE family_web_orders SET claimed_at=paid_at WHERE id=?').run(id);
+  assert.equal(read().byEdition.budget.claimed,1);
+  db.prepare('UPDATE family_web_max_orders SET internal=1 WHERE order_id=?').run(id);
+  assert.equal(read().tagged.orders,0);
+  assert.equal(read().tagged.paid,0);
+  assert.ok(!JSON.stringify(read()).includes(visit)&&!JSON.stringify(read()).includes(id));
+});
+
+test('family campaign report requires owner login, never calls MAX or reports unavailable spend as zero',async()=>{
+  const {createServer}=await import('../src/server.js');
+  const {createDashboardPassword,openDashboardSession}=await import('../src/funnel-auth.js');
+  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try {
+    const url='http://127.0.0.1:'+server.address().port+'/api/dashboard/';
+    const headers={cookie:'funnel_session='+openDashboardSession(createDashboardPassword())};
+    for(const path of ['funnel?campaign=ya-family-menu-202612','family-spend?period=today']){
+      assert.equal((await fetch(url+path)).status,401);
+      const r=await fetch(url+path,{headers});assert.equal(r.status,200);
+      const data=await r.json();
+      if(path.startsWith('family-spend'))assert.equal(data.stats,null);
+      else {
+        assert.ok(data.familyOnly && data.family.site && data.family.byEdition);
+        assert.equal(data.campaign.slug,'ya-family-menu-202612');
+        assert.equal(data.collectionAd.slug,'ya-my-recipes-202612');
+        assert.doesNotMatch(JSON.stringify(data.family),/yclid|order_id|telegram_id|owner_hash|browser_hash|visit_id/);
+      }
+    }
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
 const source=readFileSync(new URL('../src/family-web/checkout.js',import.meta.url),'utf8');
 const runBrowser=async({platform='telegram',status='paid',mode='live',base=origin,link,missing=false}={})=>{
   const id=randomUUID(),key=randomBytes(32).toString('hex'),requests=[],links=[],nodes={},actions=[];

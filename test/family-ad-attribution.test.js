@@ -8,11 +8,26 @@ import {readFileSync} from 'node:fs';
 import {familyAdsConstants,familyAdsVersion,familyCampaign,familyClick} from '../src/family-web/direct.mjs';
 import {setupFamilyAttribution,expireFamilyAttribution,linkFamilyVisit,recordFamilyConsent} from '../src/family-web/attribution.mjs';
 import {build,counterFrame} from '../src/family-web/build.mjs';
+import {familyEdition,familyEditions,familySearchId} from '../src/family-web/direct.mjs';
 
 const origin='https://dishfinder.ru', params={...familyCampaign,campaign_id:'12345',ad_id:'9999999999999999999',yclid:'1234567890123456789012345'};
 const search='?'+new URLSearchParams(params);
 const script=familyAdsConstants()+readFileSync(new URL('../src/family-web/ads.js',import.meta.url),'utf8');
 
+test('only known family links classify the page without reading yclid or inventing an ad',()=>{
+  const q=new URLSearchParams({...familyCampaign,campaign_id:familySearchId});
+  assert.equal(familyEdition(q),'campaign');
+  for(const [name,id] of Object.entries(familyEditions)){
+    q.set('ad_id',id);
+    assert.equal(familyEdition(q),name);
+    assert.equal(familyEdition(new URLSearchParams(q+'&yclid=1234567890123456789012345')),name);
+    for(const tail of ['&return=x','&failed=1','&ad_id='+id,'&campaign_id=1','&utm_source=ya'])
+      assert.equal(familyEdition(new URLSearchParams(q+tail)),undefined);
+  }
+  q.set('ad_id','12345');assert.equal(familyEdition(q),'campaign');
+  q.set('campaign_id','717607138');assert.equal(familyEdition(q),undefined);
+  assert.equal(familyEdition(new URLSearchParams()),undefined);
+});
 test('ad metadata is live-only and the bounded click allowlist never forwards other fields',()=>{
   for(const mode of ['test','preview','offline']){
     assert.doesNotMatch(build({mode,online:mode!=='offline',ads:true}),/family-ads-permissions|ya-family-menu-202612|data-accept|mc\.yandex/);

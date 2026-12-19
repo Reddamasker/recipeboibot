@@ -129,10 +129,10 @@
           sessionStorage.removeItem(prefix+'probe');
           track('checkout');
           const basketCost=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf)).basket(data.state).cost;
-          let adVisit;
-          if(live)try{adVisit=window.familyAdvertising?.visit();}catch{}
+          let adVisit,edition;
+          if(live)try{edition=window.familyLinkEdition?.();adVisit=window.familyAdvertising?.visit();}catch{}
           const order=await request(base+'checkout',{...data,basketCost,checkoutKey:key,
-            ...(live?{checkoutMode:'live',adVisit}:{})});
+            ...(live?{checkoutMode:'live',adVisit,edition}:{})});
           if(!validOrder(order,order?.id)||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
           sessionStorage.setItem(prefix+order.id,key);
           sessionStorage.setItem(prefix+'latest',order.id);

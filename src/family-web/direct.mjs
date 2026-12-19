@@ -5,6 +5,24 @@ export const familyCampaign = Object.freeze({
 });
 export const familyAdsVersion='family-ads-20261218-v1';
 export const familyCounter=114158743;
+export const familySearchId='717740041';
+export const familyEditions=Object.freeze({
+  budget:'1930174373516323420',list:'1930174373516323421'
+});
+// A public link variant, shared by every reader of that offer. Never read a click ID here.
+export function familyEdition(params) {
+  const expected={...familyCampaign,campaign_id:familySearchId};
+  if(params.has('return') || params.has('failed') ||
+    Object.entries(expected).some(([k,v])=>params.getAll(k).length!==1 || params.get(k)!==v))return;
+  const ads=params.getAll('ad_id');
+  if(ads.length===0)return 'campaign';
+  if(ads.length!==1 || !/^[1-9][0-9]{0,19}$/.test(ads[0]))return;
+  return Object.keys(familyEditions).find(k=>familyEditions[k]===ads[0]) || 'campaign';
+}
+export function familyEditionScript() {
+  return 'const familyCampaign='+JSON.stringify(familyCampaign)+', familySearchId='+JSON.stringify(familySearchId)+
+    ', familyEditions='+JSON.stringify(familyEditions)+';\n'+familyEdition.toString()+'\n';
+}
 export function familyClick(params) {
   const number=(key,pattern)=>{
     const value=params.get(key);

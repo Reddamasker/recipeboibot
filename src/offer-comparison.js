@@ -21,17 +21,18 @@ const day=t=>new Date(t+10800000).toISOString().slice(0,10);
 const start=date=>Date.parse(date+'T00:00:00+03:00');
 const directUrl='https://api.direct.yandex.com/json/v5/reports';
 
-export function parseSpend(text) {
-  const values=Object.fromEntries(spendAds.map(({id})=>[id,{impressions:0,clicks:0,kopecks:0}]));
+export function parseSpend(text,adIds=[...ids.keys()],includeOther=false) {
+  const values=Object.fromEntries(adIds.map(id=>[id,{impressions:0,clicks:0,kopecks:0}]));
+  if(includeOther)values.other={impressions:0,clicks:0,kopecks:0};
   const [header,...lines]=text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/);
   if(header!=='AdId\tImpressions\tClicks\tCost')throw Error('Incorrect columns');
   for(const line of lines){
     const fields=line.split('\t');
     const [id,impressions,clicks,cost]=fields;
     if(fields.length!==4 || !/^\d+$/.test(id))throw Error('Invalid report row');
-    if(!ids.has(id))continue;
+    if(!Object.hasOwn(values,id)&&!includeOther)continue;
     if(![impressions,clicks].every(v=>/^\d+$/.test(v)&&Number.isSafeInteger(+v))||!/^\d+(?:\.\d{1,6})?$/.test(cost))throw Error('Invalid numbers');
-    const row=values[id];
+    const row=values[id]??values.other;
     row.impressions+=Number(impressions);
     row.clicks+=Number(clicks);
     row.kopecks+=Math.round(Number(cost)*100);
@@ -39,7 +40,8 @@ export function parseSpend(text) {
   return values;
 }
 
-export function spendReader({network=null,transport=fetch,token=config.yandexDirectToken,login=config.yandexDirectLogin}={}){
+export function spendReader({network=null,transport=fetch,token=config.yandexDirectToken,login=config.yandexDirectLogin,
+  campaignId=collectionAd.id,parse=parseSpend}={}){
   if(network!==null && !['SEARCH','AD_NETWORK'].includes(network))throw Error('Invalid placement');
   const pending=new Map();
   return function read(from,to){
@@ -50,9 +52,9 @@ export function spendReader({network=null,transport=fetch,token=config.yandexDir
     if(pending.size>=30)pending.delete(pending.keys().next().value);
     const result=(async()=>{
       const params={
-        SelectionCriteria:{DateFrom:from,DateTo:to,Filter:[{Field:'CampaignId',Operator:'IN',Values:[String(collectionAd.id)]}]},
+        SelectionCriteria:{DateFrom:from,DateTo:to,Filter:[{Field:'CampaignId',Operator:'IN',Values:[String(campaignId)]}]},
         FieldNames:['AdId','Impressions','Clicks','Cost'],ReportType:'CUSTOM_REPORT',DateRangeType:'CUSTOM_DATE',
-        ReportName:'dishfinder-offers-'+(network?network+'-':'')+key,Format:'TSV',IncludeVAT:'YES'
+        ReportName:'dishfinder-offers-'+campaignId+'-'+(network?network+'-':'')+key,Format:'TSV',IncludeVAT:'YES'
       };
       if(network)params.SelectionCriteria.Filter.push({Field:'AdNetworkType',Operator:'EQUALS',Values:[network]});
       const response=await transport(directUrl,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10500),
@@ -60,7 +62,7 @@ export function spendReader({network=null,transport=fetch,token=config.yandexDir
           processingMode:'auto',skipReportHeader:'true',skipReportSummary:'true',returnMoneyInMicros:'false'},
         body:JSON.stringify({params})});
       if(response.status!==200)return null;
-      return parseSpend(await response.text());
+      return parse(await response.text());
     })().catch(()=>null);
     pending.set(key,{result,until:Date.now()+60000});
     return result;
