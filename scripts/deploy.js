@@ -1,10 +1,11 @@
 // Публикация коммита на существующий сервер. Секреты остаются на сервере.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deployFromCloud } from './cloud-deploy.js';
+import { assertRevision, checkReleaseInputs, createBundle, candidateProbe, requireCandidate } from './release-bundle.js';
 import { runReleaseTests } from './release-validation.js';
 
 if (process.argv[3] === '--metrika-starts-only' && !process.env.NODE_TEST_CONTEXT) {
@@ -45,23 +46,35 @@ try {
   if (!['https://dishfinder.ru', 'https://recipeboibot.89-223-123-75.sslip.io'].includes(healthUrl)) throw new Error('Unknown health URL');
   const revision = run('git', ['rev-parse', 'HEAD'], true);
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid Git revision');
+  checkReleaseInputs(revision);
   run('ssh', [...sshOptions, target, 'cd /opt/recipeboibot && test -f .env.local && sudo -n docker compose ps && curl -fsS http://127.0.0.1:3087/healthz']);
   run('ssh', [...sshOptions, target, 'if test -f /opt/recipeboibot/deploy/storage.py; then sudo -n python3 /opt/recipeboibot/deploy/storage.py preflight production; fi']);
   if (mode === '--check') { console.log(`\nSSH and server ready. Local revision: ${revision}`); process.exit(0); }
   if (run('git', ['status', '--porcelain'], true)) throw new Error('Commit project changes before deploying. Only committed files are published.');
-  runReleaseTests(root);
   const temp = mkdtempSync(path.join(tmpdir(), 'recipeboibot-release-'));
-  const archive = path.join(temp, 'release.tgz'), script = path.join(temp, 'apply.sh');
-  const remoteBase = `/root/recipeboibot-release-${revision}`;
-  run('git', ['archive', '--format=tar.gz', '-o', archive, revision,
-    'src', 'public', 'Dockerfile', 'package.json',
-    'deploy/video-worker.py', 'deploy/enable-persistent-logs.py', 'deploy/ops-monitor.sh', 'deploy/enable-monitor.sh',
-    'deploy/storage.py', 'deploy/apply-storage.sh', 'deploy/retention.sh', 'deploy/backup.sh',
-    'deploy/recipeboibot-retention.service', 'deploy/recipeboibot-retention.timer',
-    'deploy/recipeboibot-monitor.service', 'deploy/recipeboibot-monitor.timer']);
-  copyFileSync(path.join(root, 'deploy', 'apply-release.sh'), script);
-  run('scp', [...sshOptions, archive, `${target}:${remoteBase}.tgz`]);
-  run('scp', [...sshOptions, script, `${target}:${remoteBase}.sh`]);
-  run('ssh', [...sshOptions, target, `sh '${remoteBase}.sh' '${revision}' '${remoteBase}.tgz' '${healthUrl}'`]);
-  console.log(`Release artifacts: ${temp}`);
+  try {
+    const archive = path.join(temp, 'release.tgz'), script = path.join(temp, 'apply.sh');
+    const remoteBase = `/root/recipeboibot-release-${revision}`;
+    const shared = run('ssh', [...sshOptions, target, candidateProbe(revision)], true) === 'shared';
+    requireCandidate(shared, revision);
+    let bundle;
+    if (shared) bundle = createBundle(revision, archive);
+    else {
+      run('git', ['archive', '--format=tar.gz', '-o', archive, revision,
+        'src', 'public', 'Dockerfile', 'package.json',
+        'deploy/video-worker.py', 'deploy/enable-persistent-logs.py', 'deploy/ops-monitor.sh', 'deploy/enable-monitor.sh',
+        'deploy/storage.py', 'deploy/apply-storage.sh', 'deploy/retention.sh', 'deploy/backup.sh',
+        'deploy/recipeboibot-retention.service', 'deploy/recipeboibot-retention.timer',
+        'deploy/recipeboibot-monitor.service', 'deploy/recipeboibot-monitor.timer']);
+    }
+    runReleaseTests(root);
+    assertRevision(revision);
+    copyFileSync(path.join(root, 'deploy', 'apply-release.sh'), script);
+    if (!shared) run('scp', [...sshOptions, archive, target + ':' + remoteBase + '.tgz']);
+    run('scp', [...sshOptions, script, target + ':' + remoteBase + '.sh']);
+    const remoteArchive = shared ? '/root/recipeboibot-test-release-' + bundle.checksum + '.tgz' : remoteBase + '.tgz';
+    const args = ['sh', remoteBase + '.sh', revision, remoteArchive, healthUrl];
+    if (shared) args.push(bundle.expectedSource, bundle.checksum);
+    run('ssh', [...sshOptions, target, args.join(' ')]);
+  } finally { rmSync(temp, {recursive:true, force:true}); }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

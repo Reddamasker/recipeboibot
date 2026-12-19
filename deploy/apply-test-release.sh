@@ -2,10 +2,15 @@
 set -euo pipefail
 release=${1:?Missing archive SHA-256}
 expected_source=${2:-}
+revision=${3:-}
+if [[ -n "$revision" ]]; then
+  [[ "$revision" =~ ^[0-9a-f]{40}$ && -n "$expected_source" ]] || exit 2
+fi
 [[ "$release" =~ ^[0-9a-f]{64}$ ]] || exit 2
 if [[ -n "$expected_source" ]]; then
   [[ "$expected_source" =~ ^[0-9a-f]{64}$ ]] || exit 2
   source_verifier="$(dirname "$0")/release-source-hash.js"
+  if [[ -n "$revision" ]]; then source_verifier=deploy/release-source-hash.js; fi
 fi
 archive="/root/recipeboibot-test-release-$release.tgz"
 printf '%s  %s\n' "$release" "$archive" | sha256sum -c -
@@ -15,6 +20,11 @@ flock -n 9 || { echo 'Another test deployment is running' >&2; exit 1; }
 exec 8>/tmp/recipeboibot-docker-deploy.lock
 flock -n 8 || { echo 'Another Docker deployment is running' >&2; exit 1; }
 if [ -f deploy/storage.py ]; then python3 deploy/storage.py preflight test; fi
+if [[ -n "$revision" ]]; then
+  # Invalidate the previous receipt before a retry, even for the same commit.
+  rm -f -- backups/verified-release
+  printf '%s  %s\n' "$release" "$archive" | sha256sum -c -
+fi
 test -f .env.local
 test -f backups/backup.key
 docker exec recipeboibot-test node --input-type=module -e "import {config} from './src/config.js'; if(!config.testContour || config.testBotUsername!=='recipeboi_test_bot') process.exit(1)"
@@ -60,9 +70,25 @@ tar -xzf "$archive" --transform='s,^landing/,deploy/landing/,'
 test -f deploy/landing/offers/preview.mjs
 test -f deploy/landing/my-recipes/metrika-frame.js
 docker compose -f compose.test.yaml build app
-# Tests run without real environment, database volumes or external network.
-docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/deploy/landing/offers:/app/landing/offers:ro" -v "$PWD/deploy/landing/my-recipes:/app/landing/my-recipes:ro" recipeboibot-test-app node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
+# Pin the exact image before testing. The mounted fixtures are read-only.
+tested_image=$(docker image inspect --format '{{.Id}}' recipeboibot-test-app:latest)
+[[ "$tested_image" =~ ^sha256:[0-9a-f]{64}$ ]]
+isolated=(docker run --rm --network none -e BOT_PLATFORM=telegram -e TELEGRAM_POLLING=false
+  -v "$PWD/test:/app/test:ro" -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/scripts:/app/scripts:ro"
+  -v "$PWD/deploy/landing/offers:/app/landing/offers:ro" -v "$PWD/deploy/landing/my-recipes:/app/landing/my-recipes:ro")
+if [[ -n "$revision" ]]; then
+  "${isolated[@]}" "$tested_image" node --input-type=module -e '
+    import {readFileSync} from "node:fs";
+    for (const file of ["landing/offers/preview.mjs","landing/my-recipes/metrika-frame.js",
+      "deploy/readiness.test.js","deploy/family-extra.mjs","deploy/verified-image.sh",
+      "scripts/fixtures/max-virtual-time.mjs","test/max-transport.test.js"]) {
+      if (!readFileSync(file).length) throw Error("Empty release fixture: " + file);
+    }'
+  [[ $(docker run --rm -i --network none "$tested_image" node --input-type=module < "$source_verifier") = "$expected_source" ]]
+fi
+"${isolated[@]}" "$tested_image" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
 tail -n 10 "backups/tests-$stamp.log"
+[[ $(docker image inspect --format '{{.Id}}' recipeboibot-test-app:latest) = "$tested_image" ]]
 docker compose -f compose.test.yaml stop app
 python3 deploy/storage.py create test
 
@@ -78,9 +104,17 @@ for attempt in $(seq 1 30); do
       [[ "$actual_source" == "$expected_source" ]]
     fi
     python3 deploy/video-worker.py recipeboibot-test
+    if [[ -n "$revision" ]]; then
+      bash deploy/verified-image.sh recipeboibot-test "$revision" "$release" "$expected_source" "$tested_image"
+      printf '%s\n' "$revision" > DEPLOYED_REVISION
+    fi
     printf '%s\n' "$release" > DEPLOYED_ARCHIVE_SHA256
     trap - ERR HUP INT TERM
     bash deploy/retention.sh test --apply || { echo 'Runtime published, but retention failed; see backups/retention-error' >&2; exit 1; }
+    if [[ -n "$revision" ]]; then
+      bash deploy/verified-image.sh record "$revision" "$release" "$expected_source" "$tested_image"
+      echo "Verified release image: $tested_image"
+    fi
     printf '\nTest release published: %s\n' "$release"
     exit 0
   fi

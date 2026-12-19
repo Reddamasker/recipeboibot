@@ -193,6 +193,6 @@ test('MAX links a gated dish without a save or synthetic trial, and preserves ch
     assert.ok(!calls.some(c=>String(c.text).includes('Спасибо, что запустил пробный период!')));
     db.close();
   `;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, DATABASE_PATH: path.join(directory, 'max.sqlite'), BOT_PLATFORM: 'max', TELEGRAM_BOT_TOKEN: '', MAX_BOT_TOKEN: 'fixture-max-token', MAX_BOT_USERNAME: 'fixture_max_bot', MAX_WEBHOOK_SECRET: 'fixture-max-secret-'.repeat(3), TELEGRAM_POLLING: 'false' } });
+  const result = spawnSync(process.execPath, ['--import', './scripts/fixtures/max-virtual-time.mjs', '--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, DATABASE_PATH: path.join(directory, 'max.sqlite'), BOT_PLATFORM: 'max', TELEGRAM_BOT_TOKEN: '', MAX_BOT_TOKEN: 'fixture-max-token', MAX_BOT_USERNAME: 'fixture_max_bot', MAX_WEBHOOK_SECRET: 'fixture-max-secret-'.repeat(3), TELEGRAM_POLLING: 'false' } });
   assert.equal(result.status, 0, result.stderr);
 });

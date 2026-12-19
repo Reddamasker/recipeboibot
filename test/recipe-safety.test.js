@@ -7,6 +7,6 @@ test('only explicit safe generation is released; refusals discard even a supplie
  assert.equal(generationSchema({type:'object'}).additionalProperties,false);
 });
 for(const platform of ['telegram','max'])test(platform+': safety refusal reaches the real chat handler with accurate analytics',()=>{
- const r=spawnSync(process.execPath,['scripts/check-recipe-safety.mjs'],{encoding:'utf8',timeout:90000,env:{...process.env,BOT_PLATFORM:platform}});
+ const r=spawnSync(process.execPath,['--import', './scripts/fixtures/max-virtual-time.mjs', 'scripts/check-recipe-safety.mjs'],{encoding:'utf8',timeout:90000,env:{...process.env,BOT_PLATFORM:platform}});
  assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stdout,/safety messages.*verified/);
 });

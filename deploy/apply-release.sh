@@ -4,6 +4,9 @@ revision=${1:?Missing Git revision}
 archive=${2:?Missing release archive}
 health_url=${3:?Missing health URL}
 expected_source=${4:-}
+shared_hash=${5:-}
+verified_image=
+proof=/opt/recipeboibot-test/deploy/verified-image.sh
 case "$revision" in *[!0-9a-f]*|'') echo 'Invalid revision' >&2; exit 2;; esac
 test "${#revision}" -eq 40
 if [ -n "$expected_source" ]; then
@@ -11,10 +14,15 @@ if [ -n "$expected_source" ]; then
   test "${#expected_source}" -eq 64
   source_verifier="$(dirname "$0")/release-source-hash.js"
 fi
-case "$archive" in
-  "/root/recipeboibot-release-$revision.tgz") ;;
-  *) echo 'Unexpected release archive' >&2; exit 2;;
-esac
+if [ -n "$shared_hash" ]; then
+  case "$shared_hash" in *[!0-9a-f]*) exit 2;; esac
+  test "${#shared_hash}" -eq 64
+  test -n "$expected_source"
+  test "$archive" = "/root/recipeboibot-test-release-$shared_hash.tgz"
+  source_verifier=/opt/recipeboibot-test/deploy/release-source-hash.js
+else
+  test "$archive" = "/root/recipeboibot-release-$revision.tgz"
+fi
 case "$health_url" in https://*) ;; *) echo 'Invalid health URL' >&2; exit 2;; esac
 test -f "$archive"
 cd /opt/recipeboibot
@@ -23,6 +31,11 @@ flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
 exec 8>/tmp/recipeboibot-docker-deploy.lock
 flock -n 8 || { echo 'Another Docker deployment is running' >&2; exit 1; }
 if [ -f deploy/storage.py ]; then python3 deploy/storage.py preflight production; fi
+if [ -n "$shared_hash" ]; then
+  printf '%s  %s\n' "$shared_hash" "$archive" | sha256sum -c -
+  verified_image=$(bash "$proof" production "$revision" "$shared_hash" "$expected_source")
+  test -n "$verified_image"
+fi
 test -f .env.local
 sudo -n sh deploy/backup.sh /opt/recipeboibot/backups --during-deploy
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -61,8 +74,19 @@ trap rollback HUP INT TERM
 
 # Only the logging block of Compose is migrated; env, network and volumes stay intact.
 if [ -n "$expected_source" ]; then sudo -n rm -rf -- /opt/recipeboibot/src /opt/recipeboibot/public || rollback; fi
-sudo -n tar -xzf "$archive" -C /opt/recipeboibot || rollback
-sudo -n docker compose build recipeboibot || rollback
+if [ -n "$verified_image" ]; then
+  # Never install the test harness or another contour's Compose file here.
+  sudo -n tar -xzf "$archive" -C /opt/recipeboibot src public Dockerfile package.json \
+    deploy/video-worker.py deploy/enable-persistent-logs.py deploy/ops-monitor.sh deploy/enable-monitor.sh \
+    deploy/storage.py deploy/apply-storage.sh deploy/retention.sh deploy/backup.sh \
+    deploy/recipeboibot-retention.service deploy/recipeboibot-retention.timer \
+    deploy/recipeboibot-monitor.service deploy/recipeboibot-monitor.timer || rollback
+  sudo -n docker tag "$verified_image" recipeboibot-recipeboibot:latest || rollback
+  echo "Promoting verified image: $verified_image"
+else
+  sudo -n tar -xzf "$archive" -C /opt/recipeboibot || rollback
+  sudo -n docker compose build recipeboibot || rollback
+fi
 sudo -n docker compose stop recipeboibot || rollback
 sudo -n python3 deploy/enable-persistent-logs.py recipeboibot compose.yaml || rollback
 sudo -n docker compose up -d --no-deps --no-build recipeboibot || rollback
@@ -84,6 +108,9 @@ while [ "$i" -lt 30 ]; do
       [ "$actual_source" = "$expected_source" ] || rollback
     fi
     sudo -n python3 deploy/video-worker.py recipeboibot || rollback
+    if [ -n "${verified_image:-}" ]; then
+      bash "$proof" recipeboibot "$revision" "$shared_hash" "$expected_source" "$verified_image" || rollback
+    fi
     sudo -n sh deploy/enable-monitor.sh || rollback
     printf '%s\n' "$revision" | sudo -n tee /opt/recipeboibot/DEPLOYED_REVISION >/dev/null
     trap - HUP INT TERM

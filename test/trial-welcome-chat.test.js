@@ -155,6 +155,6 @@ test('MAX sends the optional trial-guide button after the recipe with the same q
     assert.equal(calls.filter(c=>String(c.text).includes('Спасибо, что запустил пробный период!')).length,1);
     assert.equal(getTrialStatus(user.id).expiresAt,expiry);db.close();
   `;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, DATABASE_PATH: path.join(directory, 'max.sqlite'), BOT_PLATFORM: 'max', TELEGRAM_BOT_TOKEN: '', MAX_BOT_TOKEN: 'fixture-welcome-max', MAX_BOT_USERNAME: 'fixture_max_bot', MAX_WEBHOOK_SECRET: 'fixture-max-secret-'.repeat(3), TELEGRAM_POLLING: 'false' } });
+  const result = spawnSync(process.execPath, ['--import', './scripts/fixtures/max-virtual-time.mjs', '--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, DATABASE_PATH: path.join(directory, 'max.sqlite'), BOT_PLATFORM: 'max', TELEGRAM_BOT_TOKEN: '', MAX_BOT_TOKEN: 'fixture-welcome-max', MAX_BOT_USERNAME: 'fixture_max_bot', MAX_WEBHOOK_SECRET: 'fixture-max-secret-'.repeat(3), TELEGRAM_POLLING: 'false' } });
   assert.equal(result.status, 0, result.stderr);
 });
