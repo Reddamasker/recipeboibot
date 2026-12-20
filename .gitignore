@@ -1,6 +1,9 @@
 .env
 .env.*
 !.env.example
+
+# Local Product OS contains private research and decision drafts.
+/Product-OS-Template/
 ключи.txt
 *.pem
 !deploy/max-ca-bundle.pem
