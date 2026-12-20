@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {randomUUID} from 'node:crypto';
 
-const script=readFileSync(new URL('../src/family-web/test-cashbox.js',import.meta.url),'utf8');
+const script=readFileSync(new URL('../src/family-web/cashbox-sandbox.js',import.meta.url),'utf8');
 
 async function attempt({broken=false,hidden=false,internal=false}={}){
   const events=[],listeners={},frame={isConnected:true,remove(){this.isConnected=false;},getBoundingClientRect:()=>({height:600})};
