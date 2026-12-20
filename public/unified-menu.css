@@ -66,7 +66,12 @@
 .um .um-gap,.um .um-find{display:block;width:100%;margin:8px 0;padding:13px;border:1px dashed currentColor;color:var(--review-accent);background:white;border-radius:14px;font-size:15px}
 .um .um-find{border:0;font-weight:600}
 .um .um-lookup,.rc-card .um-ingredient{background:transparent;color:var(--review-accent,#9d405b);font-size:13px;font-weight:600;line-height:1.2;padding:9px 5px}
-.rc-card .um-ingredient{display:block;padding:5px 0;min-height:32px}
+.rc-card .rc-ingredient-list:has(.um-ingredient-line){margin-top:20px;gap:0}
+.rc-card .um-ingredient-line{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:12px;align-items:center;padding:6px 0}
+.rc-card .um-ingredient-line+.um-ingredient-line{border-top:1px solid #eeeaf1}
+.rc-card .um-ingredient{display:flex;align-items:center;gap:6px;padding:8px 2px 8px 10px;min-height:44px;border:0;border-radius:12px;font-family:inherit}
+.rc-card .um-ingredient:after{content:'';display:block;width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:3px}
+.rc-card .um-ingredient:active{background:#f6eaf0}
 .rc-card .um-card-day{margin:0 0 7px;text-transform:uppercase;letter-spacing:1px;font-size:12px;color:var(--review-accent,#9d405b);font-weight:600}
 .rc-card .um-card-context{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:10px;margin:12px 0 14px;font-size:14px}
 .rc-card .um-card-context button,.rc-card .um-save-card{border:0;min-height:42px;width:100%;padding:10px 12px;border-radius:16px;font-weight:600;background:#31263a;color:white;font-size:15px}

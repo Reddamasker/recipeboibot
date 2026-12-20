@@ -94,7 +94,10 @@
         find.type='button';find.className='um-ingredient';find.textContent='В магазинах';
         find.setAttribute('aria-label','Найти в магазинах — '+name);
         find.onclick=()=>hooks.lookup(name);
-        line.append(find);
+        const label=document.createElement('span');
+        label.append(...line.childNodes);
+        line.classList.add('um-ingredient-line');
+        line.append(label,find);
       }
     }
     const updateServings=()=>{card.querySelector('[data-rc-servings]').textContent=servings?number(servings):'—';card.querySelector('[data-rc=decrease]').disabled=!servings||servings<=1;card.querySelector('[data-rc=increase]').disabled=!servings||servings>=100;card.querySelector('[data-recipe-ingredients]').innerHTML=ingredients(recipe,servings,unitMode);storeButtons();};
