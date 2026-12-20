@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { httpOutcome, measurementOptions, measureFullPage, routeTargets, telegramReceipt } from '../scripts/operator-route-monitor.mjs';
+import { applyRouteReports, checkRoute, httpOutcome, measurementOptions, measureFullPage, routeTargets, telegramReceipt } from '../scripts/operator-route-monitor.mjs';
 import { checkLanding, landings } from '../scripts/check-landing-routes.mjs';
 
 test('all six landing checks require the right document and every requested operator', async () => {
@@ -59,4 +59,59 @@ test('a Telegram API receipt confirms the configured destination without publish
   });
   assert.throws(() => telegramReceipt(reply, '1234'));
   assert.throws(() => telegramReceipt({ ok: false }, '4321'));
+});
+
+test('repeated gaps on all three routes stay in diagnostics, even after successful cycles', () => {
+  const state = { targets: {}, pending: ['previous outage', 'Вход на сайт через 443 — три цикла без полного результата внешних проверок.'] };
+  for (const outcome of ['up', 'unknown', 'unknown', 'unknown', 'up', 'unknown', 'unknown', 'unknown']) {
+    applyRouteReports(state, routeTargets(0).map(({ target, stateKey = target }) => ({
+      target, stateKey, probes: [{ asn: 8359, outcome }, { key: 'full-page', outcome: 'up' }],
+    })));
+  }
+  assert.deepEqual(Object.values(state.targets).map(e => e.missing), [3, 3, 3]);
+  assert.deepEqual(state.pending, ['previous outage']);
+});
+
+test('a provider rate limit pauses only operator requests, real page failures and recovery still alert once', async t => {
+  const state = { targets: {}, pending: [] };
+  const route = routeTargets(0)[0];
+  let requests = 0, pageUp = false;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === route.url) return new Response(pageUp ? route.marker + '<main id="landing"></main></html>' : 'error',
+      { status: pageUp ? 200 : 503, headers: { 'content-type': 'text/html' } });
+    requests++;
+    return new Response('', { status: 429, headers: { 'retry-after': '600' } });
+  });
+  const run = async () => applyRouteReports(state, [await checkRoute(route, state.retryAt)]);
+  await run();
+  assert.ok(state.retryAt > Date.now() + 590_000);
+  assert.deepEqual(state.pending, []);
+  await run();
+  await run();
+  assert.equal(state.targets[route.target].missing, 3);
+  assert.equal(requests, 1);
+  assert.equal(state.pending.length, 1);
+  assert.match(state.pending[0], /две неуспешные проверки при загрузке полной страницы/);
+  pageUp = true;
+  await run();
+  state.retryAt = Date.now() - 1;
+  await run();
+  assert.equal(requests, 2);
+  assert.equal(state.pending.length, 2);
+  assert.match(state.pending[1], /доступ восстановлен/);
+});
+
+test('unknown probes cannot fabricate an operator outage or clear a confirmed one', () => {
+  const state = { targets: {}, pending: [] };
+  const run = outcome => applyRouteReports(state, [{ target: 'site', stateKey: 'site', id: 'm1',
+    probes: [{ asn: 8359, name: 'МТС', outcome }, { key: 'full-page', outcome: 'up' }] }]);
+  for (const outcome of ['unknown', 'unknown', 'unknown', 'down']) run(outcome);
+  assert.deepEqual(state.pending, []);
+  for (const outcome of ['down', 'down', 'unknown', 'unknown', 'unknown']) run(outcome);
+  assert.equal(state.pending.length, 1);
+  assert.match(state.pending[0], /две неуспешные проверки из сети МТС/);
+  run('up');
+  run('up');
+  assert.equal(state.pending.length, 2);
+  assert.match(state.pending[1], /доступ восстановлен из сети МТС/);
 });
