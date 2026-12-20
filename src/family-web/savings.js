@@ -99,6 +99,7 @@
     }catch{unavailable();}
   }
   function unavailable(){
+    window.familyLandingDiagnostic?.('sample_error');
     $('#context').textContent='Не удалось сравнить цены для примера.';
     $('#result').textContent='Нажмите «Рассчитать своё меню», чтобы загрузить цены заново.';
   }
@@ -110,6 +111,7 @@
         if(!prices?.stores||prices.region!=='Москва')throw Error();
         S=FamilySavings(prices,Date.parse(prices.asOf));
         show(true);
+        window.familyLandingDiagnostic?.('sample_ready');
       }).catch(unavailable);
   }
 })();

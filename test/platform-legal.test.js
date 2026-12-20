@@ -22,10 +22,11 @@ test('MAX legal documents reflect configured bot and billing availability', () =
   assert.match(disabled, /Оплата в MAX пока не подключена/);
 });
 
-test('the public offer and terms do not disclose a mobile number', () => {
-  for (const file of ['offer.html', 'terms.html']) {
+test('the public offer, privacy policy and terms do not disclose a mobile number', () => {
+  for (const file of ['offer.html', 'privacy.html', 'terms.html']) {
     const raw = fs.readFileSync('public/' + file, 'utf8');
     assert.doesNotMatch(raw, /\btel:|(?:\+7|\b8)[\s()-]*9(?:[\s()-]*\d){9}\b/i);
+    if (file === 'privacy.html') assert.match(raw, /Оператор сервиса[^<]*<a href="mailto:damasker83@gmail\.com"/);
     if (file === 'offer.html') assert.match(raw, /id="details"[\s\S]*href="mailto:damasker83@gmail\.com"/);
   }
 });
@@ -33,8 +34,7 @@ test('the public offer and terms do not disclose a mobile number', () => {
 test('shared terms and policy keep both messenger destinations and navigable public sections', () => {
   for (const file of ['offer.html', 'privacy.html']) {
     const raw = fs.readFileSync('public/' + file, 'utf8');
-    const edition = file === 'offer.html' ? '20 декабря 2026 года' : '18 декабря 2026 года';
-    assert.ok(raw.includes('Редакция от ' + edition));
+    assert.match(raw, /Редакция от 20 декабря 2026 года/);
     assert.doesNotMatch(raw, /Проект редакции|<script\b/i);
     assert.match(raw, /href="https:\/\/t\.me\/Recipeboibot">Telegram<\/a>/);
     assert.match(raw, /href="https:\/\/max\.ru\/id500912857935_bot">MAX<\/a>/);
@@ -59,7 +59,7 @@ test('one-off family contract is separate from auto-renewal and optional campaig
   assert.match(privacy, /id="family-analytics"[\s\S]*отдельно разрешить[\s\S]*или отказаться/);
   assert.ok(privacy.includes(familyAdsVersion));
   assert.ok(privacy.includes(String(familyCounter)));
-  assert.match(privacy, /yclid[\s\S]*Вебвизор отключён/);
+  assert.match(privacy, /yclid[\s\S]*Только после нажатия «Разрешить»[\s\S]*Вебвизор, карты кликов[\s\S]*на странице возврата Вебвизор отключён/);
   assert.match(privacy, /до 30 суток с момента согласия или до его отзыва/);
   assert.match(privacy, /Отключить аналитику[\s\S]*mailto:damasker83@gmail\.com/);
   assert.match(privacy, /\/delete_data CONFIRM/);

@@ -69,7 +69,9 @@ function page(html) {
 function sendPage(req,res,document,kind='page') {
   const zipped=/\bgzip\b/.test(req.headers['accept-encoding']||'');
   const bytes=zipped?document.gzip:document.bytes;
-  const csp=kind==='frame'
+  const csp=kind==='public'
+    ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru; child-src 'self' blob: https://mc.yandex.ru`
+    : kind==='frame'
     ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`+(kind==='ads'?"; frame-src 'self'":'');
   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-length':bytes.length,
@@ -108,7 +110,8 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
     }else if(path.endsWith('/terms'))sendPage(req,res,page(familyTerms(mode==='live')));
     else {
       if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads}))};
-      sendPage(req,res,cached.document,ads?'ads':'page');
+      const returning=url.searchParams.has('return')||url.searchParams.has('failed');
+      sendPage(req,res,cached.document,ads?(returning?'ads':'public'):'page');
     }
     return true;
   }

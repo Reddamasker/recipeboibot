@@ -152,7 +152,18 @@ const insights=(()=>{
   const steps=['Магазины','Семья','Расписание','Бюджет','Вкусы и техника','Исключения','Запасы','Расчёт','Оплата'];
   const choices={price:'Дорого',menu:'Не подошло меню',shop:'Нет магазина',app:'Не хочу в бот',technical:'Ошибка на сайте',
     later:'Решу позже',exploring:'Просто смотрю',long:'Долго заполнять',payment:'Не смогли оплатить',other:'Другое'};
-  const names={view:'Открыли лендинг',quiz:'Начали анкету',calculated:'Увидели расчёт',checkout:'Начали оформление',
+  const sections={offer:'Предложение',comparison:'Сравнение магазинов',questions:'Перед покупкой',footer:'Низ страницы'};
+  const landingLabels={compare:'Нажали «Сравнить цены»',faq:'Нажали «Вопросы»',top:'Вернулись наверх',
+    terms:'Открыли условия доступа',privacy:'Открыли политику',month:'Развернули расчёт за четыре недели',
+    products:'Посмотрели выгоду по продуктам',stores:'Развернули цены по магазинам',
+    faq_0:'Открыли пояснение о цене недели',faq_1:'Открыли вопрос о сравнении цен',faq_2:'Открыли вопрос о числе закупок',
+    faq_3:'Открыли вопрос о сумме за четыре недели',faq_4:'Открыли вопрос о получении меню',faq_5:'Открыли вопрос о стоимости доступа',
+    start_header:'Нажали «Собрать меню» вверху',start_offer:'Нажали «Рассчитать своё меню» в начале страницы',
+    start_edit:'Нажали «Изменить меню»',start_bottom:'Нажали «Рассчитать своё меню» после примера',
+    sample_ready:'Пример рассчитан',sample_error:'Не удалось показать сравнение',meter_loaded:'Загрузился счётчик Яндекса',
+    meter_hit:'Счётчик вызвал подтверждение просмотра',meter_error:'Не загрузился счётчик Яндекса',meter_stopped:'Отключили Метрику'};
+  const names={notice_shown:'Показано предложение включить Метрику',notice_declined:'Отказались от Метрики',
+    notice_saved:'Разрешили Метрику',view:'Открыли лендинг',quiz:'Начали анкету',calculated:'Увидели расчёт',checkout:'Начали оформление',
     waiting:'Сайт ждёт подтверждения',redirect:'Переход в бот',cancel:'Закрытие формы или возврат без оплаты',
     error:'Ошибка без уточнения',prices_error:'Не загрузились цены',menu_conflict:'Не хватает блюд для этих условий',
     menu_error:'Не удалось собрать меню',unpriced:'Нет цены на всю корзину',store_error:'Не удалось сменить магазин',
@@ -274,12 +285,24 @@ const insights=(()=>{
       attempts+=ev.attempt>1?1:0;dropped=Math.max(dropped,ev.dropped);
       if(ev.action==='cancel'&&precise||ev.action==='error'&&r.events.some(e=>e.action.endsWith('_error'))||
           ev.action==='calculated'&&kinds.has('result')||ev.action==='checkout'&&kinds.has('submit'))continue;
-      if(names[ev.action])timeline.push({at:ev.at,text:names[ev.action]+(ev.ms!=null?' · за '+time(ev.ms):'')});
+      if(names[ev.action])timeline.push({at:ev.at,technical:ev.action==='notice_shown',text:names[ev.action]+(ev.ms!=null?' · за '+time(ev.ms):'')});
     }
+    const focus={},levels=[];
     let lastStepAt=r.first;
     for(const e of r.steps){
       const {step:i,kind:k,value:v}=e;
       attempts+=e.attempt>1?1:0;dropped=Math.max(dropped,e.dropped);
+      if(k==='landing'){
+        if(v.startsWith('time_')){
+          const code=v.slice(5);
+          focus[code]=(focus[code]||0)+e.ms;
+        }else if(v.startsWith('depth_'))levels.push(Number(v.slice(6)));
+        else {
+          const label=v.startsWith('seen_')?'На экране · '+sections[v.slice(5)]:landingLabels[v];
+          if(label)timeline.push({at:e.at,text:label,technical:v.startsWith('meter_')||v==='sample_ready'});
+        }
+        continue;
+      }
       durations[i]=(durations[i]||0)+e.ms;
       let text=names[k];
       if(k==='sample')text='Сравнили магазины в примере · '+v.map(j=>stores[j]).join(', ');
@@ -306,7 +329,7 @@ const insights=(()=>{
     }
     timeline.sort((a,b)=>a.at.localeCompare(b.at));
     const paid=r.orders.some(o=>o.paid);
-    const latest=timeline.at(-1)?.text;
+    const latest=timeline.slice().reverse().find(e=>!e.technical)?.text;
     const issues=timeline.filter(e=>Object.entries(names).some(([k,t])=>e.text===t&&
       (k.includes('error')||['timeout','menu_conflict','unpriced','no_key','checkout_limit','checkout_invalid','checkout_rejected',
       'checkout_network','checkout_unavailable','checkout_timeout'].includes(k)))||blocked.includes(e.text));
@@ -325,7 +348,10 @@ const insights=(()=>{
     const caption=[reason?'Ответ · '+reason:null,values[1]?format(1,values[1],stores):null,
       values[7]?format(7,values[7],stores):values[3]?'Бюджет '+format(3,values[3],stores):null,
       platform,problem&&problem!==final?problem:null].filter(Boolean).join(' · ');
-    const box=shell(r.key,r.first,final,caption||'Последнее действие в '+clock(r.last,false),paid?'fi-good':r.issue||stage==='close'?'fi-warn':'');
+    const totalTime=Object.values(focus).reduce((a,b)=>a+b,0);
+    const depth=levels.length?Math.max(...levels):null;
+    const brief=[totalTime?'На экране '+time(totalTime):null,depth?'Глубина от '+depth+'%':null].filter(Boolean).join(' · ');
+    const box=shell(r.key,r.first,final,caption||brief||'Последнее событие в '+clock(r.last,false),paid?'fi-good':r.issue||stage==='close'?'fi-warn':'');
     if(reason)box.append(node('p','fi-feedback','Ответ посетителя — «'+reason+'»'));
     const dl=node('dl');
     field(dl,'Последнее действие',clock(r.last)+(r.inactive?' · нет действий от 30 мин':''));
@@ -337,6 +363,11 @@ const insights=(()=>{
     if(terms!=null)field(dl,'Условия',terms?'Отмечены':'Отметку сняли');
     if(r.orders.length)field(dl,'Заказы',r.orders.map(o=>short(o.order)+' · '+(o.paid?'оплачен':'пока без оплаты')).join('\n'));
     else if(events.has('checkout')||stage==='created')field(dl,'Статус заказа','Нет связи с визитом. См. «Все заказы».');
+    if(kinds.has('landing')){
+      field(dl,'До анкеты',totalTime?'На экране '+time(totalTime):'Время не зафиксировано');
+      if(depth)field(dl,'Глубина','Видно не менее '+depth+'% страницы');
+      for(const [code,ms] of Object.entries(focus))field(dl,sections[code],time(ms));
+    }
     answers(dl,values,stores,edits);
     box.append(dl);
     if(!r.steps.length)box.append(node('p','',r.first<since?'Этот визит начался до сбора подробностей. Сохранились только события.':'Ответы не зафиксированы.'));
@@ -349,6 +380,7 @@ const insights=(()=>{
     if(attempts||dropped)box.append(node('p','','Событий с повторной отправкой '+attempts+' · потерь зафиксировано не менее '+dropped));
   }
   function clear(){
+    $('#fi-landing').hidden=true;$('#fi-landing').replaceChildren();
     revision++;list.replaceChildren();$('#fi-pages').hidden=true;
     $('#fi-count').textContent='';status.textContent='';$('#fi-help').textContent='';
   }
@@ -375,6 +407,22 @@ const insights=(()=>{
         (edition==='all'?'Показан весь лендинг. ':'По объявлению видны только визиты с подтверждённой связью. ')+
         (filter.value==='stopped'?'Включены закрытия, проблемы и паузы от 30 минут без известного успеха. ':'')+
         'Пауза не означает отказ. Время учтено до последнего события на видимой вкладке.');
+      if(filter.value==='landing'){
+        $('#fi-help').textContent='Открыли страницу в выбранные даты. Начало анкеты не зафиксировано за доступное время. Визит может продолжаться. '+
+          (edition==='all'?'Показан весь лендинг. ':'Только визиты с подтверждённой связью с объявлением. ')+
+          (data.landingSince?'Подробности с '+clock(data.landingSince)+' мск. Время относится к самому крупному видимому блоку до последнего замера. Глубина учитывает высоту экрана.':'За эти даты подробности до анкеты ещё не собирались.');
+        const group=data.landing;
+        if(group?.measured){
+          const panel=$('#fi-landing');panel.hidden=false;
+          panel.append(node('h4','','Действия до анкеты · визитов с замерами '+number(group.measured)+' из '+number(total)));
+          for(const [key,label] of [['comparison','Видели блок сравнения'],['compare','Нажали «Сравнить цены»'],['sample','Меняли магазины'],
+            ['details','Раскрывали расчёт'],['faq','Открывали вопросы'],['price','Открывали вопрос о цене доступа'],['errors','Возникла ошибка сравнения'],
+            ['depth25','Видели 25% страницы'],['depth50','Видели 50% страницы'],['depth75','Видели 75% страницы'],['bottom','Видели 95% страницы']]){
+            const row=node('div'),bar=node('progress');bar.max=group.measured;bar.value=group[key];bar.setAttribute('aria-label',label);
+            row.append(node('span','',label),bar,node('strong','',number(group[key])));panel.append(row);
+          }
+        }
+      }
       status.textContent=total?'':'За этот период совпадений нет.';
       if(visits)for(const r of visits)renderVisit(r,stores,since);
       if(orders)for(const r of orders)renderOrder(r,stores,run);

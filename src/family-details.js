@@ -23,9 +23,16 @@ const validStep=[
 const payment=['created','returned','failed_return','no_key','expired','timeout','paid_screen','storage_error',
   'checkout_rejected','checkout_network','checkout_unavailable','checkout_limit','checkout_invalid','retry_pay','resume','checkout_timeout'];
 const reasons=['price','menu','shop','app','technical','later','exploring','long','payment','other'];
+const sections=['offer','comparison','questions','footer'];
+const landingCodes=new Set([...sections.flatMap(key=>['seen_'+key,'time_'+key]),
+  'depth_25','depth_50','depth_75','depth_95','compare','faq','top','terms','privacy',
+  'faq_0','faq_1','faq_2','faq_3','faq_4','faq_5','month','products','stores',
+  'sample_ready','sample_error','start_header','start_offer','start_bottom','start_edit',
+  'meter_loaded','meter_error','meter_hit','meter_stopped']);
 function validEvent(e) {
   if(!object(e,['seq','step','kind','ms','value','ago'])||!number(e.seq,128,1)||!number(e.step,8)||!number(e.ms,day)||!number(e.ago,30000))return false;
   const {step,kind,value}=e;
+  if(kind==='landing')return step===0&&landingCodes.has(value)&&(value.startsWith('time_')?e.ms>0:e.ms===0);
   if(kind==='sample')return step===7&&validStep[0](value)&&value.length>0;
   if(kind==='breakdown')return step===7&&['month','products','stores'].includes(value);
   if(kind==='reason')return reasons.includes(value);
@@ -53,6 +60,7 @@ export function setupFamilyDetails(db,now=Date.now()){
       created_at TEXT NOT NULL, basket INTEGER, handoff_at TEXT, handoffs INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS family_order_steps_date ON family_order_steps(created_at);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_quiz_steps_since',new Date(now).toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_landing_since',new Date(now).toISOString());
   const expire=()=>{try{purgeFamilyDetails(db);}catch{console.warn('family_details_cleanup_failed');}};
   expire();
   setInterval(expire,3600000).unref();

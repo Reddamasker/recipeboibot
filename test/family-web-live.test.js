@@ -89,13 +89,18 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
   assert.equal((await route(endpoint,order)).data.id,response.data.id);
 });
 
-test('only the isolated counter can load Yandex and neither document forwards the request URL',async()=>{
+test('public counter is allowed on the landing only, returns and anonymous goals remain isolated',async()=>{
   const page=await route('/family-menu/?return=hidden-order-id');
   const frame=await route('/family-menu/metrics-frame');
   assert.equal(frame.status,200);
   assert.match(page.headers['content-security-policy'],/frame-src 'self'/);
   assert.doesNotMatch(page.headers['content-security-policy'],/yandex/);
-  assert.doesNotMatch(page.text,/mc\.yandex|hidden-order-id/);
+  assert.doesNotMatch(page.text,/hidden-order-id|<script[^>]+src=/);
+  const publicPage=await route('/family-menu/');
+  assert.match(publicPage.headers['content-security-policy'],/script-src 'sha256-[^']+' https:\/\/mc\.yandex\.ru/);
+  assert.match(publicPage.headers['content-security-policy'],/frame-ancestors https:\/\/metrika\.yandex\.ru/);
+  assert.match(publicPage.text,/webvisor:true,clickmap:true,trackLinks:true/);
+  assert.doesNotMatch((await route('/family-menu/?failed=1')).headers['content-security-policy'],/yandex/);
   assert.match(frame.headers['content-security-policy'],/frame-ancestors 'self'; sandbox allow-scripts;/);
   assert.doesNotMatch(frame.headers['content-security-policy'],/allow-same-origin|unsafe-inline|unsafe-eval/);
   assert.equal(frame.headers['referrer-policy'],'no-referrer');
