@@ -17,7 +17,10 @@ test('online page retains the actual checkout and has no demo unlock, recipes or
     const html=build({online:true,mode,ads:mode==='live'});
     const markup=html.split('<script>')[0];
     assert.ok(markup.includes('<h1>Меню на троих<br>на всю неделю<br><em>за 4 744 ₽</em></h1>'));
-    assert.match(markup,/Пример из «Ленты»<\/p>\s*<h1>.*<\/h1>\s*<p class="lede">[^<]*18 декабря/);
+    const lead=markup.match(/<p class="lede">([^<]+)<\/p>/)?.[1];
+    assert.ok(lead?.startsWith('Соберём завтраки, обеды и ужины для вашей семьи.'));
+    assert.doesNotMatch(lead,/по ценам на|18 декабря/);
+    assert.ok(markup.includes('Сравним цены в ваших магазинах'));
     assert.ok(markup.includes('href="#compare"') && markup.includes('id="ex-both"'));
     assert.match(markup,/id="payment"/);
     assert.match(markup,/id="resume-order"/);
