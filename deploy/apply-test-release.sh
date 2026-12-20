@@ -104,6 +104,9 @@ for attempt in $(seq 1 30); do
       [[ "$actual_source" == "$expected_source" ]]
     fi
     python3 deploy/video-worker.py recipeboibot-test
+    if [[ -f /var/lib/dishfinder-family/test/guard.py ]]; then
+      python3 /var/lib/dishfinder-family/test/guard.py --guard test
+    fi
     if [[ -n "$revision" ]]; then
       bash deploy/verified-image.sh recipeboibot-test "$revision" "$release" "$expected_source" "$tested_image"
       printf '%s\n' "$revision" > DEPLOYED_REVISION
