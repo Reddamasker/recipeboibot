@@ -149,7 +149,8 @@ footer .brand{font-size:23px}
   .actions .btn,.actions a{width:100%;text-align:center}
   .actions a{padding:4px}
   .lead .fine{text-align:center;margin-top:10px}
-  .visual{min-height:0;aspect-ratio:1.2;max-height:390px}
+  /* Both children are absolute. WebKit needs a definite width that can shrink on rotation. */
+  .visual{width:100%;min-width:0;min-height:0;aspect-ratio:1.2;max-height:390px}
   .hero-food{border-radius:23px 23px 66px 23px}
   .paper{left:10px;width:min(83%,320px);padding:16px;bottom:-21px}
   .ticket-title{font-size:21px;margin-bottom:9px}
