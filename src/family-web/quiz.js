@@ -244,8 +244,11 @@
         ${live?'<p>Доступ закрепится за одним аккаунтом. После оплаты вернитесь в эту вкладку, чтобы открыть меню.</p>':''}
         </section>`;
     }
+    const messenger=(key,name,logo)=>`<button type="button" class="fq-messenger fq-${key}" data-fq="platform:${key}" ${pressed(platform===key)}>
+      <img src="/brand/${logo}.svg" width="24" height="24" alt="">${name}${icon('tick')}</button>`;
     const destination=()=>!comparison?'':prices.maxAvailable===true?
-      '<div class="fq-delivery"><span>Где открыть?</span>'+['telegram','max'].map(x=>chip('platform:'+x,x==='max'?'MAX':'Telegram',platform===x)).join('')+'</div>':
+      `<div class="fq-delivery" role="group" aria-labelledby="fq-delivery-title"><span id="fq-delivery-title">Где открыть?</span>
+        ${messenger('telegram','Telegram','telegram')}${messenger('max','MAX','max-white')}</div>`:
       '<p class="fq-channel">После оплаты откроется '+(live?'Telegram':'тестовый Telegram')+'</p>';
     const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 349 ₽ за 30 дней, без автопродления.':' на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
@@ -404,7 +407,7 @@
           if(key!=='telegram'&&!(key==='max'&&prices.maxAvailable===true))return;
           platform=key;
           detail('platform',key);
-          for(const el of body.querySelectorAll('[data-fq^="platform:"]'))el.setAttribute('aria-pressed',String(el===button));
+          for(const el of dialog.querySelectorAll('[data-fq^="platform:"]'))el.setAttribute('aria-pressed',String(el.dataset.fq==='platform:'+platform));
           return;
         case 'avoid':
           state.excluded=state.excluded.includes(key)?state.excluded.filter(k=>k!==key):[...state.excluded,key];

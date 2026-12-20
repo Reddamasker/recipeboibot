@@ -7,12 +7,13 @@ import {withExtraPrices} from '../src/family-prices.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 import '../public/family-menu-options.js';
+import '../public/family-savings.js';
 
 const E=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf));
 const source=readFileSync(new URL('../src/family-web/quiz.js',import.meta.url),'utf8');
 // Exercise the same delegated actions and checkout callback as the browser.
 // No external requests, payment SDK, contact, browser identity or bot token.
-function form(options={}){
+function form(options={},comparison=false){
   const events=[],orders=[],listeners={},nodes={};
   const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},insertAdjacentHTML(_,html){this.links=html;},querySelector:get,querySelectorAll:()=>[]};
   const dialog={
@@ -23,6 +24,10 @@ function form(options={}){
   const ctx={FamilyOptions,FamilyMenuData,FamilyMenuEngine,snapshot:prices,pictures:{},setupShopMark:()=>'',familyTrack:name=>events.push(name),
     document:{body:{append(){}},getElementById:()=>null,createElement:()=>dialog}};
   ctx.window=ctx;
+  if(comparison){
+    ctx.FamilySavings=FamilySavings;
+    ctx.FamilyComparison={controls:()=>'',render:()=>''};
+  }
   runInNewContext(source,ctx);
   ctx.startFamilyQuiz({onPay:async data=>{orders.push(data);},...options});
   const click=fq=>listeners.click({target:{closest:()=>({dataset:{fq}})}});
@@ -145,6 +150,31 @@ test('live offer has one-off terms, no fake payment labels and still needs affir
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(q.orders.length,1);
   assert.equal(q.orders[0].platform,'max');
+});
+test('the highlighted messenger in the comparison footer matches checkout without resetting consent',async()=>{
+  const data=withExtraPrices(prices,Date.parse(prices.asOf));
+  for(const target of ['max','telegram']){
+    const q=form({live:true,prices:{...data,maxAvailable:true},nearby:[6,7]},true);
+    q.next(7);
+    assert.doesNotMatch(q.body.innerHTML,/data-fq="platform:/);
+    const buttons=[...q.footer.innerHTML.matchAll(/data-fq="(platform:\w+)"[^>]*aria-pressed="(true|false)"/g)]
+      .map(([,fq,pressed])=>({dataset:{fq},pressed,setAttribute(k,v){if(k==='aria-pressed')this.pressed=v;}}));
+    assert.deepEqual(buttons.map(b=>[b.dataset.fq,b.pressed]),[['platform:telegram','true'],['platform:max','false']]);
+    q.dialog.querySelectorAll=selector=>selector==='[data-fq^="platform:"]'?buttons:[];
+    q.consent.checked=true;
+    for(const key of ['max','telegram',target]){
+      q.click('platform:'+key);
+      assert.deepEqual(buttons.filter(b=>b.pressed==='true').map(b=>b.dataset.fq),['platform:'+key]);
+      assert.equal(q.consent.checked,true);
+    }
+    q.click('pay');q.click('pay');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(q.orders.map(o=>o.platform),[target]);
+  }
+  const unavailable=form({live:true,prices:{...data,maxAvailable:false}},true);
+  unavailable.next(7);
+  assert.doesNotMatch(unavailable.footer.innerHTML,/data-fq="platform:/);
+  assert.match(unavailable.footer.innerHTML,/После оплаты откроется Telegram/);
 });
 test('incomplete prices block the offer and a changed network recomputes budget replacements',async()=>{
   const incomplete=structuredClone(prices);
