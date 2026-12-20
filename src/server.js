@@ -1006,7 +1006,7 @@ async function handleRequest(request, response) {
           return result?json(response,200,result):json(response,404,{error:'Заказ недоступен'});
         }
         if(request.method==='GET' && url.pathname==='/api/dashboard/family-spend' && familyEnabled){
-          const {from,to}=familyPeriod(url.searchParams.get('period'),Date.now());
+          const {from,to}=familyPeriod(url.searchParams);
           return json(response,200,{from,to,stats:await familySpend(from,to)});
         }
         if (request.method === 'GET' && url.pathname === '/api/dashboard/menu-intents' && mainSite) {
@@ -1022,7 +1022,7 @@ async function handleRequest(request, response) {
           if(familyEnabled && url.searchParams.get('campaign')===familyAd.slug){
             const campaigns=db.prepare('SELECT slug,name FROM acquisition_campaigns WHERE slug NOT IN (?,?) ORDER BY created_at').all(collectionAd.slug,familyAd.slug);
             return json(response,200,{familyOnly:true,campaign:familyAd,collectionAd,campaigns,contour:'main',
-              family:familyLinkReport(db,url.searchParams.get('period')),generatedAt:new Date().toISOString()});
+              family:familyLinkReport(db,url.searchParams),generatedAt:new Date().toISOString()});
           }
           // A reporting placement is not a new bot deep-link source. Never
           // render the legacy account cohort (or the all-users totals) as this ad.

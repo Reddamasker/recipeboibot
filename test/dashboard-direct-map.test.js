@@ -8,15 +8,16 @@ function dashboard(link, answer) {
   function get(selector) {
     if (!elements.has(selector)) elements.set(selector,{
       id:selector.slice(1), hidden:['#login','#dashboard','#map-report'].includes(selector),
-      value:({'#heatmap-source':'direct','#heatmap-layout':'mobile'})[selector] || '',
+      value:({'#heatmap-source':'direct','#heatmap-layout':'mobile','#family-period':'run','#family-edition':'all','#fi-filter':'quiz'})[selector] || '',
+      elements:[], children:[], reportValidity:()=>true, contains:()=>false, querySelectorAll:()=>[],
       addEventListener(name,fn){this[name]=fn;}, append(child){child.parentElement=this;},
       querySelector:get, replaceChildren(){}, removeAttribute(){}, getAttribute(){return null;}
     });
     return elements.get(selector);
   }
-  const document={querySelector:get,querySelectorAll:()=>[],hidden:false};
+  const document={querySelector:get,querySelectorAll:()=>[],createElement:()=>({append(){}}),hidden:false};
   const context={window:{},document,location:new URL('https://dishfinder.ru/dashboard'+link),URL,URLSearchParams,
-    ResizeObserver:class{observe(){}}, setInterval:fn=>intervals.push(fn),
+    ResizeObserver:class{observe(){}}, setInterval:fn=>intervals.push(fn),Option:class{},history:{replaceState(){}},
     fetch:async path=>{requests.push(path);return answer(path);}};
   for(const name of ['dashboard-heatmap','dashboard'])runInNewContext(readFileSync('public/'+name+'.js','utf8'),context);
   return {get,requests,intervals,document};
@@ -60,4 +61,38 @@ test('ordinary dashboard renders loading state in the initial document before fe
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(app.get('#login').hidden,false);
   assert.equal(app.get('#dashboard-loading').hidden,true);
+});
+
+test('family dates are applied together to funnel, details and spend, and drafts survive the refresh timer',async()=>{
+  const slug='ya-family-menu-202612',min='2026-12-19',max='2026-12-20';
+  const app=dashboard('?campaign='+slug,path=>{
+    const url=new URL(path,'https://dishfinder.ru'),params=url.searchParams;
+    const from=params.get('from')||min,to=params.get('to')||max;
+    const family={min,max,from,to,since:min,tagged:{},site:{}};
+    const body=url.pathname.endsWith('/funnel')?{familyOnly:true,campaign:{slug},campaigns:[],family,generatedAt:max}:
+      url.pathname.endsWith('/family-spend')?{from,to,stats:null}:{total:0,visits:[],pageSize:15,since:min};
+    return {ok:true,json:async()=>body};
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick();
+  const period=app.get('#family-period'),form=app.get('#family-dates'),to=app.get('#family-to');
+  assert.equal(form.hidden,true);
+  assert.equal(to.value,max);
+  assert.equal(to.min,min);
+  assert.equal(to.max,max);
+  period.value='custom';period.change();
+  assert.equal(form.hidden,false);
+  to.value=min;
+  app.intervals.at(-1)();
+  await tick();
+  assert.equal(app.requests.length,3);
+  form.submit({preventDefault(){}});
+  await tick();
+  assert.equal(app.requests.length,6);
+  for(const path of app.requests.slice(3))assert.ok(path.includes('period=custom&from='+min+'&to='+min),path);
+  assert.match(app.get('#family-date').textContent,/19\.12\.2026/);
+  period.value='run';period.change();
+  await tick();
+  assert.equal(form.hidden,true);
+  assert.match(app.requests[6],/period=run$/);
 });

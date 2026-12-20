@@ -122,6 +122,26 @@ function renderPlacement(data) {
   else window.CampaignJourneyDashboard?.refresh(data,showLogin);
 }
 
+const familyPeriod=$('#family-period'),familyDates=$('#family-dates');
+const familyFrom=$('#family-from'),familyTo=$('#family-to');
+function syncFamilyDates(data){
+  familyPeriod.value=data.period;
+  familyDates.hidden=data.period!=='custom';
+  const f=data.family;
+  if(!f)return;
+  for(const field of [familyFrom,familyTo]){
+    field.min=f.min;
+    field.max=f.max;
+  }
+  familyFrom.value=f.from;
+  familyTo.value=f.to;
+}
+// Pin secondary requests to the resolved Moscow days, even while editing or crossing midnight.
+function familyQuery(data){
+  const {from,to}=data.family;
+  return new URLSearchParams({period:'custom',from,to});
+}
+
 // Owner-only per-visit diagnostics. Do not retain response data after a filter change or logout.
 const insights=(()=>{
   let revision=0,page=0,currentPeriod;
@@ -333,18 +353,19 @@ const insights=(()=>{
     $('#fi-count').textContent='';status.textContent='';$('#fi-help').textContent='';
   }
   async function refresh(next=0,preserve=false){
-    const same=preserve&&currentPeriod===report?.period;
+    const period=report?.familyOnly&&report.family?familyQuery(report).toString():null;
+    const same=preserve&&currentPeriod===period;
     const opened=same?[...list.querySelectorAll('details[open]')].map(d=>d.dataset.card):[];
-    currentPeriod=report?.period;
+    currentPeriod=period;
     if(same)next=page;
     clear();
-    if(!report?.familyOnly||$('#dashboard').hidden)return;
+    if(!period||$('#dashboard').hidden)return;
     page=next;
     const run=revision,edition=$('#family-edition').value;
     for(const button of head.querySelectorAll('[data-fi]'))button.setAttribute('aria-pressed',String(filter.value===button.dataset.fi));
     status.textContent='Загружаем подробности…';
     try{
-      const data=await api('family-details?'+new URLSearchParams({filter:filter.value,period:report.period,edition,page}));
+      const data=await api('family-details?'+period+'&'+new URLSearchParams({filter:filter.value,edition,page}));
       if(run!==revision||!report?.familyOnly)return;
       if(!data)throw Error();
       const {total,stores,visits,orders,pageSize,since}=data;
@@ -416,7 +437,7 @@ async function renderFamilyReport(data) {
   void insights.refresh(0,true);
   if(!data.family)return;
   let result;
-  try { result=await api('family-spend?period='+$('#family-period').value); }
+  try { result=await api('family-spend?'+familyQuery(data)); }
   catch(error) { if(error.status===401 && report===data)return showLogin(); }
   if(report!==data || $('#dashboard').hidden)return;
   data.spend=result?.from===data.family.from && result?.to===data.family.to ? result.stats : null;
@@ -626,18 +647,30 @@ async function load(slug, { sync = false } = {}) {
     $('#dashboard').hidden = false;
     return window.LandingHeatmapDashboard.refresh({}, showLogin);
   }
-  if (busy) return; busy = true; $('#campaign').disabled=true; $('#family-period').disabled=true; $('#refresh').disabled = true; $('#page-error').hidden = true;
+  if (busy) return;
+  const requested = new URL(location.href).searchParams.get('campaign');
+  const initial = !report && slug === undefined && !requested;
+  slug ??= (report ? $('#campaign').value : requested) || 'all';
+  const familyRequest=slug==='ya-family-menu-202612';
+  if(familyRequest && familyPeriod.value==='custom' && !familyDates.reportValidity())return;
+  busy = true; $('#campaign').disabled=true; familyPeriod.disabled=true; $('#refresh').disabled = true; $('#page-error').hidden = true;
+  if(familyRequest)for(const field of familyDates.elements)field.disabled=true;
   $('#direct-sync').disabled = true;
   try {
-    const requested = new URL(location.href).searchParams.get('campaign');
-    const initial = !report && slug === undefined && !requested;
-    slug ??= (report ? $('#campaign').value : requested) || 'all';
     if (sync && report?.directStats && !report.preview && report.contour === 'main') {
       try { await api('direct-sync', 'POST', { campaign: slug }); } catch (error) { if (error.status === 401) throw error; toast(error.message); }
     }
-    const period=slug==='ya-family-menu-202612'?'&period='+$('#family-period').value:'';
-    const data = await api(initial?'funnel?initial=1':'funnel?campaign='+encodeURIComponent(slug)+period);
-    if(data.familyOnly)data.period=$('#family-period').value;
+    const query=new URLSearchParams(initial?{initial:1}:{campaign:slug});
+    if(familyRequest){
+      query.set('period',familyPeriod.value);
+      if(familyPeriod.value==='custom'){
+        query.set('from',familyFrom.value);
+        query.set('to',familyTo.value);
+      }
+    }
+    const data = await api('funnel?'+query);
+    if(data.familyOnly)data.period=familyPeriod.value;
+    else if(report?.familyOnly)syncFamilyDates(report);
     render(data);
     if(data.journeyOnly||data.familyOnly)return;
     void loadWebLoginDiagnostics();
@@ -653,8 +686,9 @@ async function load(slug, { sync = false } = {}) {
     } else { if(report)$('#campaign').value=report.campaign?.slug||'all'; $('#page-error').textContent = error.message; $('#page-error').hidden = false; }
   }
   finally {
-    if(report?.familyOnly)$('#family-period').value=report.period;
-    busy=false; $('#campaign').disabled=false; $('#family-period').disabled=false; $('#refresh').disabled=false;
+    if(report?.familyOnly)syncFamilyDates(report);
+    busy=false; $('#campaign').disabled=false; familyPeriod.disabled=false; $('#refresh').disabled=false;
+    if(familyRequest)for(const field of familyDates.elements)field.disabled=false;
     $('#direct-sync').disabled=!report || report.preview || report.contour!=='main';
   }
 }
@@ -695,7 +729,17 @@ function editStats(campaign) { const form = $('#stats-form'); form.elements.slug
 $('#login-form').addEventListener('submit', async event => { event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true; $('#login-error').textContent = ''; try { await api('login', 'POST', { password: $('#password').value }); $('#password').value = ''; await load(new URL(location.href).searchParams.get('campaign') || undefined); } catch (error) { $('#login-error').textContent = error.message; } finally { button.disabled = false; } });
 $('#logout').addEventListener('click', async () => { try { await api('logout', 'POST', {}); showLogin(); } catch (error) { toast(error.message); } });
 $('#campaign').addEventListener('change', () => load()); $('#refresh').addEventListener('click', () => load(undefined, { sync: true }));
-$('#family-period').addEventListener('change',()=>load());
+familyPeriod.addEventListener('change',()=>{
+  familyDates.hidden=familyPeriod.value!=='custom';
+  if(familyDates.hidden)void load();
+});
+familyDates.addEventListener('input',event=>{
+  if(event.target.validity.valid && familyFrom.value && familyTo.value && familyFrom.value>familyTo.value){
+    if(event.target===familyFrom)familyTo.value=familyFrom.value;
+    else familyFrom.value=familyTo.value;
+  }
+});
+familyDates.addEventListener('submit',event=>{event.preventDefault();void load();});
 $('#family-edition').addEventListener('change',()=>{if(report?.familyOnly){drawFamilyReport(report);void insights.refresh();}});
 $('#add-campaign').addEventListener('click', addCampaign); $('#empty-add').addEventListener('click', addCampaign);
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
@@ -704,7 +748,8 @@ for (const [selector, endpoint, method, body] of [ ['#campaign-form', 'campaigns
 }
 load(new URL(location.href).searchParams.get('campaign') || undefined);
 setInterval(() => {
-  if(report?.familyOnly&&$('#fi-list details[open]'))return;
+  if(report?.familyOnly && ($('#fi-list details[open]') || familyDates.contains(document.activeElement) ||
+    (!familyDates.hidden && (report.period!=='custom'||familyFrom.value!==report.family?.from||familyTo.value!==report.family?.to))))return;
   if ((report || mapOnly) && !document.hidden && !$('#dashboard').hidden) void load();
 }, 60000);
 

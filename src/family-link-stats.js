@@ -38,21 +38,33 @@ export function recordOrderEdition(db,id,edition,at) {
 }
 
 const blank=()=>({view:0,quiz:0,calculated:0,checkout:0,cancel:0,error:0,orders:0,paid:0,claimed:0,kopecks:0});
-export function familyPeriod(period,now) {
-  // At most 30 Moscow calendar days, so every retained order has full coverage.
-  const to=moscowDay(now);
-  const from=period==='today'?to:[moscowDay(now-29*day),'2026-12-19'].sort().at(-1);
-  return {from,to};
+const midnight=date=>Date.parse(date+'T00:00:00+03:00');
+const validDay=date=>/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(midnight(date)) && moscowDay(midnight(date))===date;
+export function familyPeriod(params,now=Date.now()) {
+  // Only the last 30 Moscow calendar days have full order attribution coverage.
+  if(typeof params==='string')params=new URLSearchParams({period:params});
+  const max=moscowDay(now),min=[moscowDay(now-29*day),'2026-12-19'].sort().at(-1);
+  const period=params.get('period')??'run';
+  const from=period==='custom'?params.get('from'):period==='today'?max:min;
+  const to=period==='custom'?params.get('to'):max;
+  if(!['run','today','custom'].includes(period) || ['period','from','to'].some(k=>params.getAll(k).length>1)
+    || (period!=='custom' && (params.has('from')||params.has('to')))
+    || (period==='custom' && (!validDay(from)||!validDay(to)||from<min||from>to||to>max))){
+    throw Object.assign(Error('Выберите даты от запуска кампании в пределах последних 30 дней по Москве.'),{status:400});
+  }
+  const start=new Date(midnight(from)).toISOString();
+  const end=new Date(Math.min(now,midnight(to)+day-1)).toISOString();
+  return {from,to,min,max,start,end};
 }
 
-export function familyLinkReport(db,period,now=Date.now()) {
-  const {from,to}=familyPeriod(period,now);
-  const start=new Date(from+'T00:00:00+03:00').toISOString(),at=new Date(now).toISOString();
+export function familyLinkReport(db,params,now=Date.now()) {
+  const {from,to,min,max,start,end}=familyPeriod(params,now);
+  const at=new Date(now).toISOString();
   const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_link_stats_since'").get()?.value;
-  if(!since || since>at || from>to)return null;
+  if(!since || since>end || from>to)return null;
   const site=blank(),tagged=blank(),byEdition=Object.fromEntries(editions.map(k=>[k,blank()]));
   for(const row of db.prepare(`SELECT action,COUNT(*) n FROM family_web_events
-    WHERE mode='live' AND created_at BETWEEN ? AND ? GROUP BY action`).all(start,at)){
+    WHERE mode='live' AND created_at BETWEEN ? AND ? GROUP BY action`).all(start,end)){
     if(actions.includes(row.action))site[row.action]=row.n;
   }
   for(const r of db.prepare(`SELECT edition,action,SUM(n) n FROM family_link_days
@@ -61,7 +73,7 @@ export function familyLinkReport(db,period,now=Date.now()) {
     byEdition[r.edition][r.action]=r.n;
     tagged[r.action]+=r.n;
   }
-  // Aggregate orders independently. Events never carry invoice, account or browser keys.
+  // Select orders by creation date. Payment and fulfilment reflect their current status.
   const orders=db.prepare(`SELECT e.edition,COUNT(*) orders,
       COUNT(CASE WHEN o.paid_at BETWEEN o.created_at AND ? THEN 1 END) paid,
       COUNT(CASE WHEN o.paid_at BETWEEN o.created_at AND ? AND o.claimed_at BETWEEN o.paid_at AND ? THEN 1 END) claimed,
@@ -71,7 +83,7 @@ export function familyLinkReport(db,period,now=Date.now()) {
     WHERE o.mode='live' AND o.created_at BETWEEN ? AND ?
     AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
       OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY e.edition`)
-    .all(at,at,at,at,start,at,...analyticsExcludedIds);
+    .all(at,at,at,at,start,end,...analyticsExcludedIds);
   for(const row of orders)for(const k of ['orders','paid','claimed','kopecks']){
     site[k]+=row[k];
     if(editions.includes(row.edition)){
@@ -79,5 +91,5 @@ export function familyLinkReport(db,period,now=Date.now()) {
       byEdition[row.edition][k]+=row[k];
     }
   }
-  return {from,to,at,since,site,tagged,byEdition};
+  return {from,to,min,max,at,since,site,tagged,byEdition};
 }
