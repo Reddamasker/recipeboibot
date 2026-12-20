@@ -109,6 +109,12 @@ test('public counter is allowed on the landing only, returns and anonymous goals
   assert.doesNotThrow(()=>new Script(script));
   assert.equal((await route('/family-menu/metrics-frame?return=x')).status,404);
   assert.equal((await route('/family-menu/metrics-frame',null,{host:'localhost'})).status,404);
+  assert.equal((await route('/family-menu/measure-v1')).status,404);
+  assert.equal((await route('/family-menu/measure-v1?return=x',null,{host:'www.dishfinder.ru'})).status,404);
+  const measure=await route('/family-menu/measure-v1',null,{host:'www.dishfinder.ru'});
+  assert.equal(measure.status,200);
+  assert.ok(measure.headers['content-security-policy'].includes("frame-ancestors https://dishfinder.ru; sandbox allow-scripts allow-same-origin;"));
+  assert.ok(publicPage.headers['content-security-policy'].includes('https://www.dishfinder.ru'));
 });
 
 test('a consented click is linked exactly once, stays separate from the menu, and is erased on withdrawal',async()=>{
@@ -336,4 +342,36 @@ test('checkout binds a fresh click without a visit, reports only totals and resp
   expireOrderClicks(db,Date.now()+21*86400000);
   assert.equal(read(paid),undefined);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM family_order_click_blocks').get().n,0);
+});
+
+test('funnel links only a granted browser, deduplicates checkout, and withdrawal wins over late acknowledgements',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const {familyFunnelVersion}=await import('../src/family-web/direct.mjs');
+  const grant={version:familyFunnelVersion,entry:'hero',key:randomUUID(),state:'accepted',edition:'budget'};
+  const attr='/api/family-menu/attribution',pay='/api/family-menu/checkout';
+  const post=update=>route(attr,{funnel:{...grant,...update}});
+  for(const invalid of [{key:'x'},{state:'paid'},{edition:'not-ad'},{entry:'other'},{client:'123'},{version:'stale'}])
+    assert.equal((await post(invalid)).status,400);
+  const E=FamilyMenuEngine.withPrices((await route('/api/family-menu/catalog')).data),state=E.generate(E.fresh());
+  const order={state,adults:2,kids:1,consent:true,checkoutMode:'live',edition:'budget',basketCost:E.basket(state).cost};
+  const measurement={key:grant.key,client:'10023456789012345678'};
+  const create=(changes={})=>route(pay,{...order,measurement,checkoutKey:randomBytes(32).toString('hex'),...changes});
+  const read=id=>db.prepare('SELECT * FROM family_order_clients WHERE order_id=?').get(id);
+  assert.equal(read((await create()).data.id),undefined);
+  for(const state of ['accepted','ready','accepted'])assert.equal((await post({state})).status,200);
+  assert.equal((await post({entry:'example'})).status,400);
+  assert.equal(read((await create({measurement:{...measurement,client:'broken'}})).data.id),undefined);
+  assert.equal(read((await create({edition:'list'})).data.id),undefined);
+  const checkoutKey=randomBytes(32).toString('hex');
+  const id=(await create({checkoutKey})).data.id;
+  assert.equal(read(id).client_id,measurement.client);
+  await create({checkoutKey,measurement:{...measurement,client:'555'}});
+  assert.equal(read(id).client_id,measurement.client);
+  const report=()=>familyLinkReport(db,'today',Date.now()+1000);
+  assert.deepEqual(report().funnel.budget,{grants:1,ready:1,failed:0,clients:1,paid:0});
+  assert.ok(!JSON.stringify(report()).includes(measurement.client));
+  assert.equal((await route(attr,{orderOptOut:grant.key})).status,200);
+  assert.equal(read(id),undefined);
+  assert.equal((await post({state:'ready'})).status,400);
+  assert.equal(report().funnel.budget.grants,0);
 });

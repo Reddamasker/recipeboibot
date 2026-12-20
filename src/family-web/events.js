@@ -54,7 +54,7 @@
   }
   function track(action) {
     if(!actions.includes(action)||sent.has(action)||queue.has(action)||!visible())return;
-    try { window.familyAdvertising?.track(action); } catch {}
+    try { window.familyFunnel?.track(action); } catch {}
     if(action==='quiz')opened=active();
     const duration=action==='calculated' && opened!==null ? Math.min(86400000,Math.max(0,Math.round(active()-opened))) : null;
     const entry={action,duration,attempt:1,edition};
@@ -99,7 +99,7 @@
   }
   try {
     window.familyAdvertising?.start(visit);
-    if(window.familyResumeQuiz)window.familyAdvertising?.track('quiz');
+    if(window.familyResumeQuiz)window.familyFunnel?.track('quiz');
   }catch{}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',view,{once:true});
   else view();

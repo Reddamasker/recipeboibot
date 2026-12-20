@@ -1,7 +1,7 @@
 // A paid-order source is distinct from a visitor's permission to record a session.
 // Do not attach this record to a visit, a profile or the questionnaire log.
 import {createHash} from 'node:crypto';
-import {familyEditions,familySearchId} from './direct.mjs';
+import {familyEditions,familySearchId,familyFunnelVersion} from './direct.mjs';
 
 export const orderClickBasis='family-order-interest-20261220-v1';
 const day=86400000;
@@ -9,7 +9,16 @@ const validKey=value=>typeof value==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f
 const digest=key=>createHash('sha256').update('family-order-off:'+key).digest('hex');
 
 export function setupOrderClicks(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS family_order_clicks (
+  db.exec(`CREATE TABLE IF NOT EXISTS family_funnel_grants (
+    removal_hash TEXT PRIMARY KEY, version TEXT NOT NULL, entry TEXT NOT NULL, edition TEXT,
+    created_at TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS family_funnel_grant_date ON family_funnel_grants(created_at);
+  CREATE TABLE IF NOT EXISTS family_order_clients (
+    order_id TEXT PRIMARY KEY REFERENCES family_web_orders(id) ON DELETE CASCADE,
+    removal_hash TEXT NOT NULL REFERENCES family_funnel_grants(removal_hash) ON DELETE CASCADE,
+    client_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS family_order_client_grant ON family_order_clients(removal_hash);
+  CREATE TABLE IF NOT EXISTS family_order_clicks (
     order_id TEXT PRIMARY KEY REFERENCES family_web_orders(id) ON DELETE CASCADE,
     yclid TEXT NOT NULL, campaign_id TEXT NOT NULL, ad_id TEXT, basis TEXT NOT NULL,
     created_at TEXT NOT NULL, removal_hash TEXT NOT NULL);
@@ -17,11 +26,19 @@ export function setupOrderClicks(db) {
   CREATE INDEX IF NOT EXISTS family_order_click_removal ON family_order_clicks(removal_hash);
   CREATE TABLE IF NOT EXISTS family_order_click_blocks (digest TEXT PRIMARY KEY, created_at TEXT NOT NULL);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
+    .run('family_funnel_since',new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_order_clicks_since',new Date().toISOString());
 }
 
 export function expireOrderClicks(db,now) {
   db.prepare('DELETE FROM family_order_click_blocks WHERE created_at<=?').run(new Date(now-21*day).toISOString());
+  db.prepare('DELETE FROM family_funnel_grants WHERE created_at<=?').run(new Date(now-22*day).toISOString());
+  if(db.prepare('SELECT 1 FROM family_order_clients LIMIT 1').get()){
+    db.prepare(`DELETE FROM family_order_clients WHERE created_at<=? OR
+      (created_at<=? AND NOT EXISTS (SELECT 1 FROM family_web_orders o WHERE o.id=order_id AND o.paid_at IS NOT NULL))`)
+      .run(new Date(now-21*day).toISOString(),new Date(now-day).toISOString());
+  }
   if(!db.prepare('SELECT 1 FROM family_order_clicks LIMIT 1').get())return;
   db.prepare(`DELETE FROM family_order_clicks WHERE created_at<=? OR
     (created_at<=? AND NOT EXISTS (SELECT 1 FROM family_web_orders o WHERE o.id=order_id AND o.paid_at IS NOT NULL))`)
@@ -53,10 +70,42 @@ export function withdrawOrderClicks(db,key,at=new Date()) {
   try {
     db.prepare('INSERT OR REPLACE INTO family_order_click_blocks VALUES(?,?)').run(hash,at.toISOString());
     db.prepare('DELETE FROM family_order_clicks WHERE removal_hash=?').run(hash);
+    db.prepare('DELETE FROM family_order_clients WHERE removal_hash=?').run(hash);
+    db.prepare('DELETE FROM family_funnel_grants WHERE removal_hash=?').run(hash);
     db.exec('RELEASE family_order_optout');
     return true;
   }catch(error){
     db.exec('ROLLBACK TO family_order_optout; RELEASE family_order_optout');
     throw error;
   }
+}
+
+// A random withdrawal key is independent of the site's anonymous analytics.
+// Never accept an identifier as permission. Confirm the visible start action first.
+export function recordFunnelGrant(db,data,at=new Date()) {
+  if(!data || typeof data!=='object' || Array.isArray(data) ||
+     Object.keys(data).some(k=>!['key','version','entry','edition','state'].includes(k)) ||
+     !validKey(data.key) || data.version!==familyFunnelVersion ||
+     !['hero','nav','example','bottom'].includes(data.entry) ||
+     !['accepted','ready','failed'].includes(data.state) ||
+     (data.edition!==undefined&&!['campaign',...Object.keys(familyEditions)].includes(data.edition)))return false;
+  const hash=digest(data.key);
+  return db.prepare(`INSERT INTO family_funnel_grants(removal_hash,version,entry,edition,created_at,ready,failed)
+    SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM family_order_click_blocks WHERE digest=?)
+    ON CONFLICT(removal_hash) DO UPDATE SET ready=MAX(ready,excluded.ready),failed=MAX(failed,excluded.failed)
+    WHERE entry=excluded.entry AND version=excluded.version AND edition IS excluded.edition`)
+    .run(hash,data.version,data.entry,data.edition??null,at.toISOString(),+(data.state==='ready'),+(data.state==='failed'),hash).changes===1;
+}
+export function linkFunnelClient(db,orderId,grant,edition,at) {
+  if(!grant||typeof grant!=='object'||Array.isArray(grant)||!validKey(grant.key)||
+     typeof grant.client!=='string'||!/^[1-9][0-9]{0,31}$/.test(grant.client)||
+     Object.keys(grant).some(k=>!['key','client'].includes(k)))return false;
+  const hash=digest(grant.key);
+  return db.prepare(`INSERT OR IGNORE INTO family_order_clients(order_id,removal_hash,client_id,created_at)
+    SELECT o.id,g.removal_hash,?,o.created_at FROM family_web_orders o JOIN family_funnel_grants g ON g.removal_hash=?
+    WHERE o.id=? AND o.mode='live' AND o.paid_at IS NULL AND o.created_at=? AND g.version=?
+      AND g.created_at BETWEEN ? AND o.created_at AND g.edition IS ?
+      AND NOT EXISTS(SELECT 1 FROM family_order_click_blocks WHERE digest=?)
+      AND NOT EXISTS(SELECT 1 FROM family_order_clicks c WHERE c.order_id=o.id AND c.removal_hash!=g.removal_hash)`)
+    .run(grant.client,hash,orderId,at.toISOString(),familyFunnelVersion,new Date(+at-30*60000).toISOString(),edition??null,hash).changes===1;
 }

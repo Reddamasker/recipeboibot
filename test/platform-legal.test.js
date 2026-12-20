@@ -34,7 +34,7 @@ test('the public offer, privacy policy and terms do not disclose a mobile number
 test('shared terms and policy keep both messenger destinations and navigable public sections', () => {
   for (const file of ['offer.html', 'privacy.html']) {
     const raw = fs.readFileSync('public/' + file, 'utf8');
-    assert.match(raw, /Редакция от 20 декабря 2026 года/);
+    assert.match(raw, file==='privacy.html' ? /Редакция от 21 декабря 2026 года/ : /Редакция от 20 декабря 2026 года/);
     assert.doesNotMatch(raw, /Проект редакции|<script\b/i);
     assert.match(raw, /href="https:\/\/t\.me\/Recipeboibot">Telegram<\/a>/);
     assert.match(raw, /href="https:\/\/max\.ru\/id500912857935_bot">MAX<\/a>/);
@@ -57,7 +57,9 @@ test('privacy distinguishes the first-party visit log, optional Yandex analytics
   assert.match(section, /Если вы ничего не выбрали, браузерный счётчик Метрики на этой странице не запускается/);
   assert.match(section, /отдельное согласие[\s\S]*поручить их обработку ООО «ЯНДЕКС»/);
   assert.match(section, /id="family-order-click"[\s\S]*После подтверждения платежа сервер[\s\S]*Возврат на сайт сам по себе не подтверждает оплату/);
-  assert.match(section, /законный интерес оператора[\s\S]*Не связывать покупки с рекламой[\s\S]*через сутки[\s\S]*через 21 день/);
+  assert.match(section, /с аналитикой Яндекса[\s\S]*Без аналитики[\s\S]*ClientID[\s\S]*через сутки[\s\S]*через 21 день/);
+  assert.match(section, /family-funnel-20261221-v1[\s\S]*Отключить аналитику расчёта и покупки/);
+  assert.doesNotMatch(section, /законный интерес оператора/);
   assert.match(section, /прежней версии страницы[\s\S]*30 минут после согласия/);
   assert.match(section, /Как отозвать согласие[\s\S]*Отключить аналитику[\s\S]*mailto:/);
   assert.match(page, /href="\/my-recipes\/"[\s\S]*автоматически загружаться Яндекс Метрика с Вебвизором[\s\S]*Metricool/);

@@ -110,5 +110,27 @@ export function familyLinkReport(db,params,now=Date.now()) {
       orderClicks[row.edition][k]+=row[k];
     }
   }
-  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks};
+  const funnelSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_funnel_since'").get()?.value;
+  let funnel=null;
+  if(funnelSince && funnelSince<=end){
+    const summary=()=>({grants:0,ready:0,failed:0,clients:0,paid:0});
+    funnel={since:funnelSince,...Object.fromEntries(['site','all',...editions].map(k=>[k,summary()]))};
+    const add=(r,keys)=>{
+      for(const row of [funnel.site,...(editions.includes(r.edition)?[funnel.all,funnel[r.edition]]:[])])
+        for(const k of keys)row[k]+=r[k];
+    };
+    for(const r of db.prepare(`SELECT edition,COUNT(*) grants,SUM(ready) ready,
+      SUM(CASE WHEN failed=1 AND ready=0 THEN 1 ELSE 0 END) failed FROM family_funnel_grants
+      WHERE created_at BETWEEN ? AND ? GROUP BY edition`).all(start,end))add(r,['grants','ready','failed']);
+    for(const r of db.prepare(`SELECT g.edition,COUNT(*) clients,
+      COUNT(CASE WHEN o.paid_at BETWEEN o.created_at AND ? THEN 1 END) paid
+      FROM family_order_clients c JOIN family_funnel_grants g ON c.removal_hash=g.removal_hash
+      JOIN family_web_orders o ON c.order_id=o.id
+      LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON o.user_id=u.id
+      WHERE o.mode='live' AND o.created_at BETWEEN ? AND ?
+      AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
+        OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY g.edition`)
+        .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);
+  }
+  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel};
 }

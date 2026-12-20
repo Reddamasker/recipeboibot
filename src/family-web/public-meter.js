@@ -30,7 +30,7 @@ function familyPublicMeter(click) {
        Array.isArray(shops)&&shops.length&&shops.length<=13&&new Set(shops).size===shops.length&&
        shops.every(v=>Number.isInteger(v)&&v>=0&&v<13)){
       privateMode=true;
-      window.familyResumeQuiz={nearby:shops,initialShop:shops[0],ack:restored.ack===true,at:restored.at};
+      window.familyResumeQuiz={measurement:restored.measurement,nearby:shops,initialShop:shops[0],ack:restored.ack===true,at:restored.at};
     }
   }
   function start(visit){
@@ -78,7 +78,7 @@ function familyPublicMeter(click) {
     privateMode=true;
     if(!started)return false;
     const shops=window.FamilyComparison?.selection()?.nearby||[6,7];
-    const handoff={type:marker,shops,at:Date.now(),ack:ack&&!revoked};
+    const handoff={type:marker,shops,measurement:window.familyFunnel?.handoff(),at:Date.now(),ack:ack&&!revoked};
     try{history.replaceState({familyHandoff:handoff},'',clean);}
     catch{
       // Navigation still isolates the form if a browser throttles history operations.

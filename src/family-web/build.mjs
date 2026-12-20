@@ -5,7 +5,7 @@ import '../../public/family-menu-data.js';
 import '../../public/family-menu-engine.js';
 import '../../public/family-menu-options.js';
 import {withExtraPrices} from '../family-prices.js';
-import {familyAdsConstants,familyEditionScript} from './direct.mjs';
+import {familyAdsConstants,familyEditionScript,familySearchId,familyEditions} from './direct.mjs';
 
 const read=file=>fs.readFileSync(path.resolve(import.meta.dirname,file));
 const text=file=>read(file).toString('utf8');
@@ -17,7 +17,7 @@ const asset=file=>{
 const json=value=>JSON.stringify(value).replaceAll('<','\\u003c');
 
 export function counterFrame(){
-  const script=familyAdsConstants()+text('counter.js');
+  const script=familyAdsConstants()+'const frameCampaignId='+json(familySearchId)+',frameAds='+json(familyEditions)+';\n'+text('counter.js');
   if(/<\/script/i.test(script))throw Error('Unsafe counter script');
   return '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Статистика сайта</title><body><script>'+script+'</script></body></html>';
 }
@@ -48,7 +48,7 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
     text('../../public/family-store-marks.js'),text('marks.js'),online?text('../../public/family-savings.js')+'\n'+text('savings.js'):text('page.js'),
     live?familyEditionScript():'',
-    ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\n} catch {}':'',
+    ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\ntry {\n'+text('funnel.js')+'\n} catch {}\n} catch {}':'',
     live?text('behavior.js')+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');
   return page.replace('{{script}}',()=>ads?"if(window.top===window.self){\n"+scripts+"\n}":scripts);

@@ -135,14 +135,15 @@ test('anonymous traffic, payment returns, hidden views, refusals and internal de
   assert.equal(b.ads.visit(),undefined);
 });
 
-test('a grant inside the open quiz measures its current step only after acknowledgement',async()=>{
+test('granting recording does not activate the advertising funnel',async()=>{
   const b=browser({hold:true});
   b.document.querySelector('#family-quiz').open=true;
   const grant=b.click('[data-accept]');
   assert.equal(b.frame(),undefined);
   assert.deepEqual(b.diagnostics,['notice_shown']);
   b.release();await grant;
-  assert.deepEqual(b.messages.map(e=>e.action),['start','quiz']);
+  assert.deepEqual(b.messages,[]);
+  assert.equal(b.requests[0].click,undefined);
   assert.deepEqual(b.diagnostics,['notice_shown','notice_saved']);
 });
 
@@ -151,19 +152,18 @@ test('the isolated tag receives a single safe hit and only approved visible, non
   assert.equal(b.requests.length,0);
   await b.click('[data-accept]');
   assert.equal(b.ads.visit(),b.visit);
-  assert.equal(b.frame().src,'/family-menu/metrics-frame');
-  b.document.visibilityState='hidden';b.ads.track('checkout');
-  assert.equal(b.messages.length,1);
-  b.document.visibilityState='visible';
-  for(const action of ['quiz','quiz','calculated','checkout','paid','claimed','redirect','error'])b.ads.track(action);
+  assert.equal(b.frame(),undefined);
+  assert.equal(b.requests[0].click,undefined);
   const parent={},events={},window={parent,addEventListener(k,fn){events[k]=fn;}},document={createElement:()=>({}),head:{append(){}}};
   const source=counterFrame().split('<script>')[1].split('</script>')[0];
   runInNewContext(source,{window,document,location:{search:'',hash:''},URLSearchParams});
   const send=(data,source=parent,host=origin)=>events.message({source,origin:host,data});
-  send(b.messages[0],{});
-  send(b.messages[0],parent,'https://different.invalid');
+  const start={type:'family-metrika',action:'start',click:params};
+  send(start,{});
+  send(start,parent,'https://different.invalid');
   assert.equal(window.ym,undefined);
-  for(const m of b.messages)send(m);
+  send(start);send(start);
+  for(const action of ['quiz','quiz','calculated','checkout','paid','claimed','redirect','error'])send({type:'family-metrika',action});
   const calls=JSON.parse(JSON.stringify(window.ym.a));
   assert.equal(calls[0][2].webvisor,false);
   assert.equal(calls[0][2].defer,true);
@@ -178,7 +178,7 @@ test('the isolated tag receives a single safe hit and only approved visible, non
   assert.deepEqual(ret.requests[0],{visit:b.visit,version:familyAdsVersion,allow:false});
   assert.equal(ret.frame(),undefined);
   await b.click('#family-ads-off');
-  assert.equal(b.frame(),null);
+  assert.equal(b.frame(),undefined);
   assert.equal(b.ads.visit(),undefined);
 });
 
@@ -198,4 +198,20 @@ test('withdrawal beats a delayed grant and measurement retries stay bounded',asy
   assert.equal(f.nodes['#family-ads'].hidden,false);
   assert.equal(f.ads.visit(),undefined);
   assert.equal(f.frame(),undefined);
+});
+
+test('isolated www tag queues the ID lookup and all goals and only replies to the public parent',()=>{
+  const replies=[],parent={postMessage:(data,target)=>replies.push({data,target})},events={};
+  const window={parent,addEventListener(k,fn){events[k]=fn;}},document={createElement:()=>({}),head:{append(){}}};
+  const source=counterFrame().split('<script>')[1].split('</script>')[0];
+  const location={origin:'https://www.dishfinder.ru',pathname:'/family-menu/measure-v1',search:'',hash:''};
+  runInNewContext(source,{window,document,location,URLSearchParams});
+  const send=action=>events.message({source:parent,origin,data:{type:'family-metrika',action,click:params}});
+  for(const action of ['start','quiz','calculated','checkout','checkout','paid'])send(action);
+  assert.deepEqual(Array.from(window.ym.a,c=>c[1]),['init','hit','getClientID','reachGoal','reachGoal','reachGoal']);
+  assert.deepEqual(Array.from(window.ym.a.slice(3),c=>c[2]),['family_menu_quiz','family_menu_calculated','family_menu_checkout']);
+  assert.equal(window.ym.a[0][2].webvisor,false);
+  window.ym.a[2][2]('8456789012345678901');
+  assert.equal(replies[0].target,origin);
+  assert.equal(replies[0].data.client,'8456789012345678901');
 });

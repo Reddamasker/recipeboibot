@@ -476,6 +476,11 @@ function drawFamilyReport(data) {
     ' Из заказов за период сейчас связаны с рекламным кликом '+number(links.orders)+', из них оплачены '+number(links.paid)+
     '. Сбор с '+stamp(f.orderClicks.since)+' МСК. Связи храним сутки до оплаты и до 21 дня с оформления при оплате. Зачёт конверсий проверяйте в Директе.':
     ' Данные о привязке покупок к клику за этот период недоступны.';
+  const grant=f.funnel?.[edition];
+  if(grant)$('#family-coverage').textContent+=' С '+stamp(f.funnel.since)+' МСК по выбранным ссылкам открыли анкету с аналитикой '+
+    number(grant.grants)+' раз. Счётчик вернул ClientID в '+number(grant.ready)+' случаях, ошибок и тайм-аутов без восстановления — '+
+    number(grant.failed)+'. Заказов с ClientID — '+number(grant.clients)+', из них оплачено — '+number(grant.paid)+
+    '. Заказы с двумя идентификаторами входят в оба подсчёта. Отозванные и истёкшие связи исключены.';
   for(const [key,label] of [['view','Визиты'],['quiz','Начали анкету'],['calculated','Получили расчёт'],
     ['checkout','Начали оформление'],['orders','Создали заказ'],['paid','Оплатили'],['claimed','Получили меню'],
     ['kopecks','Оплачено'],['cancel','Закрыли форму'],['error','Столкнулись с ошибкой']]){
