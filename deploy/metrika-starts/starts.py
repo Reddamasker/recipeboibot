@@ -156,15 +156,35 @@ def select_family(db, excluded, campaign, now):
             AND NOT EXISTS (SELECT 1 FROM tg.family_order_attribution old WHERE old.order_id=c.order_id)
         """
         args.append(ORDER_SOURCE)
+    # Only current, unrevoked, first-party grants can supply a second identifier.
+    # Older databases and links continue using the original click-only path.
+    has_clients = campaign == "717740041" and has_orders and db.execute(
+        "SELECT COUNT(*) FROM tg.sqlite_master WHERE type='table' AND name IN "
+        "('family_order_clients','family_funnel_grants','family_order_click_blocks')").fetchone()[0] == 3
+    client_links = "SELECT NULL AS order_id,NULL AS client_id,NULL AS created_at WHERE 0"
+    if has_clients:
+        client_links = """
+          SELECT f.order_id,f.client_id,f.created_at
+          FROM tg.family_order_clients f JOIN tg.family_funnel_grants g ON g.removal_hash=f.removal_hash
+          WHERE g.version='family-funnel-20261221-v1' AND f.created_at>=g.created_at
+            AND NOT EXISTS (SELECT 1 FROM tg.family_order_click_blocks b WHERE b.digest=f.removal_hash)
+        """
+        extra += """
+          UNION ALL
+          SELECT f.order_id,NULL,'717740041',f.created_at FROM clients f
+          WHERE NOT EXISTS (SELECT 1 FROM tg.family_order_clicks c WHERE c.order_id=f.order_id)
+            AND NOT EXISTS (SELECT 1 FROM tg.family_order_attribution j WHERE j.order_id=f.order_id)
+        """
     query = f"""
-        WITH links AS (
+        WITH clients AS ({client_links}), links AS (
           SELECT j.order_id,a.yclid,a.campaign_id,a.created_at
           FROM tg.family_web_attribution a JOIN tg.family_order_attribution j ON j.visit=a.visit
           WHERE a.consent_version=?
           {extra}
         )
-        SELECT o.id, a.yclid, o.paid_at
+        SELECT o.id, a.yclid, o.paid_at, f.client_id
         FROM links a JOIN tg.family_web_orders o ON o.id=a.order_id
+        LEFT JOIN clients f ON f.order_id=o.id AND f.created_at=o.created_at
         LEFT JOIN tg.family_web_max_orders m ON m.order_id=o.id
         LEFT JOIN tg.users u ON u.id=o.user_id
         WHERE a.campaign_id=? AND a.created_at>=?
@@ -183,23 +203,34 @@ def select_family(db, excluded, campaign, now):
     # never opens the bot is still a buyer. Receiving the menu is a separate step.
     rows = db.execute(query, [*args, campaign, iso(now-WINDOW), iso(now-300), *excluded])
     found = {}
-    for order, yclid, paid in rows:
-        if not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid):
+    for order, yclid, paid, client_id in rows:
+        if client_id is not None and (not isinstance(client_id, str) or not re.fullmatch(r"[1-9][0-9]{0,31}", client_id)):
+            client_id = None
+        if not (yclid is None and client_id) and (not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid)):
             continue
         stamp = int(dt.datetime.fromisoformat(paid.replace("Z", "+00:00")).timestamp())
         if now-WINDOW <= stamp <= now-300:
             digest = hashlib.sha256(f"{COUNTER}:{FAMILY_TARGET}:{order}".encode()).hexdigest()
-            found[digest] = (yclid, stamp)
+            found[digest] = (yclid, stamp, client_id) if client_id else (yclid, stamp)
     return found
+
+
+def family_columns(row):
+    return bool(row[0]), len(row) == 3 and bool(row[2])
 
 
 def multipart(rows, *, family=False):
     text = io.StringIO(newline="")
     writer = csv.writer(text)
     if family:
-        writer.writerow(["Yclid", "Target", "DateTime", "Price", "Currency"])
-        for yclid, stamp in rows:
-            writer.writerow([yclid, FAMILY_TARGET, stamp, "349.00", "RUB"])
+        has_click, has_client = family_columns(rows[0])
+        columns = (["Yclid"] if has_click else []) + (["ClientId"] if has_client else [])
+        writer.writerow(columns + ["Target", "DateTime", "Price", "Currency"])
+        for row in rows:
+            if family_columns(row) != (has_click, has_client):
+                raise ValueError("mixed identifier columns")
+            ids = ([row[0]] if has_click else []) + ([row[2]] if has_client else [])
+            writer.writerow(ids + [FAMILY_TARGET, row[1], "349.00", "RUB"])
     else:
         writer.writerow(["Yclid", "Target", "DateTime"])
         for yclid, stamp, _, _ in rows:
@@ -292,8 +323,13 @@ def record(out, tag, status):
     if state == "PROCESSED":
         complete = all(type(status.get(key)) is int and status[key] == count
                        for key in ("source_quantity", "line_quantity", "linked_quantity"))
-        identifier = status.get("client_id_type", "YCLID" if status.get("type") == "BASIC" else None)
-        if not complete or identifier != "YCLID" or status.get("type", "BASIC") != "BASIC":
+        allowed = ("YCLID",)
+        if tag.startswith("DFFamilyClient"):
+            allowed = ("CLIENT_ID",)
+        elif tag.startswith("DFFamilyBoth"):
+            allowed = ("CLIENT_ID", "YCLID")
+        identifier = status.get("client_id_type", allowed[0] if status.get("type") == "BASIC" else None)
+        if not complete or identifier not in allowed or status.get("type", "BASIC") != "BASIC":
             state = "REVIEW"
     with out:
         out.execute("UPDATE batches SET state=?,remote_id=? WHERE tag=?", (state, remote, tag))
@@ -318,6 +354,10 @@ def deliver(out, client, candidates, now, prefix="DFStart"):
     keys = [key for key in candidates if key not in known][:BATCH]
     if keys:
         client.verify()
+        if prefix == "DFFamily":
+            shape = family_columns(candidates[keys[0]])
+            keys = [k for k in keys if family_columns(candidates[k]) == shape]
+            prefix += {(True, False): "", (True, True): "Both", (False, True): "Client"}[shape]
         tag = prefix + secrets.token_hex(12)
         with out:
             out.execute("INSERT INTO batches VALUES(?,?,'SENDING',?,NULL)", (tag, now, len(keys)))

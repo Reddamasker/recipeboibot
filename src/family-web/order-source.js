@@ -11,7 +11,7 @@
   const source=familyClick(query);
   const expiry=21*86400000;
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-  let disabled=false;
+  let disabled=false,current;
   function blocked() {
     try {
       return disabled || localStorage.getItem(off)==='1' ||
@@ -32,15 +32,15 @@
     else localStorage.setItem(keys,JSON.stringify(old));
   }catch{return;}
   if(blocked()&&localStorage.getItem(off)!=='1')return;
-  if(!old.length && (!eligible||blocked()))return;
-  notice.hidden=false;
+  notice.hidden=!old.length;
   const render=()=>{
-    notice.querySelector('[data-order-info]').hidden=blocked()||!eligible;
-    stop.textContent=blocked()?'Повторить отключение':'Не связывать покупки с рекламой';
+    notice.querySelector('[data-order-info]').hidden=blocked()||!current;
+    stop.textContent=blocked()?'Повторить отключение':'Отключить аналитику расчёта и покупки';
   };
   render();
   const withdraw=async()=>{
     disabled=true;
+    window.familyFunnel?.stop();
     stop.disabled=true;
     let ok=true;
     try{
@@ -60,28 +60,38 @@
     }catch{ok=false;}
     render();
     stop.hidden=ok;stop.disabled=false;
-    status.textContent=ok?'Связь покупок с рекламой отключена.':'Повторите отключение при доступном интернете или напишите нам по адресу из политики.';
+    status.textContent=ok?'Аналитика расчёта и покупки отключена.':'Повторите отключение при доступном интернете или напишите нам по адресу из политики.';
   };
   stop.addEventListener('click',e=>{
     if(e.isTrusted&&!stop.disabled&&document.visibilityState==='visible')void withdraw();
   });
   window.addEventListener('storage',e=>{
-    if(e.key===off&&e.newValue==='1'){disabled=true;notice.hidden=true;}
+    if(e.key===off&&e.newValue==='1'){disabled=true;notice.hidden=true;window.familyFunnel?.stop();}
   });
   if(blocked()&&old.length){void withdraw();return;}
-  if(!eligible)return;
-  let current;
+  window.familyFunnelPermission={
+    blocked,withdraw,
+    accept(restored){
+      if(blocked()||document.visibilityState!=='visible')return;
+      try{
+        const list=stored();
+        if(restored){
+          if(!list.some(r=>r.id===restored))return;
+          current=restored;
+        }else{
+          if(list.length>=12)return;
+          current=crypto.randomUUID();
+          localStorage.setItem(keys,JSON.stringify([...list,{id:current,at:Date.now()}]));
+        }
+        if(!blocked()&&stored().some(r=>r.id===current)){
+          notice.hidden=false;render();return current;
+        }
+      }catch{}
+    }
+  };
   window.familyOrderSource=()=>{
-    if(blocked()||document.visibilityState!=='visible')return;
-    try{
-      const list=stored();
-      if(!current||!list.some(r=>r.id===current)){
-        if(list.length>=12)return;
-        current=crypto.randomUUID();
-        localStorage.setItem(keys,JSON.stringify([...list,{id:current,at:Date.now()}]));
-      }
-      if(!blocked()&&stored().some(r=>r.id===current))
-        return {key:current,yclid:source.yclid,campaign_id:source.campaign_id,...(source.ad_id?{ad_id:source.ad_id}:{})};
-    }catch{/* Availability of storage cannot block or change a checkout. */}
+    if(!eligible||blocked()||!current||!window.familyFunnel?.enabled()||document.visibilityState!=='visible')return;
+    if(stored().some(r=>r.id===current))
+      return {key:current,yclid:source.yclid,campaign_id:source.campaign_id,...(source.ad_id?{ad_id:source.ad_id}:{})};
   };
 })();

@@ -7,7 +7,7 @@ import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAv
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
-import {withdrawOrderClicks} from './family-web/order-clicks.mjs';
+import {withdrawOrderClicks,recordFunnelGrant} from './family-web/order-clicks.mjs';
 import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
 import {testWidgetScript,recordTestWidget,testWidgetPolicy} from './family-widget.js';
@@ -72,7 +72,9 @@ function sendPage(req,res,document,kind='page') {
   const zipped=/\bgzip\b/.test(req.headers['accept-encoding']||'');
   const bytes=zipped?document.gzip:document.bytes;
   const csp=kind==='public'
-    ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru; child-src 'self' blob: https://mc.yandex.ru`
+    ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru https://www.dishfinder.ru; child-src 'self' blob: https://mc.yandex.ru https://www.dishfinder.ru`
+    : kind==='measure'
+    ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors https://dishfinder.ru; sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'`
     : kind==='frame'
     ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`+(kind==='ads'?"; frame-src 'self'":'');
@@ -95,7 +97,8 @@ ${live?'<p>Услугу оказывает ИП Спасский Никита А
 
 export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const path=url.pathname;
-  const isolated=path==='/family-menu/metrics-frame';
+  const measure=path==='/family-menu/measure-v1';
+  const isolated=measure||path==='/family-menu/metrics-frame';
   const site=isolated||['/family-menu','/family-menu/','/family-menu/terms'].includes(path);
   const api=path.startsWith(endpoint)&&path.slice(endpoint.length);
   if(!site&&!validMethods.has(api))return false;
@@ -113,14 +116,15 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
       return true;
     }catch{return reply(503,{error:'Виджет недоступен'});}
   }
-  if(mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
+  if(measure && (mode!=='live'||req.headers.host!=='www.dishfinder.ru'))return reply(404,{error:'Не найдено'});
+  if(!measure && mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
   const ads=mode==='live'&&config.yandexMetrikaCounterId===familyCounter;
   if(site){
     if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
     if(isolated) {
       if(!ads||url.search)return reply(404,{error:'Не найдено'});
       frame??=page((await import('./family-web/build.mjs')).counterFrame());
-      sendPage(req,res,frame,'frame');
+      sendPage(req,res,frame,measure?'measure':'frame');
     }else if(path.endsWith('/terms')){
       const terms=familyTerms(mode==='live');
       sendPage(req,res,page(mode==='test'?terms.replace('</h1>','</h1><p>Для проверки тестовой кассы мы до 30 дней храним этапы оплаты по заказу, время в видимом окне, ошибки и выбранную причину закрытия. Ответ добровольный. Реквизиты карты и содержимое полей кассы в этот журнал не попадают.</p>'):terms));
@@ -159,6 +163,10 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   }
   if(api==='attribution') {
     if(mode!=='live' || (!ads && data.allow!==false && data.orderOptOut===undefined))return reply(404,{error:'Не найдено'});
+    if(data.funnel!==undefined){
+      const ok=Object.keys(data).length===1 && recordFunnelGrant(db,data.funnel);
+      return reply(ok?200:400,{ok});
+    }
     const ok=data.orderOptOut!==undefined
       ? Object.keys(data).length===1 && withdrawOrderClicks(db,data.orderOptOut)
       : setFamilyAdvertisingConsent(data);
@@ -178,5 +186,5 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
-    adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));
+    measurement:ads?data.measurement:undefined,adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));
 }

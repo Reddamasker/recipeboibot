@@ -15,8 +15,7 @@
   const note=document.querySelector('#family-ads-note');
   const consentKey=storage+'-latest-'+familyBehaviorVersion;
   const declinedKey=storage+'-recording-declined';
-  let visits=[],active,frame,connected=false,visit,started=false,requesting=false,revision=0;
-  const events=new Set();
+  let visits=[],active,visit,revision=0;
   const query=new URLSearchParams(location.search);
   const click=familyClick(query);
   let meter;
@@ -37,7 +36,7 @@
         const r=await fetch('/api/family-menu/attribution',{method:'POST',credentials:'omit',
           keepalive:true,referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4500),
           headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({visit:id,allow,version:familyAdsVersion,...(allow?{behavior:familyBehaviorVersion,...(click?{click}:{})}:{})})});
+          body:JSON.stringify({visit:id,allow,version:familyAdsVersion,...(allow?{behavior:familyBehaviorVersion}:{})})});
         if(r.ok)return true;
         if(r.status===400 || r.status===403)return false;
       }catch{}
@@ -46,7 +45,7 @@
     return false;
   };
   const remove=()=>{
-    revision++;active=null;requesting=false;started=false;connected=false;events.clear();frame?.remove();frame=null;
+    revision++;active=null;
     try {sessionStorage.removeItem(consentKey);} catch{}
   };
   disable.addEventListener('click',async e=>{
@@ -57,32 +56,13 @@
     disable.disabled=true;
     const completed=await Promise.all(visits.map(v=>post(v,false)));
     visits=visits.filter((_,i)=>!completed[i]);persist();
-    note.textContent=visits.length?'Повторите отключение при доступном интернете или напишите нам по адресу из политики.':'Метрика и запись действий отключены.';
+    note.textContent=visits.length?'Повторите отключение при доступном интернете или напишите нам по адресу из политики.':'Запись страницы отключена.';
     disable.disabled=false;
     if(meter?.started&&!visits.length)location.reload();
   });
-  const flush=()=>{
-    if(!active || !visible() || !frame?.contentWindow || !connected)return;
-    // The sandbox has a unique opaque origin. Only the exact frame window
-    // receives these prevalidated fields. No ambient messages are trusted.
-    if(!started){
-      frame.contentWindow.postMessage({type:'family-metrika',action:'start',click,skipHit:!!window.familyResumeQuiz},'*');
-      started=true;
-    }
-    for(const action of events)frame.contentWindow.postMessage({type:'family-metrika',action},'*');
-    events.clear();
-  };
   const mount=()=>{
-    if(!active || !visible())return;
-    if(frame){flush();return;}
-    try{if(meter?.start(active))return;}catch{window.familyLandingDiagnostic?.('meter_error');}
-    frame=document.createElement('iframe');
-    frame.hidden=true;frame.tabIndex=-1;frame.title='Аналитика перехода';
-    frame.setAttribute('sandbox','allow-scripts');
-    frame.referrerPolicy='no-referrer';
-    frame.addEventListener('load',()=>{connected=true;flush();},{once:true});
-    frame.src='/family-menu/metrics-frame';
-    document.body.append(frame);
+    if(!active || !visible() || window.familyResumeQuiz)return;
+    try{meter?.start(active);}catch{window.familyLandingDiagnostic?.('meter_error');}
   };
   if(query.has('return')||query.has('failed')||window.__miniLaunch || /bot\b|crawler|spider|preview/i.test(navigator.userAgent))return;
   try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
@@ -120,10 +100,7 @@
     },
     // The recorder is never offered inside a form.
     place(){},
-    visit:()=>click?active||undefined:undefined,
-    track(action){
-      if((active||requesting) && visible() && ['quiz','calculated','checkout'].includes(action)){events.add(action);flush();}
-    }
+    visit:()=>active||undefined
   };
   box.querySelector('[data-decline]').addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || box.hidden)return;
@@ -140,18 +117,15 @@
     record('notice_shown');
     showChoice(false);
     if(!visits.includes(visit))visits.push(visit);
-    persist();requesting=true;
-    if(document.querySelector('#family-quiz')?.open)events.add('quiz');
+    persist();
     const request=revision;
     const saved=await post(visit,true);
-    requesting=false;
     if(saved && request===revision && visits.includes(visit)){
       active=visit;
       record('notice_saved');
       try {sessionStorage.setItem(consentKey,visit);} catch{}
       try{mount();}catch{window.familyLandingDiagnostic?.('meter_error');}
     }else if(!saved && request===revision){
-      events.clear();
       record('notice_failed');
       box.querySelector('[role=status]').textContent='Не удалось подтвердить согласие. Можно повторить или продолжить без Метрики.';
       showChoice(true);

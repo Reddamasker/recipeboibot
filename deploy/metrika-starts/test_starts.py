@@ -339,6 +339,61 @@ class FamilyPayment(unittest.TestCase):
     def select(self):
         return s.select_family(self.db, ['internal'], '321', NOW)
 
+    def test_one_paid_order_is_uploaded_once_for_both_ids_or_client_alone(self):
+        self.db.executescript("""
+            DELETE FROM tg.family_order_attribution;
+            CREATE TABLE tg.family_order_clicks(order_id PRIMARY KEY,yclid,campaign_id,ad_id,basis,created_at);
+            CREATE TABLE tg.family_order_clients(order_id PRIMARY KEY,client_id,removal_hash,created_at);
+            CREATE TABLE tg.family_funnel_grants(removal_hash PRIMARY KEY,version,created_at);
+            CREATE TABLE tg.family_order_click_blocks(digest PRIMARY KEY);
+        """)
+        cid = '1797481287123456789'
+        self.db.execute("INSERT INTO tg.family_funnel_grants VALUES('hash','family-funnel-20261221-v1',?)", (s.iso(NOW-1800),))
+        self.db.execute("INSERT INTO tg.family_order_clients VALUES('local-order-id',?,'hash',?)", (cid, s.iso(NOW-1600)))
+        def select():
+            return s.select_family(self.db, ['internal'], '717740041', NOW)
+        alone = select()
+        self.assertEqual(list(alone.values()), [(None,NOW-900,cid)])
+        self.assertIn('ClientId,Target,DateTime,Price,Currency\r\n'+cid+',dishfinder_family_paid,',
+                      s.multipart(list(alone.values()), family=True)[0].decode())
+        self.assertEqual(self.select(), {})
+        self.db.execute("INSERT INTO tg.family_order_click_blocks VALUES('hash')")
+        self.assertEqual(select(), {})
+        self.db.execute("DELETE FROM tg.family_order_click_blocks")
+        self.db.execute("INSERT INTO tg.family_order_clicks VALUES('local-order-id',?,'717740041','1930174373516323420',?,?)",
+                        (self.yclid, s.ORDER_SOURCE, s.iso(NOW-1600)))
+        both = select()
+        self.assertEqual(set(alone), set(both))
+        self.assertEqual(list(both.values()), [(self.yclid,NOW-900,cid)])
+        text = s.multipart(list(both.values()), family=True)[0].decode()
+        self.assertIn('Yclid,ClientId,Target,DateTime,Price,Currency\r\n'+self.yclid+','+cid+',dishfinder_family_paid,', text)
+        self.assertNotIn('local-order-id', text)
+        for candidates in (alone,both):
+            out=s.ledger(':memory:')
+            self.addCleanup(out.close)
+            api=Fake()
+            s.deliver(out,api,candidates,NOW,prefix='DFFamily')
+            receipt=next(iter(api.receipts.values()))
+            receipt.update(status='PROCESSED',client_id_type='CLIENT_ID')
+            states=s.deliver(out,api,both,NOW+60,prefix='DFFamily')
+            self.assertEqual(states, {'PROCESSED':1})
+            self.assertEqual(api.posts,1)
+        self.db.execute("UPDATE tg.family_web_orders SET paid_at=NULL")
+        self.assertEqual(select(), {})
+
+    def test_split_batches_preserve_receipts_and_reject_unlinked_sales(self):
+        out=s.ledger(':memory:')
+        self.addCleanup(out.close)
+        api=Fake()
+        candidates={'one':(None,NOW-500,'99'),'two':('12345',NOW-420),'three':('678',NOW-412,'777')}
+        for i in range(4):
+            s.deliver(out,api,candidates,NOW+i,prefix='DFFamily')
+        self.assertEqual(api.posts,3)
+        for tag,r in api.receipts.items():
+            r.update(status='PROCESSED',linked_quantity=0)
+        self.assertEqual(s.deliver(out,api,candidates,NOW+10,prefix='DFFamily'),{'REVIEW':3})
+        self.assertEqual(api.posts,3)
+
     def test_checkout_source_without_visit_or_recorder(self):
         self.db.executescript("""
             CREATE TABLE tg.family_order_clicks(order_id PRIMARY KEY,yclid,campaign_id,ad_id,basis,created_at);
