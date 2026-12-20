@@ -27,7 +27,14 @@ export function routeTargets(cycle) {
 
 async function request(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(6000) });
-  if (!response.ok) throw new Error('Globalping HTTP ' + response.status);
+  if (!response.ok) {
+    const error = new Error('Globalping HTTP ' + response.status);
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after') || response.headers.get('x-ratelimit-reset'));
+      error.retryAt = Date.now() + (seconds > 0 && seconds <= 3600 ? seconds : 300) * 1000;
+    }
+    throw error;
+  }
   return response.json();
 }
 
@@ -105,6 +112,29 @@ export function updateOperatorAlerts(routes, pending, { target, probes, id }) {
   }
 }
 
+export async function checkRoute({ target, stateKey = target, url, networks, marker }, retryAt) {
+  const [external, full] = await Promise.all([
+    retryAt > Date.now()
+      ? { probes: [], error: 'Globalping paused after HTTP 429', retryAt }
+      : measureOperators(url, networks, marker).catch(error => ({ probes: [], error: error.message, retryAt: error.retryAt })),
+    measureFullPage(url, marker),
+  ]);
+  return { target, stateKey, url, ...external, probes: [...external.probes, full] };
+}
+
+export function applyRouteReports(state, reports) {
+  // An old, undelivered coverage warning must not be retried as an outage.
+  state.pending = state.pending.filter(message => !message.endsWith(' — три цикла без полного результата внешних проверок.'));
+  state.retryAt = 0;
+  for (const report of reports) {
+    const entry = state.targets[report.stateKey] ??= { routes: {}, missing: 0 };
+    updateOperatorAlerts(entry.routes, state.pending, report);
+    // Missing measurements remain visible in the journal and state, never in the owner's chat.
+    entry.missing = report.error || report.probes.some(p => p.outcome === 'unknown') ? entry.missing + 1 : 0;
+    state.retryAt = Math.max(state.retryAt, report.retryAt || 0);
+  }
+}
+
 export function telegramReceipt(reply, expectedChat) {
   if (!reply?.ok || !Number.isSafeInteger(reply.result?.message_id) || reply.result.message_id <= 0 ||
       !reply.result.chat?.id || String(reply.result.chat.id) !== String(expectedChat)) {
@@ -124,21 +154,10 @@ if (process.argv.includes('--server-monitor')) {
     await rename(file + '.tmp', file);
   }
   const cycle = state.legacyProbeCycle || 0;
-  const reports = await Promise.all(routeTargets(cycle).map(async ({ target, stateKey = target, url, networks, marker }) => {
-    const [external, full] = await Promise.all([
-      measureOperators(url, networks, marker).catch(error => ({ probes: [], error: error.message })),
-      measureFullPage(url, marker),
-    ]);
-    return { target, stateKey, url, ...external, probes: [...external.probes, full] };
-  }));
+  const reports = await Promise.all(routeTargets(cycle).map(route => checkRoute(route, state.retryAt)));
   state.legacyProbeCycle = (cycle + 1) % networks.length;
-  for (const report of reports) {
-    console.log(JSON.stringify(report));
-    const entry = state.targets[report.stateKey] ??= { routes: {}, missing: 0 };
-    if (report.probes) updateOperatorAlerts(entry.routes, state.pending, report);
-    entry.missing = report.error || report.probes.some(p => p.outcome === 'unknown') ? entry.missing + 1 : 0;
-    if (entry.missing === 3) state.pending.push(report.target + ' — три цикла без полного результата внешних проверок.');
-  }
+  for (const report of reports) console.log(JSON.stringify(report));
+  applyRouteReports(state, reports);
   await save();
   while (state.pending.length) {
     const response = await fetch('https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
