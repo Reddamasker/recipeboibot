@@ -112,6 +112,9 @@ while [ "$i" -lt 30 ]; do
       bash "$proof" recipeboibot "$revision" "$shared_hash" "$expected_source" "$verified_image" || rollback
     fi
     sudo -n sh deploy/enable-monitor.sh || rollback
+    if sudo -n test -f /var/lib/dishfinder-family/live/guard.py; then
+      sudo -n python3 /var/lib/dishfinder-family/live/guard.py --guard live || rollback
+    fi
     printf '%s\n' "$revision" | sudo -n tee /opt/recipeboibot/DEPLOYED_REVISION >/dev/null
     trap - HUP INT TERM
     sudo -n bash deploy/retention.sh production --apply || { echo 'Runtime published, but retention failed; see backups/retention-error' >&2; exit 1; }
