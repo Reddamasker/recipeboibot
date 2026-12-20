@@ -4,6 +4,7 @@ export const familyCampaign = Object.freeze({
   campaign:'ya-family-menu-202612',utm_source:'ya',utm_medium:'cpc',utm_campaign:'family_menu_search_202612'
 });
 export const familyAdsVersion='family-ads-20261218-v1';
+export const familyBehaviorVersion='family-public-20261220-v1';
 export const familyCounter=114158743;
 export const familySearchId='717740041';
 export const familyEditions=Object.freeze({
@@ -38,5 +39,5 @@ export function familyClick(params) {
 }
 export function familyAdsConstants(){
   return 'const familyCampaign='+JSON.stringify(familyCampaign)+', familyAdsVersion='+JSON.stringify(familyAdsVersion)+
-    ', familyCounter='+familyCounter+';\n'+familyClick.toString()+'\n';
+    ', familyBehaviorVersion='+JSON.stringify(familyBehaviorVersion)+', familyCounter='+familyCounter+';\n'+familyClick.toString()+'\n';
 }

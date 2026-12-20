@@ -1,4 +1,4 @@
-// Only on an explicit, tagged live visit. Refusing has no effect on access.
+// Only on an explicitly consented live visit. Refusing has no effect on access.
 // No click ID, answers or order reference are persisted in the browser here.
 (() => {
   if(location.origin!=='https://dishfinder.ru' || window.top!==window.self)return;
@@ -8,10 +8,12 @@
   const box=document.querySelector('#family-ads');
   const disable=document.querySelector('#family-ads-off');
   const note=document.querySelector('#family-ads-note');
-  const consentKey=storage+'-latest';
+  const consentKey=storage+'-latest-'+familyBehaviorVersion;
   let visits=[],active,frame,connected=false,visit,started=false,requesting=false,revision=0;
   const events=new Set();
-  const click=familyClick(new URLSearchParams(location.search));
+  const query=new URLSearchParams(location.search);
+  const click=familyClick(query);
+  let meter;
   try {
     const saved=JSON.parse(sessionStorage.getItem(storage));
     if(Array.isArray(saved))visits=saved.filter(v=>typeof v==='string' && uuid.test(v)).slice(-10);
@@ -29,7 +31,7 @@
         const r=await fetch('/api/family-menu/attribution',{method:'POST',credentials:'omit',
           keepalive:true,referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4500),
           headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({visit:id,allow,version:familyAdsVersion,...(allow?{click}:{})})});
+          body:JSON.stringify({visit:id,allow,version:familyAdsVersion,...(allow?{behavior:familyBehaviorVersion,...(click?{click}:{})}:{})})});
         if(r.ok)return true;
         if(r.status===400 || r.status===403)return false;
       }catch{}
@@ -43,19 +45,22 @@
   };
   disable.addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || disable.disabled)return;
+    meter?.withdraw();
     remove();box.hidden=true;
+    try{sessionStorage.setItem(storage+'-declined',visit);}catch{}
     disable.disabled=true;
     const completed=await Promise.all(visits.map(v=>post(v,false)));
     visits=visits.filter((_,i)=>!completed[i]);persist();
     note.textContent=visits.length?'Повторите отключение при доступном интернете или напишите нам по адресу из политики.':'Рекламная аналитика отключена.';
     disable.disabled=false;
+    if(meter?.started&&!visits.length)location.reload();
   });
   const flush=()=>{
     if(!active || !visible() || !frame?.contentWindow || !connected)return;
     // The sandbox has a unique opaque origin. Only the exact frame window
     // receives these prevalidated fields. No ambient messages are trusted.
     if(!started){
-      frame.contentWindow.postMessage({type:'family-metrika',action:'start',click},'*');
+      frame.contentWindow.postMessage({type:'family-metrika',action:'start',click,skipHit:!!window.familyResumeQuiz},'*');
       started=true;
     }
     for(const action of events)frame.contentWindow.postMessage({type:'family-metrika',action},'*');
@@ -64,6 +69,7 @@
   const mount=()=>{
     if(!active || !visible())return;
     if(frame){flush();return;}
+    try{if(meter?.start(active))return;}catch{window.familyLandingDiagnostic?.('meter_error');}
     frame=document.createElement('iframe');
     frame.hidden=true;frame.tabIndex=-1;frame.title='Аналитика перехода';
     frame.setAttribute('sandbox','allow-scripts');
@@ -72,8 +78,9 @@
     frame.src='/family-menu/metrics-frame';
     document.body.append(frame);
   };
-  if(!click || window.__miniLaunch || /bot\b|crawler|spider|preview/i.test(navigator.userAgent))return;
+  if(query.has('return')||query.has('failed')||window.__miniLaunch || /bot\b|crawler|spider|preview/i.test(navigator.userAgent))return;
   try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
+  if(typeof familyPublicMeter==='function')meter=familyPublicMeter(click);
   const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
   const host=box.parentNode, after=box.nextSibling, declinedKey=storage+'-declined';
   const record=action=>{try { window.familyTrack?.(action); } catch {}};
@@ -89,12 +96,14 @@
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(checkNotice,{threshold:[0,0.5,1]}):null;
   const schedule=()=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(checkNotice);};
   window.familyAdvertising={
-    fresh:!reload,
+    fresh:!!click&&!reload&&!window.familyResumeQuiz,
+    openForm:()=>meter?.openForm()||false,
     start(id){
       visit=id;
-      if(reload && visits.includes(visit)){
-        try { if(sessionStorage.getItem(consentKey)===visit){active=visit;mount();} }catch{}
-        return;
+      if((reload||window.familyResumeQuiz) && visits.includes(visit)){
+        try {
+          if(sessionStorage.getItem(consentKey)===visit){active=visit;mount();return;}
+        }catch{}
       }
       try { if(sessionStorage.getItem(declinedKey)===visit)return; } catch {}
       if(visits.length<10){
@@ -108,7 +117,7 @@
       else if(box.parentNode!==host)host.insertBefore(box,after);
       schedule();
     },
-    visit:()=>active||undefined,
+    visit:()=>click?active||undefined:undefined,
     track(action){
       if((active||requesting) && visible() && ['quiz','calculated','checkout'].includes(action)){events.add(action);flush();}
     }
@@ -137,7 +146,7 @@
       active=visit;
       record('notice_saved');
       try {sessionStorage.setItem(consentKey,visit);} catch{}
-      mount();
+      try{mount();}catch{window.familyLandingDiagnostic?.('meter_error');}
     }else if(!saved && request===revision){
       events.clear();
       record('notice_failed');

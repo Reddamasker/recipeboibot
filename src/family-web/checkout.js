@@ -120,9 +120,12 @@
       panel('Пока нет подтверждения','Если платёж прошёл, повторная оплата не нужна. Вернитесь к проверке чуть позже.',[['Проверить статус',()=>resume(id)],back]);
     }catch{if(generation===run)fail(id);}
   }
+  let continued=window.familyResumeQuiz;
   function begin(prices,source) {
     let key=null,previous='';
-    window.startFamilyQuiz({prices,live,...window.FamilyComparison?.selection(),
+    const initial=continued?{initialShop:continued.initialShop,nearby:continued.nearby}:window.FamilyComparison?.selection();
+    continued=null;
+    window.startFamilyQuiz({prices,live,...initial,
       ...(source.hasAttribute('data-use-example')?{initialCount:Number($('#people').value),initialShop:Number($('#shop').value)}:{}),
       onPay:async data=>{
         if(!(live||sandbox||local))throw Error('В файле доступен только пример меню. Оплата отключена.');
@@ -170,6 +173,8 @@
   }
   document.querySelectorAll('[data-start-quiz]').forEach(button=>button.addEventListener('click',async()=>{
     if(opening)return;
+    window.stopFamilyLanding?.();
+    if(window.familyAdvertising?.openForm?.())return;
     detail('reset');
     opening=true;
     button.setAttribute('aria-busy','true');
@@ -202,4 +207,5 @@
   }
   window.addEventListener('pageshow',e=>{if(e.persisted)returned();});
   returned();
+  if(continued)document.querySelector('[data-start-quiz]').click();
 })();

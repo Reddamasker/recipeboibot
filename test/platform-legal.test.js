@@ -59,7 +59,7 @@ test('one-off family contract is separate from auto-renewal and optional campaig
   assert.match(privacy, /id="family-analytics"[\s\S]*отдельно разрешить[\s\S]*или отказаться/);
   assert.ok(privacy.includes(familyAdsVersion));
   assert.ok(privacy.includes(String(familyCounter)));
-  assert.match(privacy, /yclid[\s\S]*Вебвизор отключён/);
+  assert.match(privacy, /yclid[\s\S]*Только после нажатия «Разрешить»[\s\S]*Вебвизор, карты кликов[\s\S]*на странице возврата Вебвизор отключён/);
   assert.match(privacy, /до 30 суток с момента согласия или до его отзыва/);
   assert.match(privacy, /Отключить аналитику[\s\S]*mailto:damasker83@gmail\.com/);
   assert.match(privacy, /\/delete_data CONFIRM/);

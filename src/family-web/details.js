@@ -1,5 +1,5 @@
 // Strictly first-party. Only the sequence number survives reload, never the answers.
-function startFamilyDetails(visit,visible) {
+function startFamilyDetails(visit,visible,alreadyStarted=false) {
   if(location.origin!=='https://dishfinder.ru'||window.top!==window.self)return;
   const key='family-step-sequence';
   let seq=0, dropped=0, timer, tick=null, current=null, pending=null, debounce, asked=false;
@@ -91,6 +91,9 @@ function startFamilyDetails(visit,visible) {
     }
     (holder||document.body).append(box);
   }
+  try {
+    if(!alreadyStarted&&typeof observeFamilyLanding==='function'&&!window.familyResumeQuiz)observeFamilyLanding(push,flush,visible);
+  }catch{/* Diagnostics cannot block the quiz. */}
   window.familyDetail=(step,kind,value=null)=>{
     try{
       if(!visible())return;

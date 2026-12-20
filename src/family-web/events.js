@@ -11,7 +11,7 @@
   const returning=query.has('return') || query.has('failed');
   const edition=typeof familyEdition==='function' && location.origin==='https://dishfinder.ru' &&
     window.top===window.self ? familyEdition(query) : undefined;
-  const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
+  const reload=!!window.familyResumeQuiz||performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
   const visible=()=>document.visibilityState==='visible';
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   let prior;
@@ -20,12 +20,13 @@
     uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
-  try { if(typeof startFamilyDetails==='function')startFamilyDetails(visit,visible); }catch{}
+  try { if(typeof startFamilyDetails==='function')startFamilyDetails(visit,visible,resume&&prior.sent?.includes?.('quiz')); }catch{}
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
   const queue=new Map();
   let elapsed=0, shown=visible()?performance.now():null, opened=null, dropped=0, resultPending=false;
+  if(window.familyResumeQuiz)opened=Math.min(0,window.familyResumeQuiz.at-Date.now());
   const active=()=>elapsed+(shown===null?0:Math.max(0,performance.now()-shown));
   function save() {
     try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),edition,sent:[...sent],pending:[...queue.values()]})); } catch {}
@@ -96,7 +97,10 @@
     queue.set(entry.action,entry);
     void send(entry);
   }
-  try { window.familyAdvertising?.start(visit); } catch {}
+  try {
+    window.familyAdvertising?.start(visit);
+    if(window.familyResumeQuiz)window.familyAdvertising?.track('quiz');
+  }catch{}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',view,{once:true});
   else view();
 })();

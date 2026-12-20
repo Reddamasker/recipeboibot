@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {familyAdsConstants,familyAdsVersion,familyCampaign,familyClick} from '../src/family-web/direct.mjs';
+import {familyAdsConstants,familyAdsVersion,familyBehaviorVersion,familyCampaign,familyClick} from '../src/family-web/direct.mjs';
 import {setupFamilyAttribution,expireFamilyAttribution,linkFamilyVisit,recordFamilyConsent} from '../src/family-web/attribution.mjs';
 import {build,counterFrame} from '../src/family-web/build.mjs';
 import {familyEdition,familyEditions,familySearchId} from '../src/family-web/direct.mjs';
@@ -65,6 +65,27 @@ test('first consent expiry and withdrawal are independent of receipts and cannot
   }finally{db.close();}
 });
 
+test('recording permission is versioned separately from ad linking and revocable without a click',()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON; CREATE TABLE family_web_orders (id TEXT PRIMARY KEY);');
+  setupFamilyAttribution(db);
+  try{
+    const visit=randomUUID(),grant={visit,version:familyAdsVersion,allow:true,behavior:familyBehaviorVersion};
+    assert.equal(recordFamilyConsent(db,{...grant,behavior:'old'}),false);
+    assert.equal(recordFamilyConsent(db,{...grant,click:null}),false);
+    assert.equal(recordFamilyConsent(db,grant),true);
+    assert.equal(recordFamilyConsent(db,grant),true);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM family_behavior_consent').get().n,1);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM family_web_attribution').get().n,0);
+    assert.ok(recordFamilyConsent(db,{visit,version:grant.version,allow:false}));
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM family_behavior_consent').get().n,0);
+    assert.equal(recordFamilyConsent(db,grant),false);
+    assert.equal(recordFamilyConsent(db,{...grant,visit:randomUUID(),click:params}),true);
+    expireFamilyAttribution(db,Date.now()+31*86400000);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM family_behavior_consent').get().n,0);
+  }finally{db.close();}
+});
+
 function browser({query=search,internal=false,prior={},fail=false,hold=false}={}){
   const messages=[],requests=[],timers=[],storage={...prior},nodes={},docEvents={};
   let activeFrame,resolve;
@@ -91,12 +112,17 @@ function browser({query=search,internal=false,prior={},fail=false,hold=false}={}
 }
 
 test('anonymous traffic, payment returns, hidden views, refusals and internal devices never start the tag',async()=>{
-  for(const options of [{query:''},{query:search+'&return=private'},{internal:true}]){
+  for(const options of [{query:search+'&return=private'},{query:'?failed=1'},{internal:true}]){
     const b=browser(options);
     assert.equal(b.ads,undefined);
     assert.equal(b.requests.length,0);
     assert.equal(b.frame(),undefined);
   }
+  const direct=browser({query:''});
+  assert.equal(direct.frame(),undefined);
+  assert.equal(direct.requests.length,0);
+  await direct.click('[data-decline]');
+  assert.equal(direct.frame(),undefined);
   const b=browser();
   b.document.visibilityState='hidden';
   await b.click('[data-accept]');

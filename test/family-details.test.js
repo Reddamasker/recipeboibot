@@ -38,6 +38,31 @@ function order(db){
   db.prepare("INSERT INTO family_web_orders VALUES(?,'live',1234,34900,?,NULL,NULL,NULL,?,NULL)").run('hidden-order',at,JSON.stringify(payload));
   db.prepare("INSERT INTO family_order_editions VALUES('hidden-order','budget',?)").run(at);
 }
+test('pre-quiz filter counts measured visits once, including visits without advertising consent',t=>{
+  const db=fixture(t);
+  addEvent(db,'view');addEvent(db,'view',randomUUID());
+  const action=(n,key,ms=0)=>({...ev(n,0,'landing',key),ms});
+  const events=batch(action(1,'seen_offer'),action(2,'time_offer',2400),action(3,'compare'),
+    action(4,'compare'),action(5,'seen_comparison'),action(6,'faq_5'),action(7,'depth_95'),ev(8,7,'sample',[6,7]));
+  assert.equal(recordFamilyDetails(db,events,now),true);
+  assert.equal(recordFamilyDetails(db,{...events,attempt:2},now),true);
+  const r=read(db,'landing');
+  assert.equal(r.total,2);
+  assert.equal(r.visits[0].steps.length,8);
+  assert.equal(r.landingSince,new Date(now-30000).toISOString());
+  assert.deepEqual(r.landing,{measured:1,comparison:1,compare:1,sample:1,depth25:0,depth50:0,depth75:0,details:0,faq:1,price:1,bottom:1,errors:0});
+  assert.equal(read(db,'quiz').total,0);
+  assert.equal(read(db,'landing','&edition=budget').total,0);
+  for(const entry of [action(9,'https://private'),action(10,'faq_6'),action(11,'time_offer'),action(12,'compare',10),
+    action(13,'seen_offer',-1),{...action(14,'seen_offer'),step:2},action(15,{data:'secret'})])
+      assert.equal(recordFamilyDetails(db,batch(entry),now),false);
+  addEvent(db,'quiz',visit,'2026-12-19T21:00:02.000Z');
+  const next=read(db,'landing','&period=custom&from=2026-12-19&to=2026-12-19',now+86400000);
+  assert.equal(next.total,1);
+  assert.equal(next.landing.measured,0);
+  db.prepare("DELETE FROM product_analytics_metadata WHERE key='family_landing_since'").run();
+  assert.equal(read(db,'landing').landing,null);
+});
 test('family dates are inclusive Moscow days within the rolling window and never before launch',()=>{
   const time=Date.parse('2027-01-19T21:00:00Z');
   const range=query=>familyPeriod(new URLSearchParams(query),time);

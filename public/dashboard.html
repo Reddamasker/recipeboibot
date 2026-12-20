@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-dates-1"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-dates-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-landing-2" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -54,18 +54,18 @@
         <section id="family-insights" aria-labelledby="insights-title">
           <div class="family-heading"><h3 id="insights-title">Анкеты и заказы</h3><span id="fi-count"></span></div>
           <div id="fi-shortcuts">
-            <button type="button" data-fi="quiz">Анкеты</button><button type="button" data-fi="stopped">Прервались</button>
+            <button type="button" data-fi="landing">Не начали анкету</button><button type="button" data-fi="quiz">Анкеты</button><button type="button" data-fi="stopped">Прервались</button>
             <button type="button" data-fi="errors">Ошибки</button><button type="button" data-fi="unpaid">Без оплаты</button>
           </div>
           <select id="fi-filter" aria-label="Какие визиты или заказы показать">
-            <option value="quiz">Все начатые анкеты</option><option value="stopped">Прервались или возникли проблемы</option>
+            <option value="quiz">Все начатые анкеты</option><option value="landing">Не начали анкету</option><option value="stopped">Прервались или возникли проблемы</option>
             <option value="before">Без расчёта</option><option value="after">Расчёт без перехода к оплате</option>
             <option value="errors">Ошибки и ограничения</option><option value="closed">Закрытия и возвраты без оплаты</option>
             <option value="reason">Указали причину</option><option value="checkout">Переходы к оплате</option>
             <option value="all">Все визиты</option><option value="orders">Все заказы</option>
             <option value="unpaid">Неоплаченные заказы</option><option value="paid">Оплаченные заказы</option>
           </select>
-          <p id="fi-help"></p><p id="fi-status" role="status"></p><div id="fi-list"></div>
+          <p id="fi-help"></p><div id="fi-landing" hidden></div><p id="fi-status" role="status"></p><div id="fi-list"></div>
           <div id="fi-pages" hidden><button type="button" id="fi-prev">Назад</button><span id="fi-page"></span><button type="button" id="fi-next">Дальше</button></div>
         </section>
       </section>

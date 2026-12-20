@@ -57,6 +57,7 @@
     const countMeals=()=>state.counts.flat().filter(Boolean).length;
     const dialog=document.createElement('dialog');
     dialog.id='family-quiz';
+    dialog.className='ym-hide-content ym-disable-keys ym-disable-clickmap';
     dialog.setAttribute('aria-labelledby','fq-title');
     dialog.innerHTML=`<div class="fq-shell"><div class="fq-top"></div><div class="fq-body"></div><div class="fq-bottom"></div></div>`;
     document.body.append(dialog);

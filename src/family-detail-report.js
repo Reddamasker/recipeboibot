@@ -30,7 +30,8 @@ export function familyDetailsReport(db,params,now=Date.now()){
   const edition=Object.hasOwn(familyEditions,params.get('edition'))?params.get('edition'):null;
   const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_quiz_steps_since'").get()?.value;
   if(!since||since>range[1])return null;
-  const base={since,at,stores,page,pageSize};
+  const landingSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_landing_since'").get()?.value;
+  const base={since,landingSince:landingSince&&landingSince<=end?landingSince:null,at,stores,page,pageSize};
   if(['orders','unpaid','paid'].includes(filter)){
     const where=`${joins} WHERE ${visibleOrder} AND o.created_at BETWEEN ? AND ?
       ${edition?'AND e.edition=?':''} ${filter==='orders'?'':filter==='paid'?'AND o.paid_at IS NOT NULL':'AND o.paid_at IS NULL'}`;
@@ -61,6 +62,12 @@ export function familyDetailsReport(db,params,now=Date.now()){
     list.push({order:key('order',row.id),paid:row.paid_at,claimed:row.claimed_at});
     links.set(row.visit,list);
   }
+  // A visit crossing midnight must not appear as a non-starter on the day it began.
+  const horizon=[new Date(now-30*86400000).toISOString(),at];
+  const progressed=filter==='landing'?new Set(db.prepare(`SELECT visit FROM family_web_events
+    WHERE mode='live' AND action IN ('quiz','calculated','checkout','waiting','redirect') AND created_at BETWEEN ? AND ?
+    UNION SELECT visit FROM family_quiz_steps WHERE kind IN ('open','result','done','submit','created','change','returned','resume','pause','block','close','platform','terms_on','terms_off','breakdown','reason')
+    AND created_at BETWEEN ? AND ?`).all(...horizon,...horizon).map(row=>row.visit)):null;
   const eligible=summary.filter(r=>{
     if(internal.has(r.visit))return false;
     const a=new Set(r.actions.split(',')), linked=links.get(r.visit);
@@ -73,6 +80,7 @@ export function familyDetailsReport(db,params,now=Date.now()){
     const result=a.has('calculated')||a.has('result');
     r.inactive=elapsed;
     r.issue=failure;
+    if(filter==='landing')return a.has('view')&&!quiz&&!checkout&&!paid&&!progressed.has(r.visit);
     return ({all:true,quiz,stopped:!paid&&(quiz||checkout||failure)&&(elapsed||close||failure),
       before:quiz&&!result&&!checkout,after:result&&!checkout,checkout:!!checkout,
       errors:failure,reason:a.has('reason'),closed:close})[filter]===true;
@@ -88,7 +96,23 @@ export function familyDetailsReport(db,params,now=Date.now()){
     steps:details.all(r.visit,...range).map(({answer,...s})=>({...s,value:JSON.parse(answer)})),
     orders:links.get(r.visit)??[]
   }));
-  return {...base,visits,total:eligible.length};
+  let landing=null;
+  if(filter==='landing'&&base.landingSince){
+    const ids=new Set(eligible.map(v=>v.visit)),observed=new Map();
+    for(const row of db.prepare(`SELECT visit,kind,answer FROM family_quiz_steps
+      WHERE created_at BETWEEN ? AND ? AND kind IN ('landing','sample')`).iterate(...range)){
+      if(!ids.has(row.visit))continue;
+      if(!observed.has(row.visit))observed.set(row.visit,new Set());
+      observed.get(row.visit).add(row.kind==='sample'?'sample':JSON.parse(row.answer));
+    }
+    const sets=[...observed.values()].filter(s=>[...s].some(k=>k.startsWith('seen_')));
+    const count=(...keys)=>sets.filter(s=>keys.some(k=>s.has(k))).length;
+    landing={measured:sets.length,comparison:count('seen_comparison'),compare:count('compare'),sample:count('sample'),
+      depth25:count('depth_25'),depth50:count('depth_50'),depth75:count('depth_75'),
+      details:count('products','stores','month'),faq:count('faq_0','faq_1','faq_2','faq_3','faq_4','faq_5'),
+      price:count('faq_5'),bottom:count('depth_95'),errors:count('sample_error')};
+  }
+  return {...base,visits,total:eligible.length,landing};
 }
 
 // One owner-initiated read. Never confirm, retry, refund or change the invoice here.
