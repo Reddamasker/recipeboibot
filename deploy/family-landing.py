@@ -89,6 +89,8 @@ def assemble(mode, template, backend, headers):
     csp = ("default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; "
            "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
            "form-action 'self'; frame-ancestors 'none'" + ("; frame-src 'self'" if mode == 'live' else ''))
+    if mode == 'live':
+        csp = "default-src 'none'; script-src 'sha256-" + digest + "' https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru; child-src 'self' blob: https://mc.yandex.ru"
     require(headers['content-security-policy'] == csp, 'Unexpected script, CSP or advertising configuration')
     shell = original[:match.start()] + SLOT + original[match.end():]
     require(Contract(template).items == Contract(shell).items, 'Interactive markup changed. Use the full release.')
@@ -106,6 +108,15 @@ def locations(root, mode, release, csp):
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
     add_header X-Robots-Tag "noindex, nofollow" always;'''
+    policy = f'add_header Content-Security-Policy "{csp}" always;'
+    if mode == 'live':
+        digest = re.search(r"'sha256-[^']+'", csp).group()
+        restricted = (f"default-src 'none'; script-src {digest}; style-src 'unsafe-inline'; "
+                      "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
+                      "form-action 'self'; frame-ancestors 'none'; frame-src 'self'")
+        policy = f'''set $family_policy "{csp}";
+    if ($args ~* "(^|&)(return|failed)(=|&|$)") {{ set $family_policy "{restricted}"; }}
+    add_header Content-Security-Policy $family_policy always;'''
     page = f'''{common}
     limit_req zone=df_family_{mode} burst=89 nodelay;
     limit_req_status 429;
@@ -120,7 +131,7 @@ def locations(root, mode, release, csp):
     if_modified_since off;
     max_ranges 0;
     add_header Cache-Control no-store always;
-    add_header Content-Security-Policy "{csp}" always;
+    {policy}
     add_header X-Family-Release "{release}" always;'''
     return ''.join(f'location = {path} {{{page}\n}}\n' for path in PATHS) + f'''location ^~ {MEDIA} {{{common}
     alias {root}/media/;
@@ -161,6 +172,7 @@ def verify(host, port, tls, expected, release, csp):
             require(headers.get('content-type', '').startswith('image/'), 'Bad picture type')
     status, headers, body = request(host, port, PATHS[0]+'?return=1', tls, 'HEAD')
     require(status == 200 and not body and headers.get('x-family-release', '') == release, 'HEAD failed')
+    require('yandex' not in headers.get('content-security-policy', 'yandex'), 'Unexpected tag permission on return')
 
 
 def stage(mode, release, html, assets, csp, expected):
