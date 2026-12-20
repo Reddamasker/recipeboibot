@@ -951,7 +951,8 @@ function renderProductAnalytics(data) {
         container.lastElementChild.id='test-cashbox';
         if(location.hash==='#test-cashbox'&&!window.testCashboxFocused){
           window.testCashboxFocused=true;
-          requestAnimationFrame(()=>document.getElementById('test-cashbox')?.scrollIntoView());
+          $('.dashboard-details').open=true;
+          requestAnimationFrame(()=>document.getElementById('test-cashbox')?.scrollIntoView({block:'start'}));
         }
         table('Последние попытки оплаты',['Заказ, МСК','Попытка, МСК','Выдача','Что произошло','Видимое время','Ответ','Оплата заказа'],
           w.rows.map(r=>[date(r.placed),date(r.at),r.platform,outcome(r.events),seconds(r.ms),reason[r.events.answer]||(r.events.survey?'Нет ответа':'—'),r.paid?'Подтверждена':'Нет подтверждения']),
