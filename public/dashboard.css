@@ -32,6 +32,11 @@
 .family-heading,.family-filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .family-heading h2{font-size:22px;letter-spacing:-.6px}
 .family-filters select{max-width:100%;margin:0;font-size:13px;width:auto;min-width:0}
+#family-dates{display:grid;grid-template-columns:repeat(2,minmax(0,170px)) auto;gap:12px;align-items:end;justify-content:end;margin-top:12px}
+#family-dates label{display:grid;gap:5px;min-width:0;margin:0;color:#506659;font-size:13px}
+#family-dates input{min-width:0;max-width:100%;padding:8px;margin:0;font-size:16px}
+#family-dates :is(input,button){min-height:44px}
+#family-dates button{font-size:14px}
 #family-date{font-size:13px;margin:10px 0 16px}
 #family-spend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 #family-spend>div{background:var(--soft);border-radius:11px;padding:14px;color:var(--green);font-size:13px}
@@ -48,7 +53,9 @@
 @media(max-width:600px){
   #family-report{padding:16px 13px}
   .family-filters{width:100%;gap:8px;display:grid;grid-template-columns:1fr}
-  .family-filters select{width:100%;font-size:15px}
+  .family-filters select{width:100%;font-size:16px;min-height:44px}
+  #family-dates{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #family-dates button{grid-column:1/-1}
   #family-spend{gap:6px;grid-template-columns:1fr 1fr}
   #family-spend>div{padding:10px 11px;font-size:12px}
   #family-spend strong{font-size:19px}
@@ -57,6 +64,7 @@
   #family-report :is(th,td){font-size:13px;padding:10px 2px}
 }
 
+@media(max-width:370px){#family-dates{grid-template-columns:minmax(0,1fr)}}
 #family-insights{border-top:1px solid var(--line);margin-top:22px;padding-top:24px;scroll-margin-top:78px;overflow-wrap:anywhere;line-height:1.45}
 #family-insights h3{margin:0;font-size:21px;letter-spacing:-.4px}
 #fi-count{color:#516a59;font-size:14px;font-variant-numeric:tabular-nums}

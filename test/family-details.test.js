@@ -9,6 +9,7 @@ import {recordFamilyDetails,setupFamilyDetails,purgeFamilyDetails,familyFormSent
 Object.assign(process.env,{PAYMENT_TAX:'none',ROBOKASSA_TEST:'false',ROBOKASSA_MERCHANT_LOGIN:'fake',ROBOKASSA_PASSWORD1:'fakep1',
   ROBOKASSA_PASSWORD2:'fakep2',ROBOKASSA_HASH_ALGORITHM:'md5',TELEGRAM_POLLING:'false'});
 const {familyDetailsReport,parseFamilyStatus,inspectFamilyPayment}=await import('../src/family-detail-report.js');
+const {familyPeriod,familyLinkReport,setupFamilyLinks,countFamilyLink}=await import('../src/family-link-stats.js');
 const {familyEditions}=await import('../src/family-web/direct.mjs');
 const now=Date.parse('2026-12-19T13:00:00Z');
 const at=new Date(now).toISOString();
@@ -22,10 +23,10 @@ function fixture(t){
     CREATE TABLE family_web_max_orders(order_id,owner_hash,internal);
     CREATE TABLE family_web_attribution(visit,campaign_id,ad_id);
     CREATE TABLE family_order_attribution(order_id,visit);
-    CREATE TABLE family_order_editions(order_id,edition);
     CREATE TABLE users(id,telegram_id);
     CREATE TABLE product_analytics_metadata(key PRIMARY KEY,value);`);
   setupFamilyDetails(db,now-30000);
+  setupFamilyLinks(db,now-30000);
   return db;
 }
 const ev=(seq,step,kind,value=null)=>({seq,step,kind,value,ms:1200,ago:100});
@@ -35,8 +36,60 @@ const addEvent=(db,action,v=visit,date=since)=>db.prepare("INSERT INTO family_we
 function order(db){
   const payload={adults:2,kids:1,state:{shops:[1],store:1,limit:8000,style:'quick',devices:['oven'],excluded:['secret'],home:{private:22},counts:Array(7).fill([0,2,3])}};
   db.prepare("INSERT INTO family_web_orders VALUES(?,'live',1234,34900,?,NULL,NULL,NULL,?,NULL)").run('hidden-order',at,JSON.stringify(payload));
-  db.exec("INSERT INTO family_order_editions VALUES('hidden-order','budget')");
+  db.prepare("INSERT INTO family_order_editions VALUES('hidden-order','budget',?)").run(at);
 }
+test('family dates are inclusive Moscow days within the rolling window and never before launch',()=>{
+  const time=Date.parse('2027-01-19T21:00:00Z');
+  const range=query=>familyPeriod(new URLSearchParams(query),time);
+  assert.equal(range('').from,'2026-12-22');
+  assert.equal(range('period=today').from,'2027-01-20');
+  assert.equal(range('period=custom&from=2026-12-22&to=2027-01-20').end,new Date(time).toISOString());
+  const one=range('period=custom&from=2026-12-31&to=2026-12-31');
+  assert.equal(one.start,'2026-12-30T21:00:00.000Z');
+  assert.equal(one.end,'2026-12-31T20:59:59.999Z');
+  for(const query of ['period=custom','period=custom&from=2026-12-22','period=custom&from=2026-12-21&to=2026-12-22',
+    'period=custom&from=2026-12-31&to=2026-12-30','period=custom&from=2026-12-32&to=2027-01-02',
+    'period=custom&from=2027-01-19&to=2027-01-21','period=today&from=2026-12-22','period=run&period=today',
+    'period=custom&from=2026-12-22&to=2026-12-22&to=2027-01-01','period=other']){
+    assert.throws(()=>range(query),{status:400});
+  }
+  assert.throws(()=>familyPeriod(new URLSearchParams('period=custom&from=2026-12-18&to=2026-12-19'),now),{status:400});
+});
+test('a past day filters visits, answers, links and created orders together and retains later payment status',t=>{
+  const db=fixture(t),time=now+86400000;
+  const query='&period=custom&from=2026-12-19&to=2026-12-19';
+  const summary=()=>familyLinkReport(db,new URLSearchParams(query),time);
+  const midnight='2026-12-19T21:00:00.000Z';
+  addEvent(db,'quiz');
+  addEvent(db,'calculated',visit,'2026-12-19T20:59:59.999Z');
+  addEvent(db,'checkout',visit,midnight);
+  addEvent(db,'quiz',randomUUID(),midnight);
+  countFamilyLink(db,'budget','quiz',now);
+  countFamilyLink(db,'list','quiz',Date.parse(midnight));
+  assert.ok(recordFamilyDetails(db,batch(ev(1,1,'open')),now));
+  assert.ok(recordFamilyDetails(db,batch(ev(2,1,'close')),time));
+  order(db);
+  db.prepare('UPDATE family_web_orders SET paid_at=?').run(midnight);
+  db.prepare("INSERT INTO family_web_orders VALUES('later','live',1235,34900,?,NULL,NULL,NULL,'{}',NULL)").run(midnight);
+  const f=summary();
+  assert.equal(f.site.quiz,1);
+  assert.equal(f.site.calculated,1);
+  assert.equal(f.site.checkout,0);
+  assert.equal(f.byEdition.list.quiz,0);
+  assert.equal(f.tagged.quiz,1);
+  assert.equal(f.site.orders,1);
+  assert.equal(f.tagged.paid,1);
+  assert.equal(f.site.kopecks,34900);
+  assert.equal(read(db,'paid',query,time).total,1);
+  assert.equal(read(db,'unpaid',query,time).total,0);
+  const details=read(db,'quiz',query,time);
+  assert.equal(details.total,1);
+  assert.deepEqual(details.visits[0].events.map(e=>e.action),['quiz','calculated']);
+  assert.deepEqual(details.visits[0].steps.map(s=>s.kind),['open']);
+  assert.equal(read(db,'quiz','&period=today',time).total,2);
+  assert.equal(read(db,'orders','',time).total,2);
+  assert.equal(familyLinkReport(db,new URLSearchParams('period=custom&from=2026-12-19&to=2026-12-20'),time).site.quiz,2);
+});
 test('first-party details accept only bounded typed values, no products, identifiers or payment claims',t=>{
   const db=fixture(t);
   const event=ev(1,1,'done',[2,2]);

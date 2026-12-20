@@ -16,7 +16,6 @@ const errors=['error','store_error','menu_error','checkout_error','prices_error'
   'menu_conflict','unpriced','block','no_key','storage_error','checkout_rejected','checkout_network',
   'checkout_unavailable','checkout_limit','checkout_invalid','checkout_timeout','timeout'];
 const pageSize=15;
-const dateRange=(period,now)=>[new Date(familyPeriod(period,now).from+'T00:00:00+03:00').toISOString(),new Date(now).toISOString()];
 function card(o,now){
   return {key:key('order',o.id),at:o.created_at,amount:o.amount_kopeks,paid:o.paid_at,issued:o.issued_at,
     claimed:o.claimed_at,platform:o.is_max?'max':'telegram',edition:o.edition,basket:o.basket,
@@ -24,13 +23,14 @@ function card(o,now){
     visit:o.visit?key('visit',o.visit):null};
 }
 export function familyDetailsReport(db,params,now=Date.now()){
-  const range=dateRange(params.get('period'),now);
+  const {start,end}=familyPeriod(params,now);
+  const range=[start,end],at=new Date(now).toISOString();
   const filter=params.get('filter')||'quiz';
   const page=Math.min(100000,Math.max(0,Math.trunc(Number(params.get('page'))||0)));
   const edition=Object.hasOwn(familyEditions,params.get('edition'))?params.get('edition'):null;
   const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_quiz_steps_since'").get()?.value;
   if(!since||since>range[1])return null;
-  const base={since,at:range[1],stores,page,pageSize};
+  const base={since,at,stores,page,pageSize};
   if(['orders','unpaid','paid'].includes(filter)){
     const where=`${joins} WHERE ${visibleOrder} AND o.created_at BETWEEN ? AND ?
       ${edition?'AND e.edition=?':''} ${filter==='orders'?'':filter==='paid'?'AND o.paid_at IS NOT NULL':'AND o.paid_at IS NULL'}`;
@@ -55,7 +55,7 @@ export function familyDetailsReport(db,params,now=Date.now()){
   const links=new Map(),internal=new Set();
   for(const row of db.prepare(`SELECT a.visit,o.id,o.paid_at,o.claimed_at,CASE WHEN ${visibleOrder} THEN 1 ELSE 0 END allowed
     ${joins} WHERE a.visit IS NOT NULL AND o.created_at>=? AND o.created_at<=? ORDER BY o.created_at`)
-    .all(...analyticsExcludedIds,new Date(now-30*86400000).toISOString(),range[1])){
+    .all(...analyticsExcludedIds,new Date(now-30*86400000).toISOString(),at)){
     if(!row.allowed){internal.add(row.visit);continue;}
     const list=links.get(row.visit)??[];
     list.push({order:key('order',row.id),paid:row.paid_at,claimed:row.claimed_at});
@@ -103,8 +103,9 @@ export function parseFamilyStatus(xml){
 }
 export async function inspectFamilyPayment(db,token,now=Date.now(),transport=fetch){
   if(typeof token!=='string'||!/^[a-f0-9]{16}$/.test(token))return null;
+  const {start,end}=familyPeriod('run',now);
   const row=db.prepare(`SELECT o.id,o.inv_id,o.paid_at ${joins} WHERE ${visibleOrder} AND o.created_at BETWEEN ? AND ?`)
-    .all(...analyticsExcludedIds,...dateRange('run',now)).find(o=>key('order',o.id)===token);
+    .all(...analyticsExcludedIds,start,end).find(o=>key('order',o.id)===token);
   if(!row)return null;
   if(row.paid_at)return {status:'success'};
   try{

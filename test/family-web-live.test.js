@@ -195,6 +195,11 @@ test('family campaign report requires owner login, never calls MAX or reports un
   try {
     const url='http://127.0.0.1:'+server.address().port+'/api/dashboard/';
     const headers={cookie:'funnel_session='+openDashboardSession(createDashboardPassword())};
+    for(const path of ['funnel?campaign=ya-family-menu-202612&','family-details?','family-spend?']){
+      const request=url+path+'period=custom&from=2026-12-19&to=2026-12-18';
+      assert.equal((await fetch(request)).status,401);
+      assert.equal((await fetch(request,{headers})).status,400);
+    }
     for(const path of ['funnel?campaign=ya-family-menu-202612','family-spend?period=today']){
       assert.equal((await fetch(url+path)).status,401);
       const r=await fetch(url+path,{headers});assert.equal(r.status,200);
