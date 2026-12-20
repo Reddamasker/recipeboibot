@@ -45,6 +45,7 @@
   }
   pay.addEventListener('cancel',e=>{e.preventDefault();close();});
   const back=['Вернуться на сайт',close];
+  const testBox=params=>startTestCashbox(params,{request,panel,pay,back,resume,track,validOrder});
   function fail(id) {
     track('status_error');
     track('error');
@@ -92,7 +93,7 @@
         detail('failed_return');
         track('cancel');
         panel('Оплата не завершена','Меню пока не передано в бот. Если деньги списались, проверьте статус. Повторно платить не нужно.',
-          [['Вернуться к оплате',()=>{detail('retry_pay');return local?resume(id,false,true):location.assign('/payment/start/'+id);}],['Проверить статус',()=>resume(id)],back]);
+          [['Вернуться к оплате',()=>{detail('retry_pay');return local?resume(id,false,true):sandbox?testBox(params):location.assign('/payment/start/'+id);}],['Проверить статус',()=>resume(id)],back]);
         detail('ask',pay.querySelector('.inside'));
         return;
       }
@@ -155,7 +156,8 @@
           stage='checkout_invalid';
           if((live||sandbox)&&order.status==='pending') {
             if(order.paymentUrl!==location.origin+'/payment/start/'+order.id)throw Error('Неверный адрес кассы');
-            location.assign(order.paymentUrl);
+            if(sandbox)setTimeout(()=>testBox({id:order.id,checkoutKey:key}),0);
+            else location.assign(order.paymentUrl);
             return;
           }
           if(!local&&order.status==='pending')throw Error('Нет кассы');

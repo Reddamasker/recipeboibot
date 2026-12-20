@@ -89,6 +89,9 @@ def assemble(mode, template, backend, headers):
     csp = ("default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; "
            "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
            "form-action 'self'; frame-ancestors 'none'" + ("; frame-src 'self'" if mode == 'live' else ''))
+    if mode == 'test' and 'startTestCashbox' in script:
+        csp = csp.replace("'; style-src", "' https://recipeboibot-test.89-223-123-75.sslip.io/api/family-menu/widget.js; style-src")
+        csp = csp.replace("form-action 'self'", "form-action 'self' https://auth.robokassa.ru") + "; frame-src https://auth.robokassa.ru"
     if mode == 'live':
         csp = "default-src 'none'; script-src 'sha256-" + digest + "' https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru; child-src 'self' blob: https://mc.yandex.ru"
     require(headers['content-security-policy'] == csp, 'Unexpected script, CSP or advertising configuration')

@@ -108,6 +108,11 @@ function browserOrder(id, key) {
   return row;
 }
 
+export function verifyTestFamilyOrder(id,key) {
+  if(familyCheckoutMode()!=='test')throw error('Заказ не найден',404);
+  browserOrder(id,key);
+}
+
 const expired = (row, at) => row.paid_at
   ? Date.parse(row.expires_at) <= at.getTime() : Date.parse(row.created_at) + DAY <= at.getTime();
 

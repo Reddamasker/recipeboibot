@@ -43,6 +43,12 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.equal((await route('/family-menu/',null,{host:'localhost'})).status,404);
   const page=await route('/family-menu/'),terms=await route('/family-menu/terms');
   assert.equal(page.status,200);
+  assert.equal((await route('/api/family-menu/widget',{})).status,404);
+  assert.equal((await route('/api/family-menu/widget-event',{})).status,404);
+  assert.equal((await route('/api/family-menu/widget.js')).status,404);
+  assert.doesNotMatch(page.headers['content-security-policy'],/robokassa|widget\.js/);
+  assert.doesNotMatch(page.text,/Robokassa\.StartPayment|#cashbox-bar|\/api\/family-menu\/widget-event/);
+  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='family_test_widget'").get().n,0);
   const [markup,script]=page.text.split('<script>');
   assert.ok(markup.includes('349 ₽ за 30 дней'));
   assert.ok(!/тестов|без списания|\{\{/i.test(markup));
