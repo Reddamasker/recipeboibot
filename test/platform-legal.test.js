@@ -49,6 +49,19 @@ test('shared terms and policy keep both messenger destinations and navigable pub
   }
 });
 
+test('privacy distinguishes the first-party visit log, optional Yandex analytics and confirmed payment', () => {
+  const page = fs.readFileSync('public/privacy.html', 'utf8');
+  const section = page.split('id="family-analytics"')[1].split('</section>')[0];
+  assert.match(section, /В этих итогах нет номеров визитов и рекламных кликов/);
+  assert.match(section, /href="#family-steps">журнал действий на сайте<\/a> работают и без Метрики/);
+  assert.match(section, /Если вы ничего не выбрали, Метрика на этой странице не запускается/);
+  assert.match(section, /отдельное согласие[\s\S]*поручить их обработку ООО «ЯНДЕКС»/);
+  assert.match(section, /30 минут после согласия[\s\S]*После подтверждения платежа сервер[\s\S]*Возврат на сайт сам по себе не подтверждает оплату/);
+  assert.match(section, /Как отозвать согласие[\s\S]*Отключить аналитику[\s\S]*mailto:/);
+  assert.match(page, /href="\/my-recipes\/"[\s\S]*автоматически загружаться Яндекс Метрика с Вебвизором[\s\S]*Metricool/);
+  assert.doesNotMatch(page, /<(?:script|iframe|img)\b|mc\.yandex\./i);
+});
+
 test('one-off family contract is separate from auto-renewal and optional campaign consent', () => {
   const offer = fs.readFileSync('public/offer.html', 'utf8');
   const privacy = fs.readFileSync('public/privacy.html', 'utf8');
