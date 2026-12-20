@@ -51,7 +51,10 @@ def request(host, port, path, tls=False, method='GET'):
     try:
         conn.request(method, path, headers={'Host': host, 'Accept-Encoding': 'identity'})
         res = conn.getresponse()
-        return res.status, {k.lower(): v for k, v in res.getheaders()}, res.read()
+        headers = {k.lower(): v for k, v in res.getheaders()}
+        # The test vhost also appends its own noindex to upstream responses.
+        headers['x-robots-tag'] = ', '.join(res.headers.get_all('X-Robots-Tag', []))
+        return res.status, headers, res.read()
     finally:
         conn.close()
 
@@ -151,7 +154,7 @@ def verify(host, port, tls, expected, release, csp):
         require(status == 200 and sha(body) == digest, f'{host}:{port}{path} returned {status} or wrong bytes')
         if path in PATHS:
             require(headers.get('x-family-release', '') == release and headers.get('content-security-policy') == csp
-                    and headers.get('cache-control') == 'no-store' and headers.get('x-robots-tag') == 'noindex, nofollow'
+                    and headers.get('cache-control') == 'no-store' and {'noindex', 'nofollow'} <= {s.strip() for s in headers.get('x-robots-tag', '').split(',')}
                     and headers.get('referrer-policy') == 'no-referrer' and headers.get('x-content-type-options') == 'nosniff'
                     and headers.get('content-type', '').startswith('text/html'), 'Page header mismatch')
         else:
