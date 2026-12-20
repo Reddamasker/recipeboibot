@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
+import { linkOrderClick } from './family-web/order-clicks.mjs';
 import { setupFamilyAttribution, linkFamilyVisit } from './family-web/attribution.mjs';
 import { setupFamilyLinks, recordOrderEdition } from './family-link-stats.js';
 import { recordFamilyBasket } from './family-details.js';
@@ -117,7 +118,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, edition, basketCost} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, edition, basketCost} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -159,7 +160,10 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
         try { recordOrderEdition(db,id,edition,at); }
         catch { console.warn('family_order_edition_failed'); }
       }
-      if (live && adVisit) {
+      if (live && orderClick) {
+        try { linkOrderClick(db,id,orderClick,edition,at); }
+        catch { console.warn('family_order_click_failed'); }
+      } else if (live && adVisit) {
         try { linkFamilyVisit(db,id,adVisit,at); }
         catch { console.warn('family_attribution_link_failed'); } // Never block a purchase on measurement.
       }

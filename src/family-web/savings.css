@@ -13,6 +13,14 @@ body:has(dialog[open]){overflow:hidden}
 #family-ads div{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 #family-ads button{flex:1;min-width:94px;min-height:42px;padding:8px;border:1px solid var(--line);background:var(--paper);color:var(--deep);font-weight:600;border-radius:12px}
 #family-ads-note:empty{display:none}
+#family-order-note{max-width:480px;margin:12px 0 0;color:var(--muted);font:13px/1.5 Inter,Arial,sans-serif}
+#family-order-note a,#family-order-off,#family-recording summary{color:var(--deep);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#family-order-off{display:inline;padding:5px 0;border:0;background:none;font:inherit;text-align:inherit}
+#family-order-status:not(:empty){display:block}
+#family-recording{max-width:min(100%,480px);font-size:14px}
+#family-recording summary{padding:9px 0;font:inherit}
+#family-recording #family-ads{margin-top:5px}
+#family-recording button{cursor:pointer}
 a{color:inherit;text-decoration:none}
 button,select{cursor:pointer;background:none;color:inherit;font:inherit;border:0;padding:0}
 button:disabled{opacity:.35;cursor:default}

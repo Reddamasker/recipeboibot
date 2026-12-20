@@ -339,6 +339,45 @@ class FamilyPayment(unittest.TestCase):
     def select(self):
         return s.select_family(self.db, ['internal'], '321', NOW)
 
+    def test_checkout_source_without_visit_or_recorder(self):
+        self.db.executescript("""
+            CREATE TABLE tg.family_order_clicks(order_id PRIMARY KEY,yclid,campaign_id,ad_id,basis,created_at);
+            DELETE FROM tg.family_order_attribution;
+            DELETE FROM tg.family_web_attribution;
+        """)
+        self.db.execute("INSERT INTO tg.family_order_clicks VALUES('local-order-id',?,'717740041','1930174373516323420',?,?)",
+                        (self.yclid, s.ORDER_SOURCE, s.iso(NOW-1600)))
+        def select():
+            return s.select_family(self.db, ['internal'], '717740041', NOW)
+        events = select()
+        self.assertEqual(list(events.values()), [(self.yclid, NOW-900)])
+        self.assertEqual(self.select(), {})
+        body = s.multipart(list(events.values()),family=True)[0].decode()
+        self.assertIn(self.yclid + ',dishfinder_family_paid,'+str(NOW-900)+',349.00,RUB', body)
+        self.assertNotIn('local-order-id',body)
+        self.assertNotIn('717740041',body)
+        out = s.ledger(':memory:')
+        self.addCleanup(out.close)
+        api = Fake()
+        for i in range(2):
+            s.deliver(out, api, select(), NOW+i, prefix='DFFamily')
+        self.assertEqual(api.posts,1)
+        for sql in ["UPDATE tg.family_order_clicks SET basis='old'",
+                    "UPDATE tg.family_order_clicks SET ad_id='1'",
+                    "UPDATE tg.family_order_clicks SET campaign_id='321'",
+                    "UPDATE tg.family_order_clicks SET created_at='2020-01-01'",
+                    "UPDATE tg.family_web_orders SET paid_at=NULL",
+                    "UPDATE tg.family_web_orders SET confirmation_hash=NULL",
+                    "UPDATE tg.family_web_orders SET user_id=11,claimed_at=paid_at",
+                    "INSERT INTO tg.family_web_max_orders VALUES('local-order-id','hash',1)",
+                    "DELETE FROM tg.family_order_clicks"]:
+            with self.subTest(sql=sql):
+                self.db.execute('SAVEPOINT check_link')
+                self.db.execute(sql)
+                self.assertEqual(select(), {})
+                self.db.execute('ROLLBACK TO check_link')
+                self.db.execute('RELEASE check_link')
+
     def test_paid_independent_of_bot_delivery_and_receipt_stays_local(self):
         events = self.select()
         self.assertEqual(list(events.values()), [(self.yclid, NOW-900)])

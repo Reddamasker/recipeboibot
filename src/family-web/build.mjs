@@ -42,13 +42,14 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
     .replace('{{ads}}',ads?text('consent.html'):'')
     .replace('{{legal}}',online?'<a href="/family-menu/terms">Условия доступа</a><a href="/privacy.html">Конфиденциальность</a>'+
-      (ads?'<button type="button" class="link" hidden id="family-ads-off">Отключить аналитику</button><span id="family-ads-note" role="status"></span>':''):'')
+      (ads?text('recording.html')+'<button type="button" class="link" hidden id="family-ads-off">Отключить аналитику страницы</button><span id="family-ads-note" role="status"></span>':''):'')
     .replace(/\{\{asset:([\w-]+)\}\}/g,(_,name)=>asset(files[name]||'assets/'+name+'.webp'));
   const scripts=[text('../../public/family-menu-data.js'),text('../../public/family-menu-engine.js'),
     'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
     text('../../public/family-store-marks.js'),text('marks.js'),online?text('../../public/family-savings.js')+'\n'+text('savings.js'):text('page.js'),
-    ads?'try {\n'+familyAdsConstants()+text('public-meter.js')+'\n'+text('ads.js')+'\n} catch {}':'',
-    live?familyEditionScript()+'\n'+text('behavior.js')+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
+    live?familyEditionScript():'',
+    ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\n} catch {}':'',
+    live?text('behavior.js')+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');
   return page.replace('{{script}}',()=>ads?"if(window.top===window.self){\n"+scripts+"\n}":scripts);
 }

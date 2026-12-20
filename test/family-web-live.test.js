@@ -284,3 +284,56 @@ test('a live comparison is rebuilt on the server, not trusted from the anonymous
   assert.equal(row.paid_at,null);
   assert.deepEqual(JSON.parse(row.payload_json).bundle,JSON.parse(JSON.stringify(planner.pack(report))));
 });
+
+test('checkout binds a fresh click without a visit, reports only totals and respects withdrawal',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const {expireOrderClicks,orderClickBasis}=await import('../src/family-web/order-clicks.mjs');
+  const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+    checkoutKey:randomBytes(32).toString('hex'),edition:'budget',basketCost:E.basket(state).cost};
+  const link={key:randomUUID(),yclid:'999000111000111000111',campaign_id:'717740041',ad_id:'1930174373516323420'};
+  const pay='/api/family-menu/checkout',off='/api/family-menu/attribution';
+  const create=(orderClick,checkoutKey=randomBytes(32).toString('hex'))=>route(pay,{...order,orderClick,checkoutKey});
+  const read=id=>db.prepare('SELECT * FROM family_order_clicks WHERE order_id=?').get(id);
+  const result=await create(link,order.checkoutKey);
+  assert.equal(result.status,200);
+  const id=result.data.id;
+  assert.equal(read(id).yclid,link.yclid);
+  assert.equal(read(id).basis,orderClickBasis);
+  assert.notEqual(read(id).removal_hash,link.key);
+  assert.equal((await create({...link,yclid:'1'},order.checkoutKey)).data.id,id);
+  assert.equal(read(id).yclid,link.yclid);
+  assert.equal(db.prepare('SELECT * FROM family_order_attribution WHERE order_id=?').get(id),undefined);
+  const report=()=>familyLinkReport(db,'today',Date.now()+1000);
+  assert.deepEqual(report().orderClicks.all,{orders:1,paid:0});
+  assert.deepEqual(report().orderClicks.budget,{orders:1,paid:0});
+  assert.deepEqual(report().orderClicks.list,{orders:0,paid:0});
+  const payload=db.prepare('SELECT payload_json FROM family_web_orders WHERE id=?').get(id).payload_json;
+  assert.doesNotMatch(JSON.stringify([result,report(),payload]),/yclid|999000111000111000111|removal_hash|1930174373516323420/);
+  for(const change of [{ad_id:'1'},{ad_id:undefined},{campaign_id:'321'},{key:'secret'},{yclid:'0'},{yclid:'1'.repeat(129)},{extra:'secret'}]){
+    const response=await create({...link,...change});
+    assert.equal(response.status,200);
+    assert.equal(read(response.data.id),undefined);
+  }
+  assert.equal((await route(off,{orderOptOut:link.key},{origin:'https://other.invalid'})).status,403);
+  assert.equal((await route(off,{orderOptOut:link.key,extra:1})).status,400);
+  assert.equal((await route(off,{orderOptOut:'bad'})).status,400);
+  assert.equal(read(id).yclid,link.yclid);
+  for(let i=0;i<2;i++)assert.equal((await route(off,{orderOptOut:link.key})).status,200);
+  assert.equal(read(id),undefined);
+  assert.equal(read((await create(link)).data.id),undefined);
+  assert.equal((await create({...link,key:randomUUID()},order.checkoutKey)).data.id,id);
+  assert.equal(read(id),undefined);
+  assert.equal(report().orderClicks.all.orders,0);
+  assert.equal((await route('/api/family-menu/status',{id,checkoutKey:order.checkoutKey})).status,200);
+  const pending=(await create({...link,key:randomUUID()})).data.id;
+  const paid=(await create({...link,key:randomUUID()})).data.id;
+  db.prepare('UPDATE family_web_orders SET paid_at=created_at WHERE id=?').run(paid);
+  assert.equal(report().orderClicks.all.paid,1);
+  expireOrderClicks(db,Date.now()+86400000);
+  assert.equal(read(pending),undefined);
+  assert.ok(read(paid));
+  expireOrderClicks(db,Date.now()+21*86400000);
+  assert.equal(read(paid),undefined);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM family_order_click_blocks').get().n,0);
+});

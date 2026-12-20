@@ -6,9 +6,15 @@
   const storage='family-ads-permissions-1';
   const visible=()=>document.visibilityState==='visible';
   const box=document.querySelector('#family-ads');
+  const settings=document.querySelector('#family-recording');
   const disable=document.querySelector('#family-ads-off');
+  const showChoice=open=>{
+    box.hidden=!open;
+    if(settings){settings.hidden=!open;if(!open)settings.open=false;}
+  };
   const note=document.querySelector('#family-ads-note');
   const consentKey=storage+'-latest-'+familyBehaviorVersion;
+  const declinedKey=storage+'-recording-declined';
   let visits=[],active,frame,connected=false,visit,started=false,requesting=false,revision=0;
   const events=new Set();
   const query=new URLSearchParams(location.search);
@@ -46,12 +52,12 @@
   disable.addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || disable.disabled)return;
     meter?.withdraw();
-    remove();box.hidden=true;
-    try{sessionStorage.setItem(storage+'-declined',visit);}catch{}
+    remove();showChoice(false);
+    try{sessionStorage.setItem(declinedKey,visit);}catch{}
     disable.disabled=true;
     const completed=await Promise.all(visits.map(v=>post(v,false)));
     visits=visits.filter((_,i)=>!completed[i]);persist();
-    note.textContent=visits.length?'Повторите отключение при доступном интернете или напишите нам по адресу из политики.':'Рекламная аналитика отключена.';
+    note.textContent=visits.length?'Повторите отключение при доступном интернете или напишите нам по адресу из политики.':'Метрика и запись действий отключены.';
     disable.disabled=false;
     if(meter?.started&&!visits.length)location.reload();
   });
@@ -82,10 +88,9 @@
   try { if(Number(localStorage.getItem('recipe-landing-internal-until'))>Date.now())return; }catch{}
   if(typeof familyPublicMeter==='function')meter=familyPublicMeter(click);
   const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
-  const host=box.parentNode, after=box.nextSibling, declinedKey=storage+'-declined';
   const record=action=>{try { window.familyTrack?.(action); } catch {}};
   const checkNotice=()=>{
-    if(!visit || box.hidden || !visible() || !box.getClientRects?.().length)return;
+    if(!visit || box.hidden || (settings&&!settings.open) || !visible() || !box.getClientRects?.().length)return;
     const dialog=document.querySelector('dialog[open]');
     if(dialog?.open && !dialog.contains(box))return;
     const rect=box.getBoundingClientRect();
@@ -95,6 +100,7 @@
   };
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(checkNotice,{threshold:[0,0.5,1]}):null;
   const schedule=()=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(checkNotice);};
+  settings?.addEventListener('toggle',schedule);
   window.familyAdvertising={
     fresh:!!click&&!reload&&!window.familyResumeQuiz,
     openForm:()=>meter?.openForm()||false,
@@ -105,18 +111,15 @@
           if(sessionStorage.getItem(consentKey)===visit){active=visit;mount();return;}
         }catch{}
       }
-      try { if(sessionStorage.getItem(declinedKey)===visit)return; } catch {}
+      try { if(sessionStorage.getItem(declinedKey)===visit||sessionStorage.getItem(storage+'-declined'))return; } catch {}
       if(visits.length<10){
-        box.hidden=false;
+        showChoice(true);
         observer?.observe(box);
         schedule();
       }
     },
-    place(parent){
-      if(parent)parent.prepend(box);
-      else if(box.parentNode!==host)host.insertBefore(box,after);
-      schedule();
-    },
+    // The recorder is never offered inside a form.
+    place(){},
     visit:()=>click?active||undefined:undefined,
     track(action){
       if((active||requesting) && visible() && ['quiz','calculated','checkout'].includes(action)){events.add(action);flush();}
@@ -125,7 +128,7 @@
   box.querySelector('[data-decline]').addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || box.hidden)return;
     record('notice_shown');record('notice_declined');
-    box.hidden=true;
+    showChoice(false);
     try {sessionStorage.setItem(declinedKey,visit);}catch{}
     // A previous attempt may have reached the server despite a lost response.
     if(visits.includes(visit) && await post(visit,false)){
@@ -135,7 +138,7 @@
   box.querySelector('[data-accept]').addEventListener('click',async e=>{
     if(!e.isTrusted || !visible() || box.hidden || !uuid.test(visit))return;
     record('notice_shown');
-    box.hidden=true;
+    showChoice(false);
     if(!visits.includes(visit))visits.push(visit);
     persist();requesting=true;
     if(document.querySelector('#family-quiz')?.open)events.add('quiz');
@@ -151,7 +154,8 @@
       events.clear();
       record('notice_failed');
       box.querySelector('[role=status]').textContent='Не удалось подтвердить согласие. Можно повторить или продолжить без Метрики.';
-      box.hidden=false;
+      showChoice(true);
+      if(settings)settings.open=true;
       schedule();
     }
   });

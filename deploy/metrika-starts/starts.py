@@ -20,6 +20,7 @@ GOAL = 734344454
 TARGET = "dishfinder_first_bot_start"
 FAMILY_TARGET = "dishfinder_family_paid"
 FAMILY_CONSENT = "family-ads-20261218-v1"
+ORDER_SOURCE = "family-order-interest-20261220-v1"
 CAMPAIGN = "717607138"
 SLUG = "ya-my-recipes-202612"
 UTM = "my_recipes_search_202612"
@@ -132,7 +133,7 @@ def select_starts(db, excluded, since, now):
 
 
 def select_family(db, excluded, campaign, now):
-    """Only live signed receipts tied to an opted-in click for this campaign.
+    """Only live signed receipts with a validated order source or a legacy opt-in.
     No user, receipt, menu, bot or order identifier leaves the local machine.
     The order hash is local so two genuine separate purchases are distinguishable.
     """
@@ -141,14 +142,32 @@ def select_family(db, excluded, campaign, now):
     if not excluded or not all(isinstance(item, str) and item for item in excluded):
         raise ValueError("missing internal exclusions")
     markers = ",".join("?" for _ in excluded)
+    # The uploader also works during a rolling release or rollback against the
+    # previous database. Never infer a new source from historical order data.
+    has_orders = db.execute("SELECT 1 FROM tg.sqlite_master WHERE type='table' AND name='family_order_clicks'").fetchone()
+    extra = ""
+    args = [FAMILY_CONSENT]
+    if has_orders:
+        extra = """
+          UNION ALL
+          SELECT c.order_id,c.yclid,c.campaign_id,c.created_at FROM tg.family_order_clicks c
+          WHERE c.basis=? AND c.campaign_id='717740041'
+            AND (c.ad_id IS NULL OR c.ad_id IN ('1930174373516323420','1930174373516323421'))
+            AND NOT EXISTS (SELECT 1 FROM tg.family_order_attribution old WHERE old.order_id=c.order_id)
+        """
+        args.append(ORDER_SOURCE)
     query = f"""
+        WITH links AS (
+          SELECT j.order_id,a.yclid,a.campaign_id,a.created_at
+          FROM tg.family_web_attribution a JOIN tg.family_order_attribution j ON j.visit=a.visit
+          WHERE a.consent_version=?
+          {extra}
+        )
         SELECT o.id, a.yclid, o.paid_at
-        FROM tg.family_web_attribution a
-        JOIN tg.family_order_attribution j ON j.visit=a.visit
-        JOIN tg.family_web_orders o ON o.id=j.order_id
+        FROM links a JOIN tg.family_web_orders o ON o.id=a.order_id
         LEFT JOIN tg.family_web_max_orders m ON m.order_id=o.id
         LEFT JOIN tg.users u ON u.id=o.user_id
-        WHERE a.consent_version=? AND a.campaign_id=? AND a.created_at>=?
+        WHERE a.campaign_id=? AND a.created_at>=?
           AND o.created_at>=a.created_at AND o.mode='live'
           AND o.inv_id>=800000000000 AND o.inv_id<900000000000
           AND o.paid_at BETWEEN o.created_at AND ? AND o.amount_kopeks=34900
@@ -162,7 +181,7 @@ def select_family(db, excluded, campaign, now):
     """
     # Allow five minutes for binding an internal account. A paid customer who
     # never opens the bot is still a buyer. Receiving the menu is a separate step.
-    rows = db.execute(query, [FAMILY_CONSENT, campaign, iso(now-WINDOW), iso(now-300), *excluded])
+    rows = db.execute(query, [*args, campaign, iso(now-WINDOW), iso(now-300), *excluded])
     found = {}
     for order, yclid, paid in rows:
         if not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid):

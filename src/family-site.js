@@ -7,6 +7,7 @@ import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAv
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
+import {withdrawOrderClicks} from './family-web/order-clicks.mjs';
 import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
 import {db} from './db.js';
@@ -120,7 +121,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
   if(api==='checkout')limit();
-  const data=await bodyJson(req,api==='checkout'?9000:api==='steps'?4096:1024);
+  const data=await bodyJson(req,api==='checkout'?9400:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
   if(api==='steps'){
     if(mode!=='live')return reply(404,{error:'Не найдено'});
@@ -128,8 +129,10 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
     return reply(ok?200:400,{ok});
   }
   if(api==='attribution') {
-    if(mode!=='live' || (!ads && data.allow!==false))return reply(404,{error:'Не найдено'});
-    const ok=setFamilyAdvertisingConsent(data);
+    if(mode!=='live' || (!ads && data.allow!==false && data.orderOptOut===undefined))return reply(404,{error:'Не найдено'});
+    const ok=data.orderOptOut!==undefined
+      ? Object.keys(data).length===1 && withdrawOrderClicks(db,data.orderOptOut)
+      : setFamilyAdvertisingConsent(data);
     return reply(ok?200:400,{ok});
   }
   if(api==='events'){
@@ -146,5 +149,5 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
-    adVisit:ads?data.adVisit:undefined,edition:mode==='live'?data.edition:undefined}));
+    adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));
 }

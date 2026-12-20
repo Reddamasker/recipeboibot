@@ -54,9 +54,11 @@ test('privacy distinguishes the first-party visit log, optional Yandex analytics
   const section = page.split('id="family-analytics"')[1].split('</section>')[0];
   assert.match(section, /В этих итогах нет номеров визитов и рекламных кликов/);
   assert.match(section, /href="#family-steps">журнал действий на сайте<\/a> работают и без Метрики/);
-  assert.match(section, /Если вы ничего не выбрали, Метрика на этой странице не запускается/);
+  assert.match(section, /Если вы ничего не выбрали, браузерный счётчик Метрики на этой странице не запускается/);
   assert.match(section, /отдельное согласие[\s\S]*поручить их обработку ООО «ЯНДЕКС»/);
-  assert.match(section, /30 минут после согласия[\s\S]*После подтверждения платежа сервер[\s\S]*Возврат на сайт сам по себе не подтверждает оплату/);
+  assert.match(section, /id="family-order-click"[\s\S]*После подтверждения платежа сервер[\s\S]*Возврат на сайт сам по себе не подтверждает оплату/);
+  assert.match(section, /законный интерес оператора[\s\S]*Не связывать покупки с рекламой[\s\S]*через сутки[\s\S]*через 21 день/);
+  assert.match(section, /прежней версии страницы[\s\S]*30 минут после согласия/);
   assert.match(section, /Как отозвать согласие[\s\S]*Отключить аналитику[\s\S]*mailto:/);
   assert.match(page, /href="\/my-recipes\/"[\s\S]*автоматически загружаться Яндекс Метрика с Вебвизором[\s\S]*Metricool/);
   assert.doesNotMatch(page, /<(?:script|iframe|img)\b|mc\.yandex\./i);

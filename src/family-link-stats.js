@@ -1,6 +1,7 @@
 // First-party counts for a few public link variants. No visit-to-order relation here.
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
-import { familyEditions } from './family-web/direct.mjs';
+import { orderClickBasis } from './family-web/order-clicks.mjs';
+import { familyEditions, familySearchId } from './family-web/direct.mjs';
 
 export const editions=[...Object.keys(familyEditions),'campaign'];
 const actions=['view','quiz','calculated','checkout','cancel','error'];
@@ -91,5 +92,23 @@ export function familyLinkReport(db,params,now=Date.now()) {
       byEdition[row.edition][k]+=row[k];
     }
   }
-  return {from,to,min,max,at,since,site,tagged,byEdition};
+  const sourceSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_order_clicks_since'").get()?.value;
+  let orderClicks=null;
+  if(sourceSince && sourceSince<=end){
+    orderClicks={since:sourceSince,...Object.fromEntries(['all',...editions].map(k=>[k,{orders:0,paid:0}]))};
+    const links=db.prepare(`SELECT e.edition,COUNT(*) orders,
+        COUNT(CASE WHEN o.paid_at BETWEEN o.created_at AND ? THEN 1 END) paid
+      FROM family_order_clicks c JOIN family_web_orders o ON o.id=c.order_id
+      JOIN family_order_editions e ON e.order_id=o.id
+      LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON u.id=o.user_id
+      WHERE c.basis=? AND c.campaign_id=? AND o.mode='live' AND o.created_at BETWEEN ? AND ?
+        AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
+          OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY e.edition`)
+      .all(at,orderClickBasis,familySearchId,start,end,...analyticsExcludedIds);
+    for(const row of links)if(editions.includes(row.edition))for(const k of ['orders','paid']){
+      orderClicks.all[k]+=row[k];
+      orderClicks[row.edition][k]+=row[k];
+    }
+  }
+  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks};
 }
