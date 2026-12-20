@@ -115,7 +115,11 @@ def locations(root, mode, release, csp):
                       "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
                       "form-action 'self'; frame-ancestors 'none'; frame-src 'self'")
         policy = f'''set $family_policy "{csp}";
-    if ($args ~* "(^|&)(return|failed)(=|&|$)") {{ set $family_policy "{restricted}"; }}
+    # A conditional location does not inherit try_files. Select the same file explicitly.
+    if ($args ~* "(^|&)(return|failed)(=|&|$)") {{
+        set $family_policy "{restricted}";
+        rewrite ^ /index.html break;
+    }}
     add_header Content-Security-Policy $family_policy always;'''
     page = f'''{common}
     limit_req zone=df_family_{mode} burst=89 nodelay;
@@ -173,6 +177,13 @@ def verify(host, port, tls, expected, release, csp):
     status, headers, body = request(host, port, PATHS[0]+'?return=1', tls, 'HEAD')
     require(status == 200 and not body and headers.get('x-family-release', '') == release, 'HEAD failed')
     require('yandex' not in headers.get('content-security-policy', 'yandex'), 'Unexpected tag permission on return')
+    for path in PATHS:
+        status, headers, body = request(host, port, path+'?a=1&failed=1', tls)
+        require(status == 200 and sha(body) == expected[path]
+                and headers.get('cache-control') == 'no-store'
+                and headers.get('referrer-policy') == 'no-referrer'
+                and 'yandex' not in headers.get('content-security-policy', 'yandex'),
+                'Incorrect failed-payment page or headers')
 
 
 def stage(mode, release, html, assets, csp, expected):
