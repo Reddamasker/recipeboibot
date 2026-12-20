@@ -23,6 +23,14 @@ test('online page retains the actual checkout and has no demo unlock, recipes or
     assert.doesNotMatch(markup,/data-dish|data-recipe|data-week|id="reader"/);
   }
 });
+test('mobile hero reserves the photo width for its absolutely positioned receipt in WebKit',()=>{
+  const html=build({online:true,mode:'live'});
+  const mobile=html.split('@media(max-width:760px){')[1].split('@media')[0];
+  const visual=mobile.match(/\.visual\s*\{([^}]+)\}/)?.[1];
+  assert.match(visual,/(?:^|;)\s*width:\s*100%\s*(?:;|$)/);
+  assert.match(visual,/(?:^|;)\s*min-width:\s*0\s*(?:;|$)/);
+  assert.match(visual,/aspect-ratio:\s*1\.2\b/);
+});
 test('four weeks rotate without ageing prices or spending stock repeatedly',()=>{
   const initial={...state,excluded:['f'],home:{v:1000},counts:Array.from({length:7},(_,i)=>[0,0,i<5?4:0])};
   const r=S.calculate(initial);
