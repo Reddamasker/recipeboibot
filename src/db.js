@@ -577,7 +577,7 @@ export function saveDinnerRecipe(userId, recipeKey, recipe, image = null, { rest
     }
     return validRecipeImage(image) ? attachDinnerRecipeImage(userId, recipeKey, image) : saved;
   }
-  const stableThumbnail = /^\/assets\/dinner\/[a-z0-9-]+\.jpg$/i.test(recipe.thumbnailUrl || '') || /^https:\/\//i.test(recipe.thumbnailUrl || '')
+  const stableThumbnail = /^\/assets\/(?:dinner|family-menu)\/[a-z0-9-]+\.jpg$/i.test(recipe.thumbnailUrl || '') || /^https:\/\//i.test(recipe.thumbnailUrl || '')
     ? recipe.thumbnailUrl : null;
   saved = createRecipe(userId, {
     ...recipe,

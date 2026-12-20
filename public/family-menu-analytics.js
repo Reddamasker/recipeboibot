@@ -1,7 +1,7 @@
 // Use the existing bounded queue and visibility predicate. A single rendered
 // result can complete both a plan and a generation attempt.
 (() => {
-  const kinds = new Set(['prices', 'setup', 'plan', 'generate', 'swap', 'groceries', 'check', 'offer', 'recipe', 'budget', 'instructions', 'profile', 'save']);
+  const kinds = new Set(['prices', 'setup', 'plan', 'generate', 'swap', 'groceries', 'check', 'offer', 'recipe', 'budget', 'instructions', 'profile', 'save', 'source_mine','source_mix','source_new','lookup','market','market_empty']);
   const waiting = new Map();
   function send(flow, outcome) {
     try {

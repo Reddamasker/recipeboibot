@@ -1,0 +1,204 @@
+{
+  "9": {
+    "cream10": {
+      "size": 450,
+      "cost": 15200,
+      "label": "Сливки 10%, 450 мл",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/slivki-10-1225/",
+      "general": true
+    },
+    "cream20": {
+      "size": 200,
+      "cost": 10600,
+      "label": "Сливки ультрапастеризованные 20%, 200 мл",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/slivki-ultrapasterizovannye-20-122752/",
+      "general": true
+    },
+    "parmesan": {
+      "size": 0,
+      "cost": 133700,
+      "label": "Сыр \"Пармезан молодой\"",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/syr-parmezan-molodoy-15807/",
+      "general": true
+    },
+    "mozzarella": {
+      "size": 180,
+      "cost": 15600,
+      "label": "Сыр \"Моцарелла Фиор Ди Латте\", 180 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/syr-motsarella-fior-di-latte-97781/",
+      "general": true
+    },
+    "butter": {
+      "size": 180,
+      "cost": 22400,
+      "label": "Масло сливочное 82,5%, 180 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/maslo-slivochnoe-82-73204/",
+      "general": true
+    },
+    "soy": {
+      "size": 220,
+      "cost": 11200,
+      "label": "Соус соевый, 220 мл",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/sous-soevyy-78058/",
+      "general": true
+    },
+    "garlic": {
+      "size": 100,
+      "cost": 12000,
+      "label": "Чеснок,100 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/chesnok-35065/",
+      "general": true
+    },
+    "lemon": {
+      "size": 300,
+      "cost": 16500,
+      "label": "Лимоны, 300 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/limony-54714/",
+      "general": true
+    },
+    "onionGreen": {
+      "size": 100,
+      "cost": 12000,
+      "label": "Лук зеленый, 100 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/luk-zelenyy-31276/",
+      "general": true
+    },
+    "dill": {
+      "size": 100,
+      "cost": 10500,
+      "label": "Укроп, 100 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/ukrop-31275/",
+      "general": true
+    },
+    "parsley": {
+      "size": 100,
+      "cost": 10000,
+      "label": "Петрушка, 100 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/petrushka-31277/",
+      "general": true
+    },
+    "zucchini": {
+      "size": 600,
+      "cost": 39500,
+      "label": "Цукини, 600 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/tsukini-44121/",
+      "general": true
+    },
+    "eggplant": {
+      "size": 600,
+      "cost": 33000,
+      "label": "Баклажаны тепличные Россия, 600 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/baklazhany-teplichnye-rossiya-38412/",
+      "general": true
+    },
+    "tomatoPaste": {
+      "size": 260,
+      "cost": 12700,
+      "label": "Паста томатная, 260 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/pasta-tomatnaya-110868/",
+      "general": true
+    },
+    "sugar": {
+      "size": 1000,
+      "cost": 9300,
+      "label": "Сахар-песок, 1 кг",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/sakhar-pesok-67632/",
+      "general": true
+    },
+    "blackPepper": {
+      "size": 10,
+      "cost": 4500,
+      "label": "Перец черный молотый, 10 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/perets-chernyy-molotyy-16844/",
+      "general": true
+    },
+    "honey": {
+      "size": 500,
+      "cost": 41800,
+      "label": "Мед натуральный \"Луговые медоносы\", 500 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/med-naturalnyy-lugovye-medonosy-16771/",
+      "general": true
+    },
+    "avocado": {
+      "size": 600,
+      "cost": 54000,
+      "label": "Авокадо Хасс, 600 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/avokado-khass-25528/",
+      "general": true
+    },
+    "yogurt": {
+      "size": 250,
+      "cost": 11800,
+      "label": "Йогурт греческий 2%, 250г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/yogurt-grecheskiy-2-118739/",
+      "general": true
+    },
+    "bulgur": {
+      "size": 400,
+      "cost": 11200,
+      "label": "Булгур (пакетики), 400 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/bulgur-paketiki-85404/",
+      "general": true
+    },
+    "turkey": {
+      "size": 0,
+      "cost": 92800,
+      "label": "Филе грудки индейки",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/file-grudki-indeyki-1066/",
+      "general": true
+    },
+    "mayonnaise": {
+      "size": 375,
+      "cost": 11800,
+      "label": "Майонез \"Провансаль Слобода\",375 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/mayonez-provansal-sloboda-43157/",
+      "general": true
+    },
+    "pita": {
+      "size": 220,
+      "cost": 8000,
+      "label": "Лаваш \"Армянский по-деревенски\", 220 г",
+      "age": "20.12.2026",
+      "u": "https://vkusvill.ru/goods/lavash-armyanskiy-po-derevenski-18161/",
+      "general": true
+    }
+  },
+  "11": {
+    "dill": {
+      "size": 50,
+      "cost": 7900,
+      "label": "Укроп 50 г",
+      "age": "20.12.2026",
+      "u": "https://lavka.yandex.ru/good/ukrop-50-gram"
+    },
+    "kefir": {
+      "size": 930,
+      "cost": 11500,
+      "label": "Кефир 2,5% Про­сто­ква­ши­но 930 мл",
+      "age": "20.12.2026",
+      "u": "https://lavka.yandex.ru/good/kefir-25percent-prostokvashino-930-millilitre"
+    }
+  }
+}

@@ -78,12 +78,13 @@ import { landingMetrikaCounter, metrikaSources, metrikaConnections, metrikaFrame
 import { telegramOpenDocument } from './telegram-open.js';
 import { picksEnabled, lookupPicks, pickDetail } from './recipe-picks.js';
 import { catalogSearch, catalogRecipe, catalogDaily, catalogPreview } from './web-catalog.js';
-import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser } from './catalog-handoff.js';
+import { isPublicCatalogRecipe, publicCatalogRecipeIds, saveCatalogRecipeForUser, saveWeekDish } from './catalog-handoff.js';
 import { publicCatalogRecipes } from './public-catalog.js';
 import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, catalogHandoffResolveForTarget, acceptCatalogHandoffOutcome, registerCatalogAcquisitionVisit } from './catalog-handoff-transport.js';
 import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from './recipe-engagement.js';
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
-import { createMenuWeeks } from './menu-weeks.js';
+import { lookupMarket, withMenuOffers } from './menu-market.js';
+import { createMenuWeeks, pricedCatalog } from './menu-weeks.js';
 import { createRecipeWorkspace } from './recipe-workspace.js';
 import { createRecipeCardStore } from './recipe-card.js';
 import { workspaceFeature, menuMilestone } from './workspace-analytics.js';
@@ -107,6 +108,7 @@ const recipeWorkspace = createRecipeWorkspace(db, {
   archiveRecipe,
   cardStore: recipeCards,
   saveCatalogRecipe(userId, catalogId, options) {
+    if(config.testContour&&config.botPlatform==='telegram'&&catalogId.startsWith('weekdish-'))return saveWeekDish(userId,catalogId);
     // All catalogue writes, including the weekly planner, pass through this callback
     // inside the workspace transaction. Previously stored personal copies stay readable.
     if (!getSubscriptionAccess(userId).active) {
@@ -262,13 +264,20 @@ async function api(request, response, url) {
   const user = authenticate(request, { readOnly: previewGroceries || previewPlan });
   identifyProductUser(user.id);
   if (!config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(url.pathname, request.method)) throw Object.assign(new Error('Этот сценарий отключён. Откройте коллекцию или каталог рецептов.'), { status: 410 });
+  if(menuWeeks&&url.pathname==='/api/workspace/menu-product-search'){
+    if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
+    rateLimit('menu-product:'+user.id,12);
+    try{return json(response,200,await lookupMarket(await bodyJson(request,512)));}
+    catch(e){if([400,429,503].includes(e.status))return json(response,e.status,{error:e.message});throw e;}
+  }
   if (menuWeeks && url.pathname==='/api/workspace/menu-weeks') {
     const input=request.method==='POST'?await bodyJson(request,24000):null;
     const access=getFamilyAccess(user.id);
     const scope=access?.id||'demo';
-    if(request.method==='GET')return json(response,200,{scope,access,weeks:menuWeeks.list(user.id,scope)});
+    const canReadCatalog=getSubscriptionAccess(user.id).active;
+    if(request.method==='GET')return json(response,200,{scope,access,weeks:menuWeeks.list(user.id,scope),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
     if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
-    try { return json(response,200,menuWeeks.save(user.id,scope,input)); }
+    try { return json(response,200,menuWeeks.save(user.id,scope,input,canReadCatalog)); }
     catch(error) {
       if([400,409].includes(error.status))return json(response,error.status,{error:error.message});
       throw error;
@@ -483,7 +492,7 @@ async function api(request, response, url) {
   if (request.method === 'GET' && url.pathname === '/api/family-menu/prices') {
     if (!config.testContour && !getFamilyAccess(user.id)) return json(response, 404, { error: 'Не найдено' });
     const data = await readFamilyPrices(config.databasePath);
-    return data ? json(response, 200, data) : json(response, 503, { error: 'Цены временно недоступны' });
+    return data ? json(response, 200, menuWeeks?withMenuOffers(data):data) : json(response, 503, { error: 'Цены временно недоступны' });
   }
   if (request.method === 'GET' && url.pathname === '/api/me') {
     const botUsername = config.botPlatform === 'max' ? config.maxBotUsername : config.testContour ? config.testBotUsername : 'Recipeboibot';

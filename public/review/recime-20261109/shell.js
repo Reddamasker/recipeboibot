@@ -339,11 +339,14 @@
     return groceryEditor({entries:[{id:null,recipeId:recipe.id,recipe,recipeAvailable:true}],recipeId:recipe.id,servings:options.servings,skipChoose:true});
   }
   function groceriesFromPlan(selectedIds=null){
+    if(oneMenu()&&!selectedIds){
+      ui.dialog?.close();setRoute({view:'groceries'});void render();resetPageScroll();return;
+    }
     const entries=(selectedIds?ui.workspace.plan.filter(entry=>selectedIds.includes(entry.id)):plannedEntries()).filter(entry=>entry.kind!=='note');
     if(!entries.length){choiceDialog('Сначала выбери блюдо',[{label:'Добавить блюдо в меню',run:()=>{setRoute({view:'meal-plan'});planner();choosePlanRecipe();}},{label:'Добавить продукты из каталога',run:()=>catalogPicker('groceries')}]);return;}
     return groceryEditor({entries,skipChoose:Boolean(selectedIds)});
   }
-  function shoppingChoices(){choiceDialog('Добавить продукты',[{label:'Ввести вручную',run:()=>manualGrocery()},{label:'Из сохранённого рецепта',run:()=>groceriesFromRecipe()},{label:'Из каталога',run:()=>catalogPicker('groceries')},{label:'Из меню на эту неделю',run:()=>groceriesFromPlan()}]);}
+  function shoppingChoices(){choiceDialog('Добавить продукты',[{label:'Ввести вручную',run:()=>manualGrocery()},{label:'Из сохранённого рецепта',run:()=>groceriesFromRecipe()},{label:'Из каталога',run:()=>catalogPicker('groceries')},...(oneMenu()?[{label:'Найти продукт в магазинах',run:()=>lookupProduct()}]:[{label:'Из меню на эту неделю',run:()=>groceriesFromPlan()}])]);}
   function archiveRecipeDialog(recipe){
     return formDialog({title:'Удалить рецепт?',action:'collections.archiveRecipe',submit:'Удалить рецепт',
       body:`<p>«${esc(recipe.title)}» исчезнет из твоей коллекции и всех подборок.</p>`,read:()=>({recipeId:recipe.id})});
@@ -375,7 +378,7 @@
   ]);}
   function shoppingSort(){choiceDialog('Порядок продуктов',[['aisle','По категориям'],['name','По названию'],['recipe','По рецептам']].map(([mode,label])=>({label,run:()=>{ui.grocerySort=mode;groceries();}})));}
   function groceryShareText() {
-    const {items, sources} = ui.workspace.groceries;
+    const {items, sources} = oneMenu()&&ui.menuExtras?ui.menuExtras:ui.workspace.groceries;
     const groups = GroceriesReference.groupItems(items, sources, ui.grocerySort || 'aisle');
     const sections = groups.map(group => {
       const lines = group.items.map(item => {
@@ -471,12 +474,25 @@
     if(page==='profile')return showMenuProfile();
     ui.section=page==='groceries'?'groceries':'meal-plan';
     const inOrder=c.access && c.slot>=0 && c.slot<(c.access.payload.bundle?4:1);
-    const extras=ui.workspace.groceries;
     const entries=plannedEntries();
+    const plannedIds=new Set(entries.filter(row=>row.kind==='recipe'&&row.recipeAvailable).map(row=>row.id));
+    const extraSources=ui.workspace.groceries.sources.filter(s=>!plannedIds.has(s.planEntryId));
+    const extras={sources:extraSources,items:ui.workspace.groceries.items.flatMap(item=>{
+      if(!item.provenance?.length)return [item];
+      const other=item.provenance.filter(p=>!plannedIds.has(p.planEntryId));
+      if(!other.length)return [];
+      if(other.length===item.provenance.length)return [item];
+      return [{...item,provenance:other,quantity:item.quantity===null?null:other.reduce((sum,p)=>sum+(p.quantity||0),0)}];
+    })};
+    ui.menuExtras=extras;
     const apiOptions={
+      library:{recipes:state.recipes,catalog:c.catalog,metadata:ui.workspace.recipeCards||{},entries,dates:dayList().map(dateKey)},
+      image:safeImage,lookup:lookupProduct,
+      context:value=>{ui.weekContext=value;},
+      openCard:(detail,week)=>showReferenceCard({...detail.recipe},{catalogId:detail.catalogId,week:{...week,servings:detail.n,i:detail.i,j:detail.j}}),
       opening:!root.querySelector('.um[data-page="'+page+'"]'),page,week:c.week,slot:c.slot,trip:ui.trip,settings:c.settings,value:c.value,save:c.save,
       choose:i=>{ui.week+=i-c.slot;ui.trip=0;mountWeek(ui.menuPage);resetPageScroll();},
-      count:extras.items.length,additional:extras.items.length>0||entries.some(r=>r.kind!=='note'),cameFromProfile:page==='setup'&&ui.fromProfile,
+      count:extras.items.length,additional:extras.items.length>0,cameFromProfile:page==='setup'&&ui.fromProfile,
       share:text=>{ui.familyShare=text;},
       day:date=>MealPlanReference.entriesForDay(entries.filter(row=>row.date===dateKey(date))),
       extra:()=>GroceriesReference.render({...extras,embedded:true,recipesCollapsed:Boolean(ui.groceryCollapsed),sortMode:ui.grocerySort||'aisle'}),
@@ -1041,13 +1057,14 @@
     element.querySelector('.sheet').append(...confirmations);
     element.querySelector('[data-close]').onclick=()=>unmountModal(element);return element;
   }
-  function cardWorkspaceForm(recipe,open){
+  function cardWorkspaceForm(recipe,open,week=null){
     const routeRecipe=new URLSearchParams(location.search).get('recipe'),confirmations=[...document.querySelectorAll('.rc-save-feedback')],context={};ui.cardReturn=context;closeOverlay();open();
     document.querySelector('dialog[open]')?.append(...confirmations);
     const watch=new MutationObserver(()=>{
       if(document.querySelector('dialog[open]'))return;watch.disconnect();if(ui.cardReturn===context)ui.cardReturn=null;
       if(document.querySelector('.overlay')||new URLSearchParams(location.search).get('recipe')!==routeRecipe)return;
-      void openRecipe(recipe.id,false).then(()=>{if(context.savedFlow)cardSavedNotice(context.savedFlow,document.querySelector('.rr-card-sheet'));});
+      const back=week&&!week.entry&&ui.section==='meal-plan'?Promise.resolve(showReferenceCard(recipe,{week})):openRecipe(recipe.id,false);
+      void back.then(()=>{if(context.savedFlow)cardSavedNotice(context.savedFlow,document.querySelector('.rr-card-sheet'));});
     });
     if(document.querySelector('dialog[open]'))watch.observe(document.body,{childList:true});
   }
@@ -1060,23 +1077,42 @@
       throw new Error('Фото слишком большое. Выбери изображение меньшего размера.');
     }finally{image.close();}
   }
-  function showReferenceCard(recipe,{catalogId=null,engagement=null}={}){
+  function lookupProduct(name='',shops=ui.weekContext?.shops||[]){
+    const c=calendar();
+    const show=()=>MenuLookup.open({name,prices:c.prices,shops,sheet:cardSheet,esc});
+    if(c.ready)return show();
+    return c.load().then(show).catch(()=>toast('Не удалось загрузить цены. Попробуй ещё раз.'));
+  }
+  function showReferenceCard(recipe,{catalogId=null,engagement=null,week=null}={}){
     const image=safeImage(recipe.thumbnailUrl),source=/^https?:\/\//i.test(recipe.sourceUrl||'')?esc(recipe.sourceUrl):'';
     const initial=ui.workspace?.recipeCards?.[recipe.id]||{};
     const element=overlay(RecipeReferenceCard.render(recipe,{metadata:initial,imageUrl:image,sourceUrl:source,catalog:Boolean(catalogId)}),'recipe-detail recipe-detail-sheet rr-card-sheet');
     const sheet=element.querySelector('.rr-card-sheet');
+    if(oneMenu()){
+      const heading=sheet.querySelector('.rc-heading h1');
+      if(week){
+        const facts=[week.day,week.meal,(recipe.totalMinutes||recipe.cookMinutes)?(recipe.totalMinutes||recipe.cookMinutes)+' мин':''].filter(Boolean);
+        heading.insertAdjacentHTML('beforebegin',`<p class="um-card-day">${facts.map(esc).join(' · ')}</p>`);
+        heading.insertAdjacentHTML('afterend',`<div class="um-card-context"><span>${week.servings?num(week.servings,['порция','порции','порций'])+' · ':''}${Number.isSafeInteger(week.price)?'Доля корзины '+MenuLookup.money(week.price):'Цена уточняется'}</span>
+          ${week.swap?'<button type="button" data-rc="replaceMeal">Заменить блюдо</button>':''}</div>`);
+      }
+      if(catalogId)heading.parentNode.querySelector('[data-rc="collection"]').insertAdjacentHTML('beforebegin','<button type="button" class="um-save-card" data-rc="saveRecipe">Сохранить в рецепты</button>');
+    }
     const chatRef=catalogId && ui.section==='discover'?ui.chatFlow:null;
     const searchRef=catalogId && ui.section==='discover'?ui.searchFlow:null;
     const pickIndex=catalogId&&pickPosition(catalogId),pickFlow=ui.pickFlow;
     const active=()=>{if(!element.isConnected)throw new DOMException('Карточка закрыта','AbortError');};
     const confirmCard=(flow,message='Изменения сохранены')=>cardSavedNotice(flow,sheet,message);
-    element.querySelector('[data-close]').onclick=()=>{if(catalogId){closeOverlay();RecipeAnalytics?.step('other');}else closeDetailRoute();};
+    element.querySelector('[data-close]').onclick=()=>{if(week&&!week.entry||catalogId){closeOverlay();RecipeAnalytics?.step('other');}else closeDetailRoute();};
     element.querySelector('[data-source-link]')?.addEventListener('click',event=>{if(tg?.openLink){event.preventDefault();tg.openLink(recipe.sourceUrl);}});
     const own=async()=>{
       active();if(!catalogId)return recipe;
       const flow=flowFor('collections.saveCatalog');flow.chatRef=chatRef;flow.inlineConfirmation=true;const result=await mutate(flow,{catalogId});
       if(pickIndex)pickEvent('save'+pickIndex,pickFlow);
-      active();confirmCard(flow,'Рецепт сохранён');const saved=await api('/api/recipes/'+encodeURIComponent(result.operation.result.recipeId));active();Object.assign(recipe,saved);catalogId=null;await refresh();active();
+      active();confirmCard(flow,'Рецепт сохранён');const saved=await api('/api/recipes/'+encodeURIComponent(result.operation.result.recipeId));active();Object.assign(recipe,saved);catalogId=null;
+      element.querySelector('[data-rc="saveRecipe"]')?.remove();
+      await refresh();active();await loadCard();
+      if(week){redrawWorkspace();return recipe;}
       const params=Object.fromEntries(new URLSearchParams(location.search));params.recipe=recipe.id;setRoute(params,{historyState:{recipeOverlay:true,scrollY:state.scrollY}});
       element.querySelector('[data-close]').onclick=closeDetailRoute;
       return recipe;
@@ -1100,11 +1136,22 @@
       modal.querySelector('form').onsubmit=async event=>{event.preventDefault();const button=modal.querySelector('[type=submit]'),error=modal.querySelector('[data-card-error]');button.disabled=true;error.hidden=true;try{const text=modal.querySelector('textarea').value;await change({[field]:field==='tags'?text.split(',').map(s=>s.trim()).filter(Boolean):text});unmountModal(modal);if(field==='tags')element.querySelector('.rc-tag-list').innerHTML=recipe.tags.map(tag=>`<span>${esc(tag)}</span>`).join('');}catch(e){error.textContent=e.message;error.hidden=false;}finally{button.disabled=false;}};
     };
     const controller=RecipeReferenceCard.mount(element,recipe,{
+      ...(oneMenu()?{saveRecipe:own,portionCount:week?.servings,lookup:query=>lookupProduct(query,week?.shops),
+        replaceMeal:()=>{
+          const {i,j}=week;closeOverlay();
+          const control=root.querySelector(`[data-fm="swap"][data-day="${i}"][data-i="${j}"]`);
+          if(control)control.click();else toast('Вернись в меню, чтобы выбрать другое блюдо.');
+        }}:{}),
       pollNutrition:retry=>api('/api/recipes/'+encodeURIComponent(recipe.id)+'/nutrition',{signal:AbortSignal.timeout(12000),...(retry?{method:'POST',body:'{}'}:{})}),
       toast,saveMetadata:fields=>change(fields),saveNotes:notes=>change({notes}),
-      collection:async()=>{await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>recipeMemberships(recipe));}},
-      plan:async({servings})=>{await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>planForm(null,recipe.id,{servings}));}},
-      groceries:async({servings})=>{await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>groceriesFromRecipe(recipe.id,{servings}));}},
+      collection:async()=>{await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>recipeMemberships(recipe),week);}},
+      plan:async({servings})=>{await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>planForm(null,recipe.id,{servings}),week);}},
+      groceries:async({servings})=>{
+        if(week){
+          closeOverlay();setRoute({view:'groceries'},{replace:true});await render();resetPageScroll();
+          toast('Ингредиенты уже учтены в покупках на неделю');return;
+        }
+        await own();if(await canEdit()){active();cardWorkspaceForm(recipe,()=>groceriesFromRecipe(recipe.id,{servings}));}},
       edit:async()=>{await own();closeOverlay();editRecipe(recipe);},
       tags:async()=>{await own();fieldsForm('Теги рецепта','tags',(recipe.tags||[]).join(', '));},
       more:async()=>{const personal=!catalogId;const modal=cardSheet('Действия с рецептом',`<div class="form-stack"><button class="secondary" data-more="edit">Изменить рецепт</button><button class="secondary" data-more="tags">Изменить теги</button><button class="secondary" data-more="photo" ${cardDetails.hasPhoto?'':'disabled'}>Вернуть исходное фото</button>${personal?'<button class="secondary" data-more="archive">Удалить рецепт</button>':''}<p data-card-error role="alert" hidden></p></div>`);
@@ -1222,6 +1269,14 @@
     const view=new URLSearchParams(location.search).get('view');
     if(options.shared||options.suggestion||view==='request'||recipe.previewOnly||state.payment?.firstRecipe?.awaitingTrial&&!state.payment.active&&!(recipe.publicCatalogSaved&&publicCatalogRecipeReadable(recipe.id)))return previousRecipeDetail(recipe,options);
     if(/^(seed|dinner):/.test(recipe.id))return previousRecipeDetail(recipe,options);
+    const entry=oneMenu()&&view==='meal-plan'?plannedEntries().find(row=>row.id===ui.openEntry&&row.recipeId===recipe.id):null;
+    ui.openEntry=null;
+    if(entry){
+      const ctx=ui.weekContext||{};
+      return showReferenceCard(recipe,{...options,week:{entry:true,day:new Date(entry.date+'T00:00:00Z').toLocaleDateString('ru-RU',{weekday:'long',timeZone:'UTC'}),
+        meal:({breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',snack:'Перекус'})[entry.meal],servings:entry.servings||recipe.servings,
+        price:ctx.byEntry?.[entry.id],shops:ctx.shops}});
+    }
     return showReferenceCard(recipe,options);
   };
   render=async function(){ui.disposePlanner?.();ui.disposePlanner=null;const params=new URLSearchParams(location.search);let view=params.get('view');
@@ -1360,8 +1415,8 @@
     case 'plan-tip-dismiss':ui.planTipDismissed=true;try{localStorage.setItem('recipe-menu-swipe-tip:'+state.me.id,'hidden');}catch{}planner();break;
     case 'plan-type':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry)planForm(entry,null,{mode:entry.kind==='note'||!entry.recipeAvailable?'type':undefined});}break;
     case 'plan-cooked':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry&&entry.kind!=='note')await mutate(flowFor('plan.update'),{entryId:entry.id,cooked:!entry.cooked});}break;
-    case 'plan-grocery':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry?.recipeAvailable&&entry.kind!=='note')groceriesFromPlan([entry.id]);}break;
-    case 'plan-open':{const entry=ui.workspace?.plan.find(item=>item.id===el.dataset.entryId);if(entry?.recipeAvailable)await openRecipe(entry.recipeId,true);break;}
+    case 'plan-grocery':if(oneMenu()){groceriesFromPlan();break;}if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry?.recipeAvailable&&entry.kind!=='note')groceriesFromPlan([entry.id]);}break;
+    case 'plan-open':{const entry=ui.workspace?.plan.find(item=>item.id===el.dataset.entryId);if(entry?.recipeAvailable){ui.openEntry=entry.id;await openRecipe(entry.recipeId,true);}break;}
     case 'edit-plan':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry)planForm(entry);}break;
     case 'remove-plan':if(await canEdit()){const entry=ui.workspace.plan.find(item=>item.id===el.dataset.entryId);if(entry)formDialog({title:'Убрать запись из меню?',action:'plan.delete',submit:'Убрать запись',body:`<p>${esc(entry.kind==='note'?entry.note:entry.recipe?.title||'Недоступный рецепт')}</p><p class="r-field-hint">${esc(entry.date)} · ${esc(meals[entry.meal]||'Без типа')}. Связанные продукты в покупках будут обновлены.</p>`,read:()=>({entryId:entry.id})});}break;
     case 'shopping-add':if(await canEdit())shoppingChoices();break;

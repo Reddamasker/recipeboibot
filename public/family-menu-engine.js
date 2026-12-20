@@ -183,7 +183,7 @@
 
   // Snapshot normalization belongs to one mount. Never mix live prices with
   // offline fixtures or retain references to an incoming payload.
-  function withPrices(prices, now = Date.now(), weekOffset = 0) {
+  function withPrices(prices, now = Date.now(), weekOffset = 0, products = items) {
     const demo = prices===undefined;
     const asOf = typeof prices?.asOf==='string' ? Date.parse(prices.asOf) : NaN;
     const snapshot = demo ? timeForDay('18.12.2026') : Number.isFinite(asOf) ? moscowDay(asOf) : null;
@@ -196,17 +196,17 @@
     const catalog = stores.map((name,i)=>{
       const store = prices?.stores?.[i];
       const available = store?.name===name ? store.items : null;
-      return Object.fromEntries(Object.entries(items).map(([k,item])=>
-        [k,normalize(item, demo ? item.s[i] : available?.[k],snapshot,today,demo)]));
+      return Object.fromEntries(Object.entries(products).map(([k,item])=>
+        [k,normalize(item, demo ? item.s?.[i] : available?.[k],snapshot,today,demo)]));
     });
     const availability = catalog.map(store=>{
-      const values = Object.entries(store).filter(([k])=>!items[k].extra).map(([,row])=>row);
+      const values = Object.entries(store).filter(([k])=>!products[k].extra).map(([,row])=>row);
       return coverage(values.length,values.filter(row=>!row.issue).length,values.filter(row=>row.issue==='stale').length);
     });
     const info = { demo, date:dayLabel(snapshot), region:typeof prices?.region==='string'?prices.region.slice(0,100):'', availability };
 
     function line(k, qty, shop, state) {
-      const item = items[k], {pack, issue} = catalog[shop]?.[k] || {issue:'unavailable'};
+      const item = products[k], {pack, issue} = catalog[shop]?.[k] || {issue:'unavailable'};
       const {size, cost, min, rate, minQty=0} = pack || {};
       const [earlier, later] = qty;
       const required = earlier + later;
@@ -233,9 +233,8 @@
         a, b, excess: (first+next) * (size || 1) - remaining};
     }
 
-    function basket(state, shop = state.store) {
-      const groups = need(state);
-      const rows = Object.keys(items).filter(k => groups[k]).map(k => line(k, groups[k], shop, state));
+    function basket(state, shop = state.store, groups = need(state)) {
+      const rows = Object.keys(products).filter(k => groups[k]).map(k => line(k, groups[k], shop, state));
       const buy = rows.filter(r=>r.remaining>0);
       const stats = coverage(buy.length,buy.filter(r=>!r.missing).length,buy.filter(r=>r.issue==='stale').length);
       // A missing price is unknown, even when other lines are priced. Zero is
@@ -575,7 +574,7 @@
       return result;
     }
 
-    return Object.freeze({ equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, recommend, unavailableMeals, budgetRange, days, menus, stores, info, withPrices });
+    return Object.freeze({ suitable:(id,j)=>pool[j].includes(id)||fallback[j].includes(id), offer:(shop,key)=>catalog[shop]?.[key], equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, recommend, unavailableMeals, budgetRange, days, menus, stores, info, withPrices });
   }
 
   globalThis.FamilyMenuEngine = withPrices();

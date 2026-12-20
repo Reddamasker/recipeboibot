@@ -93,6 +93,7 @@
       get ready(){return !!loaded && Date.now()<expires;},
       load(){return pending||=read();},
       get access(){return loaded?.access;},
+      get catalog(){return loaded?.catalog||[];},
       get prices(){return prices;},
       get first(){return first;},
       get week(){return selected;},
@@ -104,7 +105,12 @@
         const slot=this.slot, data=loaded?.access?.payload;
         const state=this.value?.state || (slot>=0&&slot<(data?.bundle?4:1)&&data
           ? {...data.state,plan:data.bundle?.weeks[slot]?.plan||data.state.plan}:null);
-        return state?.plan.map((day,i)=>state.counts[i][2]?FamilyMenuData.dishes[day[2]][0]:null)||[];
+        if(state?.manualOnly)return [];
+        return state?.plan.map((day,i)=>{
+          const pick=state.picks?.[i+'-2'];
+          if(!state.counts[i][2]||pick==='')return null;
+          return pick?'Мой рецепт':FamilyMenuData.dishes[day[2]][0];
+        })||[];
       },
       get settings(){return [...edits.values()].sort((a,b)=>Math.abs(a.value.week-selected)-Math.abs(b.value.week-selected))[0]?.value||loaded?.access?.payload;},
       save,

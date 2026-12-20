@@ -82,7 +82,23 @@
     let meta={...initial},servings=numeric(recipe.servings),unitMode='original',pending=false;
     let originalImage=card.querySelector('.rc-hero>img')?.getAttribute('src')||'';
     const report=message=>{card.querySelector('.rc-status').textContent=message;hooks.toast(message);};
-    const updateServings=()=>{card.querySelector('[data-rc-servings]').textContent=servings?number(servings):'—';card.querySelector('[data-rc=decrease]').disabled=!servings||servings<=1;card.querySelector('[data-rc=increase]').disabled=!servings||servings>=100;card.querySelector('[data-recipe-ingredients]').innerHTML=ingredients(recipe,servings,unitMode);};
+    function storeButtons(){
+      if(!hooks.lookup)return;
+      const list=card.querySelector('[data-recipe-ingredients]');
+      for(const [index,line] of [...list.children].entries()){
+        const item=recipe.ingredients?.[index];
+        if(!line.classList.contains('rc-ingredient')||!item)continue;
+        const name=typeof item==='string'?item:item.name||item.raw;
+        if(!name)continue;
+        const find=document.createElement('button');
+        find.type='button';find.className='um-ingredient';find.textContent='В магазинах';
+        find.setAttribute('aria-label','Найти в магазинах — '+name);
+        find.onclick=()=>hooks.lookup(name);
+        line.append(find);
+      }
+    }
+    const updateServings=()=>{card.querySelector('[data-rc-servings]').textContent=servings?number(servings):'—';card.querySelector('[data-rc=decrease]').disabled=!servings||servings<=1;card.querySelector('[data-rc=increase]').disabled=!servings||servings>=100;card.querySelector('[data-recipe-ingredients]').innerHTML=ingredients(recipe,servings,unitMode);storeButtons();};
+    if(hooks.portionCount&&servings){servings=hooks.portionCount;updateServings();}else storeButtons();
     const updateMeta=()=>{card.querySelector('[data-rc=pin]').setAttribute('aria-pressed',String(Boolean(meta.pinned)));card.querySelector('[data-rc=pin] [data-rc-label]').textContent=meta.pinned?'Закреплён':'Закрепить';card.querySelector('[data-rc=cooked]').setAttribute('aria-pressed',String(Boolean(meta.cooked)));card.querySelector('[data-rc=cooked] span').textContent=meta.cooked?'Приготовлено':'Отметить приготовленным';card.querySelectorAll('[data-rc=rating]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.value)<=Number(meta.rating||0))));};
     const run=async(button,work)=>{if(pending){report('Дождись завершения текущего действия.');return;}pending=true;const controls=[...new Set([...card.querySelectorAll('[data-rc]'),button].filter(Boolean))].map(control=>[control,control.disabled]);for(const [control] of controls)control.disabled=true;try{await work();}catch(error){if(error.name!=='AbortError')report(error.message||'Не удалось сохранить. Повтори попытку.');}finally{pending=false;for(const [control,disabled] of controls)if(control.isConnected)control.disabled=disabled;}};
     card.addEventListener('click',event=>{

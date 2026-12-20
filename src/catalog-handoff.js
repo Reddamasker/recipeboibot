@@ -50,6 +50,24 @@ export function latestPublicCatalogRecipe(userId) {
   return row ? getRecipe(userId, row.recipe_id) : null;
 }
 
+// Test menu recipes are public, versioned data in the shipped Mini App. Reuse
+// the same personal copy after edits. Never accept recipe contents from a client.
+export function saveWeekDish(userId, key) {
+  const match=/^weekdish-(0|[1-9]\d{0,3})$/.exec(key);
+  const i=Number(match?.[1]), data=globalThis.FamilyMenuData;
+  if(!match||!data?.dishes[i])throw invalid('Блюдо недоступно',404);
+  const [title,values]=data.dishes[i];
+  const recipe=saveDinnerRecipe(userId,key,{
+    id:key,title,servings:1,totalMinutes:data.minutes[i],cookMinutes:data.minutes[i],
+    sourceName:'Меню на неделю',thumbnailUrl:data.photos[i],
+    ingredients:Object.entries(values).map(([k,quantity])=>({name:data.items[k].name,unit:data.items[k].unit,quantity})),
+    steps:data.guide[i].split(/\.\s+(?=[А-ЯЁ])/u).map(text=>({text})),tags:[],warnings:[]
+  });
+  db.prepare('INSERT OR IGNORE INTO catalog_recipe_grants(user_id,recipe_id,catalog_id,created_at) VALUES(?,?,?,?)')
+    .run(userId,recipe.id,key,new Date().toISOString());
+  return {recipe};
+}
+
 export function saveCatalogRecipeForUser(userId, catalogId, { flowId = null } = {}) {
   const pick=typeof catalogId==='string' && reviewedRecipe(catalogId);
   if (typeof catalogId !== 'string' || (!pick && !catalogRecipe(catalogId))) throw invalid('Рецепт больше не доступен в каталоге', 404);

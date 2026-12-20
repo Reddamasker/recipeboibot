@@ -137,13 +137,20 @@ test('collection start persists and source/account filters precede workspace agg
 
 test('unified profile and saves respect rollout dates, retry ids and older bridges',()=>{
   const start='2026-12-19T13:00:00.000Z', after='2026-12-19T13:01:00.000Z', older='2026-12-18T10:00:00.000Z';
-  const events=['family_profile','family_save'].flatMap(kind=>{
+  const events=['family_profile','family_save','family_source_mine','family_market','family_lookup'].flatMap(kind=>{
     const flow_id=randomUUID();
     return ['started','visible','visible'].map(outcome=>({event:'workspace_interaction',user_id:'A',step:'other',created_at:after,
       flow_id,detail_json:JSON.stringify({kind,outcome}),duration_ms:outcome==='started'?null:112}));
   });
   const result=workspaceReport(events,older,older,older,older,start);
   assert.equal(validWorkspaceReport(result),true);
+  assert.equal(result.interactions.kinds.family_market,undefined);
+  const personal=workspaceReport(events,older,older,older,older,start,start);
+  assert.equal(validWorkspaceReport(personal),true);
+  assert.equal(personal.interactions.kinds.family_market.visible,1);
+  assert.equal(personal.interactions.kinds.family_source_mine.matchedVisible,1);
+  assert.equal(personal.interactions.kinds.family_lookup.visibleTiming.p50,112);
+  assert.equal(workspaceReport(events,older,older,older,older,start,'2026-12-20T00:00:00Z').interactions.kinds.family_market.started,0);
   assert.equal(result.interactions.kinds.family_profile.matchedVisible,1);
   assert.equal(result.interactions.kinds.family_save.visibleTiming.p50,112);
   const previous=workspaceReport(events,older,older,older,older);

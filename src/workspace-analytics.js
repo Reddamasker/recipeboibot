@@ -3,11 +3,12 @@
 export const workspaceFeatures = Object.freeze(['collections', 'meal_plan', 'groceries']);
 export const workspaceClientEvents = Object.freeze(['workspace_view', 'workspace_action', 'workspace_interaction']);
 const plannerKinds = ['smart_plan_preview', 'smart_plan_redo', 'smart_plan_replace', 'smart_plan_add', 'smart_plan_remove'];
+const recipeKinds=['family_source_mine','family_source_mix','family_source_new','family_lookup','family_market','family_market_empty'];
 const unifiedKinds = ['family_profile', 'family_save'];
 const familyKinds = ['family_prices', 'family_setup', 'family_plan', 'family_generate', 'family_swap', 'family_groceries', 'family_check', 'family_offer', 'family_recipe', 'family_budget', 'family_instructions'];
 const previewOutcomes = Object.freeze(['started', 'visible', 'cancelled', 'error']);
 export const workspaceInteractionOutcomes = Object.freeze({
-  ...Object.fromEntries([...plannerKinds, ...familyKinds, ...unifiedKinds].map(kind => [kind, previewOutcomes])),
+  ...Object.fromEntries([...plannerKinds, ...familyKinds, ...unifiedKinds, ...recipeKinds].map(kind => [kind, previewOutcomes])),
   groceries_preview: previewOutcomes,
   groceries_share: Object.freeze(['started', 'copied', 'handed_off', 'manual_copy_shown', 'cancelled', 'error'])
 });
@@ -89,7 +90,7 @@ function timing(values) {
 }
 
 // events are already filtered by the parent product report's account/source cohort.
-export function workspaceReport(events, trackingSince, interactionsSince = null, smartPlanSince = null, familyMenuSince = null, unifiedSince = null) {
+export function workspaceReport(events, trackingSince, interactionsSince = null, smartPlanSince = null, familyMenuSince = null, unifiedSince = null, recipesSince = null) {
   const features = Object.fromEntries(workspaceFeatures.map(feature => [feature, {
     ...Object.fromEntries(counters.map(key => [key, 0])),
     visibleTiming: timing([]),
@@ -151,13 +152,14 @@ export function workspaceReport(events, trackingSince, interactionsSince = null,
     report.unobserved = report.serverConfirmed - report.visibleConfirmed;
     report.visibleTiming = timing(visibleDurations.get(feature));
   }
-  return { trackingSince, features, interactions: interactionsSince ? workspaceInteractionReport(events, interactionsSince, smartPlanSince, familyMenuSince, unifiedSince) : null };
+  return { trackingSince, features, interactions: interactionsSince ? workspaceInteractionReport(events, interactionsSince, smartPlanSince, familyMenuSince, unifiedSince, recipesSince) : null };
 }
 
-export function workspaceInteractionReport(events, trackingSince, smartPlanSince = null, familyMenuSince = null, unifiedSince = null) {
+export function workspaceInteractionReport(events, trackingSince, smartPlanSince = null, familyMenuSince = null, unifiedSince = null, recipesSince = null) {
   const previewKinds = smartPlanSince ? ['groceries_preview', ...plannerKinds] : ['groceries_preview'];
   if (familyMenuSince) previewKinds.push(...familyKinds);
   if (unifiedSince) previewKinds.push(...unifiedKinds);
+  if (recipesSince) previewKinds.push(...recipeKinds);
   const durations = Object.fromEntries(previewKinds.map(kind => [kind, []]));
   const kinds = {
     ...Object.fromEntries(previewKinds.map(kind => [kind, { started: 0, visible: 0, matchedVisible: 0, cancelled: 0, errors: 0, unmatchedOutcomes: 0, visibleTiming: timing([]) }])),
@@ -171,7 +173,8 @@ export function workspaceInteractionReport(events, trackingSince, smartPlanSince
     } catch { continue; }
     if (!Object.hasOwn(kinds, detail.kind) || plannerKinds.includes(detail.kind) && row.created_at < smartPlanSince
       || familyKinds.includes(detail.kind) && row.created_at < familyMenuSince
-      || unifiedKinds.includes(detail.kind) && row.created_at < unifiedSince) continue;
+      || unifiedKinds.includes(detail.kind) && row.created_at < unifiedSince
+      || recipeKinds.includes(detail.kind) && row.created_at < recipesSince) continue;
     const key = JSON.stringify([row.user_id, detail.kind, row.flow_id]);
     if (!flows.has(key)) flows.set(key, { kind: detail.kind });
     const flow = flows.get(key);
@@ -189,7 +192,7 @@ export function workspaceInteractionReport(events, trackingSince, smartPlanSince
     }
   }
   for (const kind of previewKinds) kinds[kind].visibleTiming = timing(durations[kind]);
-  return { trackingSince, ...(smartPlanSince && { smartPlanSince }), ...(familyMenuSince && { familyMenuSince }), ...(unifiedSince && { unifiedSince }), kinds };
+  return { trackingSince, ...(smartPlanSince && { smartPlanSince }), ...(familyMenuSince && { familyMenuSince }), ...(unifiedSince && { unifiedSince }), ...(recipesSince && { recipesSince }), kinds };
 }
 
 const exact = (object, keys) => object && typeof object === 'object' && !Array.isArray(object)
@@ -202,12 +205,15 @@ export function validWorkspaceInteractions(value) {
   if (hasPlanner) fields.push('smartPlanSince');
   if (hasFamily) fields.push('familyMenuSince');
   const unified=Object.hasOwn(value||{},'unifiedSince');
+  const recipes=Object.hasOwn(value||{},'recipesSince');
+  if (recipes) { if(!unified||!validDate(value.recipesSince))return false; fields.push('recipesSince'); }
   if (unified) { if(!hasFamily||!validDate(value.unifiedSince))return false; fields.push('unifiedSince'); }
   if (!exact(value, fields) || !validDate(value.trackingSince)
     || hasPlanner && !validDate(value.smartPlanSince) || hasFamily && !validDate(value.familyMenuSince)) return false;
   const previewKinds = hasPlanner ? ['groceries_preview', ...plannerKinds] : ['groceries_preview'];
   if (hasFamily) previewKinds.push(...familyKinds);
   if (unified) previewKinds.push(...unifiedKinds);
+  if (recipes) previewKinds.push(...recipeKinds);
   if (!exact(value.kinds, [...previewKinds, 'groceries_share'])) return false;
   const s = value.kinds.groceries_share;
   const previewCounters = ['started', 'visible', 'matchedVisible', 'cancelled', 'errors', 'unmatchedOutcomes'];

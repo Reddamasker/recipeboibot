@@ -28,7 +28,7 @@ export function vkusvillOffer(k, item, age) {
   return {shop:9,k,size,label,age,u:item.url,cost:Math.round(item.price.current*100),general:true};
 }
 
-export async function vkusvillOffers(request=fetch, pause=750) {
+export async function publicCatalogClient(request=fetch) {
   const headers={'content-type':'application/json',accept:'application/json, text/event-stream'};
   let id=0;
   async function rpc(method,params) {
@@ -53,6 +53,11 @@ export async function vkusvillOffers(request=fetch, pause=750) {
   const handshake=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'dishfinder-moscow-prices',version:'1.0'}});
   headers['mcp-protocol-version']=handshake.protocolVersion;
   await rpc('notifications/initialized',{});
+  return rpc;
+}
+
+export async function vkusvillOffers(request=fetch, pause=750) {
+  const rpc=await publicCatalogClient(request);
   const rows=[];
   let failures=0;
   for (const [k,sku] of Object.entries(skus)) {

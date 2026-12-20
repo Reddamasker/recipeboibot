@@ -53,4 +53,30 @@
 .um-group .um-access{min-height:48px;color:var(--review-accent);gap:12px}
 .um-group .um-access .r-icon{width:22px;height:22px}
 .review-shell [data-menu-sync]:not([hidden]),.review-shell .um~.r-workspace-notice{position:fixed;z-index:11;bottom:calc(93px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:min(90%,400px);background:white;border-radius:14px;padding:8px 12px;box-shadow:0 3px 20px #30253722;font-size:13px}
+.um .um-modes{display:grid;gap:6px;margin:12px 0}
+.um .um-modes button{display:flex;align-items:center;text-align:left;justify-content:space-between;gap:8px;min-height:48px;padding:10px 12px;border:1px solid var(--review-line);border-radius:14px;background:white;font-size:15px}
+.um .um-modes button[aria-pressed=true]{color:var(--review-accent);background:var(--review-soft);border-color:currentColor}
+.um .um-partial{width:100%;display:flex;align-items:center;text-align:left;justify-content:space-between;gap:8px;font-size:14px;border:1px solid var(--review-line);background:#fff;border-radius:14px;min-height:44px;padding:10px 12px}
+.um .um-partial[aria-pressed=true]{color:var(--review-accent);background:var(--review-soft)}
+.um .fm-product>.um-lookup{grid-area:1/1;justify-self:end;align-self:start;min-height:60px;width:98px}
+.um .fm-recipe>.um-no-cover{flex:0 0 74px;display:grid;place-items:center}
+.um .um-no-cover{display:grid;place-items:center;min-width:50px;width:62px;height:72px;border-radius:12px;color:var(--review-accent);background:var(--review-soft)}
+.um .um-summary,.um .um-advice{margin:12px 2px;font-size:13px;line-height:1.45}
+.um .um-advice{color:var(--review-accent);padding:10px 12px;border-radius:14px;background:white}
+.um .um-gap,.um .um-find{display:block;width:100%;margin:8px 0;padding:13px;border:1px dashed currentColor;color:var(--review-accent);background:white;border-radius:14px;font-size:15px}
+.um .um-find{border:0;font-weight:600}
+.um .um-lookup,.rc-card .um-ingredient{background:transparent;color:var(--review-accent,#9d405b);font-size:13px;font-weight:600;line-height:1.2;padding:9px 5px}
+.rc-card .um-ingredient{display:block;padding:5px 0;min-height:32px}
+.rc-card .um-card-day{margin:0 0 7px;text-transform:uppercase;letter-spacing:1px;font-size:12px;color:var(--review-accent,#9d405b);font-weight:600}
+.rc-card .um-card-context{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:10px;margin:12px 0 14px;font-size:14px}
+.rc-card .um-card-context button,.rc-card .um-save-card{border:0;min-height:42px;width:100%;padding:10px 12px;border-radius:16px;font-weight:600;background:#31263a;color:white;font-size:15px}
+.rc-card .um-save-card{margin:0 0 8px;color:#903d59;background:#f6eaf0}
+.um-market{font-size:15px;text-align:left;padding-bottom:24px;line-height:1.4;overflow-wrap:anywhere}
+.um-market .field,.um-market .primary{display:block;width:100%;margin:7px 0}
+.um-market article{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #e6e2eb}
+.um-market article b{white-space:nowrap;font-size:14px}
+.um-market a{color:#8f3655;text-decoration:underline;text-underline-offset:3px}
+.um-market h3{margin:18px 0 6px}
+.um-market small,.um-market p{display:block;color:#716b7a;font-size:13px;margin:4px 0 0}
+.um-market [data-results]:not(:empty){padding:10px 0}
 @media(max-width:350px){.review-shell .um .fm-header h1{font-size:22px}.um .fm-overview .fm-money,.um .fm-overview .fm-cart{padding:10px}.um .fm-money strong{font-size:16px}.um .um-start,.um .um-add{font-size:14px}}
