@@ -1,3 +1,4 @@
+import {setupOrderClicks,expireOrderClicks} from './order-clicks.mjs';
 import {createHash} from 'node:crypto';
 import {familyAdsVersion,familyBehaviorVersion,familyClick} from './direct.mjs';
 
@@ -25,11 +26,13 @@ export function setupFamilyAttribution(db) {
   CREATE TABLE IF NOT EXISTS product_analytics_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_web_attribution_since',new Date().toISOString());
+  setupOrderClicks(db);
   const removeOld=()=>{try{expireFamilyAttribution(db);}catch{/* Next pass retries. */}};
   removeOld();
   setInterval(removeOld,60*60*1000).unref();
 }
 export function expireFamilyAttribution(db, at=Date.now()) {
+  expireOrderClicks(db,at);
   db.prepare('DELETE FROM family_behavior_consent WHERE created_at<=?').run(new Date(at-30*day).toISOString());
   db.prepare('DELETE FROM family_web_attribution WHERE created_at<=?').run(new Date(at-30*day).toISOString());
   db.prepare('DELETE FROM family_ads_withdrawn WHERE created_at<=?').run(new Date(at-day).toISOString());
