@@ -24,6 +24,11 @@ test('all bot entry addresses use the shared shell with contour identity; anonym
           const files=[...html.matchAll(/(?:src|href)="([/][^"]+[.](?:js|css)[?][^"]+)"/g)].map(m=>m[1]);
           if(!files.some(s=>s.startsWith('/unified-menu.js?')))throw Error('Missing calendar module');
           for(let attempt=0;attempt<6;attempt++){
+            for(let stage=0;stage<9;stage++){
+              const probe=await fetch(origin+'/healthz?mini=app-boot');
+              if(!probe.ok)throw Error('Mini App probe status '+probe.status);
+              await probe.text();
+            }
             for(const file of files){
               const asset=await fetch(origin+file);
               if(!asset.ok)throw Error(file+' status '+asset.status);

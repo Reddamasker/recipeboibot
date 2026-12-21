@@ -1014,7 +1014,9 @@ test('polling completes a dinner callback without routing it as an absent messag
     assert.equal(database.getPendingIntent(user.id), null);
     const menu = calls.find((call) => call.method === 'setChatMenuButton');
     assert.equal(menu.body.menu_button.text, 'Меню');
-    assert.equal(new URL(menu.body.menu_button.web_app.url).searchParams.get('view'), 'collection');
+    const menuUrl=new URL(menu.body.menu_button.web_app.url);
+    assert.equal(menuUrl.searchParams.get('view'), 'meal-plan');
+    assert.equal(menuUrl.searchParams.get('v'), 'week-1');
   } finally { telegramModule.stopTelegramPolling(); globalThis.fetch = originalFetch; }
 });
 

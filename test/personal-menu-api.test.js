@@ -11,7 +11,7 @@ Object.assign(process.env, { DATABASE_PATH: file, BOT_PLATFORM: platform, TEST_C
   APP_URL: 'https://test-recipes.example.test',
   DINNER_LLM_ENABLED: 'false', DINNER_IMAGES_ENABLED: 'false', OPENAI_API_KEY: 'disabled', OPENAI_HTTPS_PROXY: '',
   OPENAI_TEXT_MODEL: 'fixture-only', DINNER_TEXT_MODEL: 'fixture-only' });
-const { db, upsertTelegramUser, allowUser, getRecipe } = await import('../src/db.js');
+const { db, upsertTelegramUser, allowUser, getRecipe, deleteUserData } = await import('../src/db.js');
 const { createServer } = await import('../src/server.js');
 const { makeTelegramInitData } = await import('../src/security.js');
 const { grantSubscription } = await import('../src/subscriptions.js');
@@ -68,4 +68,43 @@ test('saving a family dish reuses its card and private scheduled recipes respect
   assert.equal((await write(b,list[0].id)).status,200);
   const search=await fetch(base+'/api/workspace/menu-product-search',{method:'POST',headers:{authorization:a.authorization,'content-type':'application/json'},body:JSON.stringify({q:'https://example.test/'})});
   assert.equal(search.status,400);
+});
+
+test('week edits are private, versioned and isolated from real access and from personal plans',async()=>{
+  const a=account(),b=account();
+  const url=base+'/api/workspace/menu-weeks';
+  async function send(who,body,expected=200){
+    const res=await fetch(url,{headers:{...(who?{authorization:who.authorization}:{}),'content-type':'application/json'},
+      ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+    assert.equal(res.status,expected);return res.json();
+  }
+  await send(null,null,401);
+  const personal=platform==='max';
+  const scope=personal?'personal':'demo';
+  assert.deepEqual(await send(a),{access:null,scope,prices:null,weeks:[],...(personal?{priceRub:200}:{})});
+  const state=FamilyMenuEngine.fresh(),week=Date.UTC(2026,11,21);
+  const value={state,week,checked:['0-1-m-1'],adults:2,kids:1};
+  const command={version:0,scope,value};
+  if(personal){
+    await send(a,command,403);
+    await send(a,{...command,scope:'demo'},409);
+    state.manualOnly=true;
+  }
+  assert.deepEqual(await send(a,command),{version:1});
+  assert.deepEqual(await send(a,command),{version:1});
+  assert.deepEqual((await send(b)).weeks,[]);
+  assert.equal((await send(a)).weeks[0].value.week,week);
+  const changed={...value,checked:[]};
+  await send(a,{...command,value:changed},409);
+  await send(a,{...command,scope:randomUUID()},409);
+  await send(a,{...command,value:{...value,checked:['wrong-key']}},400);
+  await send(a,{...command,value:{...value,week:week+86400000}},400);
+  await send(a,{...command,value:{...value,state:{...state,plan:[]}}},400);
+  const second=await send(a,{...command,version:1,value:changed});
+  assert.equal(second.version,2);
+  await send(a,{...command,value:{...value,week:week+604800000}});
+  assert.equal((await send(a)).weeks.length,2);
+  assert.deepEqual((await request(a)).plan,[]);
+  deleteUserData(a.user.id);
+  assert.equal(db.prepare('SELECT count(*) n FROM menu_week_edits WHERE user_id=?').get(a.user.id).n,0);
 });

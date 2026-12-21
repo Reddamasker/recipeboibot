@@ -825,11 +825,14 @@ async function handleRequest(request, response) {
       }
       // Reopening the filter grid in a WebView without cache can fetch 35
       // product photos each time. Share the existing static photo budget.
-      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:(?:dinner|family-menu)\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[2345]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
+      const dishPhoto = request.method === 'GET' && /^\/assets\/(?:(?:dinner|family-menu)\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[23456]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
       // Several dish buttons can open separate uncached WebViews in one minute.
       // Charge only the static Mini App bundles to this bucket, never API calls.
       const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+\.(?:css|js|woff2)|(?:import-failures|family-menu|unified-menu)\.(?:css|js)|(?:import-job-controls|video-nutrition-ui|family-menu-(?:data|engine|analytics|options)|family-savings|family-store-marks|menu-products|menu-lookup|week-recipes)\.js)$/.test(url.pathname);
       if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
+      // Each cold launch emits several readiness probes. Keep their rate
+      // bounded independently so reopens cannot consume the API allowance.
+      else if(request.method==='GET' && url.pathname==='/healthz' && url.searchParams.has('mini'))rateLimit('mini-health:'+clientIp(request),90);
       else if(request.method==='POST'&&url.pathname==='/api/family-menu/steps')rateLimit('family-steps:'+clientIp(request),90);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname.startsWith('/family-menu') || url.pathname.startsWith('/api/family-menu/')) {
