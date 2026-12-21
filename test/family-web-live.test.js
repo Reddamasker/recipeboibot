@@ -128,6 +128,49 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
   assert.equal(report().rows[0].paid,false);
 });
 
+test('only visible family offers enter the split, isolated from the visit, retries and later payments',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const {purgeFamilyPriceTest}=await import('../src/family-price-experiment.js');
+  const receipt=randomUUID(),signal={receipt,edition:'list',scenario:'single',variant:'week',action:'price_seen',attempt:1};
+  const post=e=>route('/api/family-menu/events',e);
+  for(const extra of [{visit:randomUUID()},{receipt:'bad'},{scenario:'custom'},{variant:'free'},{edition:'bad'},{attempt:0}])
+    assert.equal((await post({...signal,...extra})).status,400);
+  const time=Date.now();
+  const report=(at=time+60000)=>familyLinkReport(db,'run',at).priceTest.rows;
+  const catalog=(await route('/api/family-menu/catalog')).data,planner=FamilySavings(catalog);
+  const request={...planner.engine.fresh(),store:6,shops:[6]},r=planner.calculate(request);
+  const state={...r.weeks[0].plan,shops:[6]},quote=planner.quote(r);
+  const order={state,adults:2,kids:1,consent:true,checkoutMode:'live',comparison:1,quote,
+    priceReceipt:receipt,checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
+  const create=async data=>(await route('/api/family-menu/checkout',data)).data.id;
+  const id=await create(order);
+  assert.ok(id);
+  assert.equal(await create({...order,priceReceipt:randomUUID()}),id);
+  assert.deepEqual(report(),[]);
+  assert.equal((await post({...signal,action:'price_intent'})).status,200);
+  assert.equal((await post(signal)).status,200);
+  assert.equal((await post({...signal,attempt:2,variant:'month',scenario:'flat'})).status,200);
+  assert.deepEqual({...report()[0]},{edition:'list',scenario:'single',variant:'week',seen:1,intent:1,ordered:1,paid:0,claimed:0,mature:0,paid7:0});
+  assert.equal(db.prepare('SELECT amount_kopeks FROM family_web_orders WHERE id=?').get(id).amount_kopeks,34900);
+  db.prepare('UPDATE family_web_orders SET paid_at=created_at,claimed_at=created_at WHERE id=?').run(id);
+  db.prepare('INSERT INTO family_web_max_orders VALUES(?,?,0)').run(id,'anonymous-max-price');
+  assert.equal(report()[0].paid,1);
+  assert.equal(report()[0].claimed,1);
+  assert.equal(report(time+8*86400000)[0].paid7,1);
+  assert.equal(report(time+8*86400000)[0].mature,1);
+  assert.equal(report()[0].paid7,0);
+  assert.equal(JSON.stringify(report()).includes(receipt),false);
+  assert.equal(db.prepare('SELECT count(*) n FROM family_price_orders WHERE receipt=?').get(receipt).n,0);
+  db.prepare('UPDATE family_web_max_orders SET internal=1 WHERE order_id=?').run(id);
+  assert.deepEqual(report(),[]);
+  for(const scenario of ['flat','partial','saving'])await post({...signal,receipt:randomUUID(),variant:'month',scenario,edition:undefined});
+  assert.equal(report().length,3);
+  assert.equal(report().every(r=>r.variant==='month'&&r.edition===null&&r.ordered===0),true);
+  purgeFamilyPriceTest(db,new Date(time+60000).toISOString());
+  assert.deepEqual(report(),[]);
+  assert.equal(db.prepare('SELECT count(*) n FROM family_price_orders').get().n,0);
+});
+
 test('public counter is allowed on the landing only, returns and anonymous goals remain isolated',async()=>{
   const page=await route('/family-menu/?return=hidden-order-id');
   const frame=await route('/family-menu/metrics-frame');

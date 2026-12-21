@@ -21,6 +21,13 @@
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
   try { if(typeof startFamilyDetails==='function')startFamilyDetails(visit,visible,resume&&prior.sent?.includes?.('quiz')); }catch{}
+  // A separate receipt identifies only the first visible price in this visit.
+  // Never send the quiz visit, ad click or checkout key with price signals.
+  const priceLive=typeof familyPageMode!=='undefined'&&familyPageMode==='live'&&location.origin==='https://dishfinder.ru'&&window.top===window.self;
+  const validPrice=p=>p&&uuid.test(p.receipt)&&['month','week'].includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
+  let price=priceLive&&resume&&validPrice(prior.price)?prior.price:null;
+  if(priceLive)actions.push('price_seen','price_intent');
+  const priceAction=a=>a==='price_seen'||a==='price_intent';
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
   const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
@@ -29,7 +36,7 @@
   if(window.familyResumeQuiz)opened=Math.min(0,window.familyResumeQuiz.at-Date.now());
   const active=()=>elapsed+(shown===null?0:Math.max(0,performance.now()-shown));
   function save() {
-    try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),edition,sent:[...sent],pending:[...queue.values()]})); } catch {}
+    try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),edition,price,sent:[...sent],pending:[...queue.values()]})); } catch {}
   }
   async function send(entry) {
     if(queue.get(entry.action)!==entry)return;
@@ -37,7 +44,7 @@
     try {
       const response=await fetch('/api/family-menu/events',{method:'POST',keepalive:true,referrerPolicy:'no-referrer',
         credentials:'omit',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4500),
-        body:JSON.stringify({visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
+        body:JSON.stringify(priceAction(action)?{action,attempt:entry.attempt,edition:entry.edition,receipt:price.receipt,variant:price.variant,scenario:price.scenario}:{visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
       if(!response.ok)throw Error('Rejected');
       queue.delete(action);
       sent.add(action);
@@ -54,13 +61,29 @@
   }
   function track(action) {
     if(!actions.includes(action)||sent.has(action)||queue.has(action)||!visible())return;
-    try { window.familyFunnel?.track(action); } catch {}
+    if(priceAction(action)&&!price)return;
+    if(!priceAction(action))try { window.familyFunnel?.track(action); } catch {}
     if(action==='quiz')opened=active();
     const duration=action==='calculated' && opened!==null ? Math.min(86400000,Math.max(0,Math.round(active()-opened))) : null;
     const entry={action,duration,attempt:1,edition};
     queue.set(action,entry);
     save();
     void send(entry);
+  }
+  if(priceLive){
+    window.familyAssignedPrice=()=>price?.variant;
+    window.familyPriceSeen=(variant,scenario)=>{
+      if(!visible()||price)return;
+      const next={receipt:crypto.randomUUID(),variant,scenario};
+      if(!validPrice(next))return;
+      price=next;
+      track('price_seen');
+    };
+    window.familyPriceReceipt=()=>{
+      if(!price||!visible())return;
+      track('price_intent');
+      return price.receipt;
+    };
   }
   const view=()=>{if(!returning) track('view');};
   function checkResult() {
