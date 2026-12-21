@@ -96,12 +96,6 @@ h3{font-size:22px;letter-spacing:-.03em;line-height:1.25}
 .hero-shop-mark{position:absolute;left:15px;width:30px;display:grid;place-items:center;pointer-events:none;color:var(--berry)}
 .hero-shop-mark>svg{width:24px;height:24px;stroke-width:1.7}
 .hero-shop:not([hidden])+.actions{margin-top:15px}
-@media(max-width:760px){
-  .hero:has(.hero-shop:not([hidden])){padding-top:22px}
-  .hero-shop{max-width:none;margin-top:17px}
-  .hero-shop .caption{font-size:16px}
-  .hero-shop:not([hidden])+.actions{gap:10px;margin-top:12px}
-}
 .fm-mark,.fm-mark svg{flex:none;display:block;width:32px;height:32px;stroke:none;fill:none}
 .near-title{margin:25px 0 14px}
 .near-title small{margin-top:5px}
@@ -179,6 +173,10 @@ footer .brand{font-size:23px}
   .btn.mini{font-size:14px;padding:11px 13px}
   .hero,.layout,.days,.faq,.lists{grid-template-columns:1fr}
   .hero{gap:32px;padding:37px 0 70px}
+  .hero:has(.hero-shop:not([hidden])){padding-top:22px}
+  .hero-shop{max-width:none;margin-top:17px}
+  .hero-shop .caption{font-size:16px}
+  .hero-shop:not([hidden])+.actions{gap:10px;margin-top:12px}
   .lede{font-size:17px}
   h1{font-size:clamp(38px,8.4vw,56px);margin:15px 0}
   .actions{margin-top:23px}
