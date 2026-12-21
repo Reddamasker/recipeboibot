@@ -1,4 +1,5 @@
 // First-party counts for a few public link variants. No visit-to-order relation here.
+import {setupFamilyPriceTest,purgeFamilyPriceTest,familyPriceReport} from './family-price-experiment.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { orderClickBasis } from './family-web/order-clicks.mjs';
 import { familyEditions, familySearchId } from './family-web/direct.mjs';
@@ -18,7 +19,10 @@ export function setupFamilyLinks(db,now=Date.now()) {
     CREATE INDEX IF NOT EXISTS family_edition_expiry ON family_order_editions(created_at);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_link_stats_since',new Date(now).toISOString());
+  setupFamilyPriceTest(db,now);
   const cleanup=()=>{
+    try { purgeFamilyPriceTest(db,new Date(Date.now()-30*day).toISOString()); }
+    catch { console.warn('family_price_cleanup_failed'); }
     try { db.prepare('DELETE FROM family_order_editions WHERE created_at<=?').run(new Date(Date.now()-30*day).toISOString()); }
     catch { console.warn('family_edition_cleanup_failed'); }
   };
@@ -132,5 +136,5 @@ export function familyLinkReport(db,params,now=Date.now()) {
         OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY g.edition`)
         .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);
   }
-  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel};
+  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,priceTest:familyPriceReport(db,start,end,at)};
 }

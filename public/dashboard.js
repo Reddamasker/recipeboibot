@@ -464,8 +464,33 @@ const insights=(()=>{
   return {refresh,clear};
 })();
 
+function drawPriceTest(test,edition) {
+  const body=$('#fp-rows'),note=$('#fp-coverage');
+  body.replaceChildren();
+  if(!test){note.textContent='За этот период данных теста нет.';return;}
+  const source=$('#fp-source').value,scenario=$('#fp-case').value;
+  const rows=test.rows.filter(r=>(source==='site'||(r.edition&&(edition==='all'||r.edition===edition)))&&
+    (scenario==='all'||r.scenario===scenario));
+  const stats=['month','week'].map(v=>{
+    const totals={};
+    for(const k of ['seen','intent','ordered','paid','claimed','mature','paid7'])
+      totals[k]=rows.filter(r=>r.variant===v).reduce((n,r)=>n+r[k],0);
+    return totals;
+  });
+  const fraction=(n,d)=>d?(n/d).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:2}):'—';
+  const date=new Date(test.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+  note.textContent='С '+date+' МСК. Вариант случайный 50/50. В обоих случаях 349 ₽ за 30 дней. Выборка по дате первого видимого предложения в визите. Каждый этап учитывается один раз на показ, в том числе при повторных заказах. Итог за 7 суток доступен только для показов с полным сроком наблюдения.';
+  for(const [key,title] of [['seen','Увидели цену'],['intent','Начали оформление'],['ordered','Создали заказ'],['paid','Оплатили к текущему моменту'],['claimed','Получили меню'],['rate','Оплатили из увидевших'],['mature','Прошло 7 суток'],['paid7','Оплатили за 7 суток'],['rate7','Конверсия за 7 суток']]){
+    const tr=node('tr'),th=node('th','',title);
+    th.scope='row';tr.append(th);
+    for(const t of stats)tr.append(node('td','',key==='rate'?fraction(t.paid,t.seen):key==='rate7'?fraction(t.paid7,t.mature):key==='paid7'&&!t.mature?'—':number(t[key])));
+    body.append(tr);
+  }
+}
+for(const id of ['#fp-source','#fp-case'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
+  drawPriceTest(f?.priceTest,edition);
   const body=$('#family-steps'),spend=$('#family-spend');
   body.replaceChildren();
   spend.replaceChildren();

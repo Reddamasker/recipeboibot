@@ -31,6 +31,22 @@
   const photo=id=>pictures[id]?`<img src="${pictures[id]}" alt="">`:'';
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
+  let assignedPrice;
+  function choosePrice(){
+    if(assignedPrice)return assignedPrice;
+    const key='family-price-v1',now=Date.now();
+    const seen=window.familyAssignedPrice?.();
+    if(seen)return assignedPrice=seen;
+    try{
+      const cached=JSON.parse(localStorage.getItem(key));
+      if(cached?.expires>now&&['month','week'].includes(cached.variant))return assignedPrice=cached.variant;
+    }catch{}
+    const roll=globalThis.crypto?.getRandomValues?.(new Uint8Array(1))?.[0]??Math.floor(Math.random()*256);
+    assignedPrice=roll<128?'month':'week';
+    try{localStorage.setItem(key,JSON.stringify({variant:assignedPrice,expires:now+30*86400000}));}catch{}
+    return assignedPrice;
+  }
+
   window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,nearby,live=false}={}) {
     const current=document.getElementById('family-quiz');
     if(current?.open) return;
@@ -199,14 +215,75 @@
       }
       return offers.get(store);
     }
-    function result(){
-      if(comparison){
-        const heading=quote?'Ваше меню готово':'Нужен другой магазин';
-        return '<div data-family-result>'+title(heading,label(family(),'человек','человека','человек')+' · '+O.schedule(state.counts))+
-          '<div class="fq-savings">'+comparison.render(state,report,date)+'</div></div>'+
-          (quote?'<div class="fq-between"><button type="button" class="fq-link" data-fq="change-shops">Изменить магазины</button><button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button></div>'+offer():
-            report.missing?'':'<p class="fq-fine">Для одной из следующих недель не хватает цен. Выберите другой основной магазин.</p>');
+    // The personalised result uses the exact four-week quote sent to checkout.
+    // The editable sample on the public landing has its own comparison controls.
+    function personalResult(){
+      if(!quote){
+        const reason=report.missing?'В основном магазине не хватает цен для первой недели.':
+          'Для одной из следующих недель не хватает цен.';
+        return '<div data-family-result>'+title('Нужен другой магазин',reason+' Выберите другой основной магазин.')+'</div>';
       }
+      const {weeks,amount}=report, w=weeks[0], cart=w.chosen;
+      const shops=state.shops, multi=shops.length>1, saving=multi&&amount>0;
+      const partial=weeks.some(week=>week.coverage.some(c=>c.cost===null));
+      const store=i=>'«'+esc(E.stores[i])+'»';
+      const paired=cart.other!==undefined;
+      const route=[cart.id,...(paired?[cart.other]:[])].map(i=>esc(E.stores[i])).join(' + ');
+      const budget=state.limit*100, over=cart.cost>budget;
+      const row=(key,value,cls='')=>`<div class="fq-receipt-row ${cls}"><span>${key}</span><b>${money(value)}</b></div>`;
+      const trips=[0,0];
+      for(const r of cart.rows)for(const p of r.purchases)trips[p.trip]+=p.cost;
+      const schedule=O.schedule(generated.counts);
+      const shopPlan=weeks.every(x=>x.chosen.id===state.store&&x.chosen.other===undefined);
+      let intro;
+      if(saving)intro='По сравнению с покупкой тех же продуктов только в сети '+store(state.store)+'. Без учёта стоимости доступа, дороги и доставки.';
+      else if(!cart.cost)intro='На первую неделю хватает ваших запасов.';
+      else if(!multi)intro=over?'Стоимость покупок в сети '+store(state.store)+' с учётом запасов дома.':
+        'Покупки в сети '+store(state.store)+' укладываются в ваш бюджет на неделю — '+money(budget)+'.';
+      else if(partial)intro='По известным ценам для первой недели подходит '+route+'.';
+      else if(shopPlan)intro='Можно купить всё в сети '+store(state.store)+'. По расчёту на 4 недели второй магазин не даст дополнительной экономии.';
+      else intro='План покупок на первую неделю с учётом запасов дома.';
+      const heading=saving?'Возможная экономия за 4 недели':'Продукты на неделю';
+      let card='';
+      if(saving){
+        card='<div class="fq-receipt-row"><div><h3>Продукты на неделю</h3><small>'+route+'</small></div><strong>'+money(cart.cost)+'</strong></div>';
+        if(w.delta>0){
+          card+=row('Только в сети '+store(state.store),w.baseline.cost,'fq-divider')+row('Экономия за неделю',w.delta,'fq-positive');
+          if(paired&&w.single.id!==state.store)card+='<p>Из них '+money(w.single.cost-cart.cost)+' даёт дополнительный заход. Остальное можно сэкономить, сменив сеть на '+store(w.single.id)+'.</p>';
+          const example=cart.rows.map((r,i)=>({r,base:w.baseline.rows[i]}))
+            .filter(({r,base})=>r.cost<base.cost&&r.purchases.length&&r.purchases.every(p=>p.store===r.purchases[0].store))
+            .sort((a,b)=>(b.base.cost-b.r.cost)-(a.base.cost-a.r.cost))[0];
+          if(example){
+            const {r,base}=example, item=items[r.k];
+            const qty=x=>x.purchases.reduce((s,p)=>s+p.qty,0);
+            const size=qty(r)===qty(base)?', '+qty(r).toLocaleString('ru-RU')+' '+esc(item.unit):' на неделю';
+            card+='<p class="fq-example">'+esc(item.name)+size+' — '+money(r.cost)+' в сети '+store(r.purchases[0].store)+
+              ', '+money(base.cost)+' в сети '+store(state.store)+'. <b>Разница '+money(base.cost-r.cost)+'.</b></p>';
+          }
+        }
+      }
+      if(!saving||!w.delta){
+        card+='<div class="fq-receipt-row"><h3>План закупок</h3><small>'+route+'</small></div>';
+        if(trips[0])card+=row('В начале недели',trips[0],'fq-divider');
+        if(trips[1])card+=row('К пятнице',trips[1]);
+        if(!cart.cost&&saving)card+='<p>На первую неделю хватает ваших запасов.</p>';
+        card+='<p class="fq-divider"><b>'+schedule+'</b></p>';
+        if(cart.cost)card+='<p>В списке указано, что и сколько купить к каждому походу в магазин.</p>';
+      }
+      if(over)card+='<p class="fq-over">Выше бюджета на '+money(cart.cost-budget)+'</p>';
+      const fine=(partial?'У некоторых магазинов указаны не все цены. Сравниваем только известные позиции. ':'')+
+        (shops.includes(9)?'У «ВкусВилла» общие цены без привязки к городу. ':'')+
+        'Москва, цены каталога на '+esc(date)+'. Упаковки и цены в вашем магазине могут отличаться.'+
+        (saving?'':' Дорога и доставка не учтены.');
+      return `<div data-family-result class="fq-summary">
+        <section class="fq-highlight"><h2 id="fq-title" tabindex="-1">${heading}</h2>
+          <strong>${money(saving?amount:cart.cost)}</strong><p>${intro}</p></section>
+        <section class="fq-receipt">${card}</section><p class="fq-disclaimer">${fine}</p></div>
+        <div class="fq-between"><button type="button" class="fq-link" data-fq="change-shops">Изменить магазины</button>
+        <button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button></div>`;
+    }
+    function result(){
+      if(comparison)return personalResult();
       const b=E.basket(generated), i=generated.store;
       const diff=b.missing?null:generated.limit*100-b.cost;
       const day=generated.counts.findIndex(row=>row.some(Boolean));
@@ -242,15 +319,41 @@
         ${comparison?'':prices.maxAvailable===true?`<div class="fq-destination"><strong>Где открыть меню?</strong><div class="fq-pairs">
           ${['telegram','max'].map(x=>tile('platform:'+x,'<b>'+(x==='max'?'MAX':'Telegram')+'</b>',platform===x)).join('')}
         </div></div>`:live?'<p>После оплаты откроется бот «Твои рецепты» в Telegram.</p>':'<p>После подтверждения меню откроется в тестовом боте Telegram.</p>'}
-        ${live?'<p>Доступ закрепится за одним аккаунтом. После оплаты вернитесь в эту вкладку, чтобы открыть меню.</p>':''}
+        ${live?'<p>Доступ закрепится за одним аккаунтом. После оплаты откроется выбранный мессенджер.</p>':''}
         </section>`;
     }
     const messenger=(key,name,logo)=>`<button type="button" class="fq-messenger fq-${key}" data-fq="platform:${key}" ${pressed(platform===key)}>
       <img src="/brand/${logo}.svg" width="24" height="24" alt="">${name}${icon('tick')}</button>`;
     const destination=()=>!comparison?'':prices.maxAvailable===true?
-      `<div class="fq-delivery" role="group" aria-labelledby="fq-delivery-title"><span id="fq-delivery-title">Где открыть?</span>
+      `<div class="fq-delivery" role="group" aria-labelledby="fq-delivery-title"><span id="fq-delivery-title">Где получить?</span>
         ${messenger('telegram','Telegram','telegram')}${messenger('max','MAX','max-white')}</div>`:
-      '<p class="fq-channel">После оплаты откроется '+(live?'Telegram':'тестовый Telegram')+'</p>';
+      '';
+    function priceBlock(){
+      const variant=choosePrice(),week=variant==='week';
+      const scenario=state.shops.length===1?'single':report.amount>0?'saving':
+        report.weeks.some(w=>w.coverage.some(c=>c.cost===null))?'partial':'flat';
+      return `<div class="fq-tariff" data-variant="${variant}" data-scenario="${scenario}">
+        <div>${week?'<strong>87 ₽</strong> за неделю меню':'<strong>349 ₽</strong> за месяц'}</div>
+        <b>${week?'349 ₽ одним платежом за 4 недели меню':'Один платёж за 4 недели меню для всей семьи'}</b>
+        <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
+    }
+    let priceObserver;
+    function observePrice(){
+      if(!window.familyPriceSeen||window.familyAssignedPrice?.()||!dialog.open||step!==7||!quote||document.visibilityState!=='visible')return;
+      const el=bottom.querySelector('.fq-tariff');
+      if(!el||!el.getClientRects().length)return;
+      const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+      if(style.visibility!=='visible'||style.opacity==='0'||rect.top>=innerHeight||rect.bottom<=0)return;
+      if(Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top)<rect.height/2)return;
+      window.familyPriceSeen(el.dataset.variant,el.dataset.scenario);
+    }
+    function checkPrice(){try{observePrice();}catch{}}
+    if(window.familyPriceSeen){
+      document.addEventListener('visibilitychange',checkPrice);
+      dialog.addEventListener('scroll',checkPrice,true);
+    }
+    const destinationNote=()=>live?'После оплаты откроется '+(platform==='max'?'MAX':'Telegram'):
+      'Тестовая оплата без списания · '+(platform==='max'?'MAX':'Telegram');
     const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 349 ₽ за 30 дней, без автопродления.':' на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
     function render(reset=true){
@@ -259,7 +362,7 @@
       const focus=!reset&&document.activeElement?.dataset?.fq;
       dialog.dataset.step=step<7?sections[step]:'result';
       top.innerHTML=`<div class="fq-heading">${step?`<button type="button" class="fq-round" data-fq="back" aria-label="Назад">${icon('back')}</button>`:'<span></span>'}
-        <b>Семейное меню</b><button type="button" class="fq-round" data-fq="close" aria-label="Закрыть анкету">${icon('close')}</button></div>
+        <b>Семейное меню${step===7&&comparison&&quote?`<small>${label(family(),'человек','человека','человек')} · ${portions(generated.counts.flat().reduce((s,n)=>s+n,0))}</small>`:''}</b><button type="button" class="fq-round" data-fq="close" aria-label="Закрыть анкету">${icon('close')}</button></div>
         ${step<7?`<div class="fq-progress" aria-hidden="true">${sections.map((_,i)=>`<i class="${i<=step?'active':''}"></i>`).join('')}</div>
         <div class="fq-stage"><b>${sections[step]}</b><span>Шаг ${step+1} из ${sections.length}</span></div>`:''}`;
       body.innerHTML=views[step]();
@@ -267,10 +370,21 @@
       const canPay=step===7&&(comparison?!!quote:!E.basket(generated).missing);
       if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 349 ₽':'Тестовая оплата · 349 ₽'):step===7?'Выбрать другой магазин':'Далее';
-      bottom.innerHTML=`<p hidden role="alert"></p>${canPay?destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>`;
+      bottom.innerHTML=`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
+      priceObserver?.disconnect();
+      if(canPay&&comparison&&window.familyPriceSeen){
+        requestAnimationFrame(checkPrice);
+        if(typeof IntersectionObserver==='function'){
+          priceObserver=new IntersectionObserver(checkPrice,{threshold:[0.5,1]});
+          priceObserver.observe(bottom.querySelector('.fq-tariff'));
+        }
+      }
       if(step===3) budgetUpdate();
       if(open) for(const el of body.querySelectorAll('details')) el.open=open.has(el.dataset.section);
-      if(reset) body.querySelector('h2').focus({preventScroll:true});
+      if(reset){
+        body.querySelector('h2').focus({preventScroll:true});
+        dialog.querySelector('.fq-shell').scrollTop=0;
+      }
       else if(focus) [...dialog.querySelectorAll('[data-fq]')].find(el=>el.dataset.fq===focus)?.focus({preventScroll:true});
       body.scrollTop=offset;
       if(window.familyDetail){observe();requestAnimationFrame(observe);}
@@ -343,6 +457,7 @@
       if(paying||paid||step!==7||!consent?.checked||!generated||(comparison?!quote:E.basket(generated).missing))return;
       error();
       paying=true;
+      checkPrice();
       detail('submit',platform);
       const button=bottom.querySelector('[data-fq=pay]');
       dialog.setAttribute('aria-busy','true');
@@ -407,6 +522,7 @@
         case 'platform':
           if(key!=='telegram'&&!(key==='max'&&prices.maxAvailable===true))return;
           platform=key;
+          if(comparison)bottom.querySelector('.fq-channel').textContent=destinationNote();
           detail('platform',key);
           for(const el of dialog.querySelectorAll('[data-fq^="platform:"]'))el.setAttribute('aria-pressed',String(el.dataset.fq==='platform:'+platform));
           return;
@@ -462,12 +578,10 @@
       render(false);
       body.querySelector('#fq-choice')?.focus({preventScroll:true});
     });
-    dialog.addEventListener('toggle',e=>{
-      if(!comparison||step!==7||!e.target.open||!e.target.matches('.savings-details details'))return;
-      detail('breakdown',e.target.hasAttribute('data-month')?'month':e.target.hasAttribute('data-products')?'products':'stores');
-    },true);
     dialog.addEventListener('cancel',e=>{if(paying)e.preventDefault();});
     dialog.addEventListener('close',()=>{
+      priceObserver?.disconnect();
+      if(window.familyPriceSeen)document.removeEventListener('visibilitychange',checkPrice);
       if(window.familyDetail)document.removeEventListener('visibilitychange',observe);
       if(!paid)detail('close');
       try { window.familyAdvertising?.place(null); } catch {}

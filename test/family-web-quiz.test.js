@@ -13,7 +13,7 @@ const E=FamilyMenuEngine.withPrices(prices,Date.parse(prices.asOf));
 const source=readFileSync(new URL('../src/family-web/quiz.js',import.meta.url),'utf8');
 // Exercise the same delegated actions and checkout callback as the browser.
 // No external requests, payment SDK, contact, browser identity or bot token.
-function form(options={},comparison=false){
+function form(options={},comparison=false,extras={}){
   const events=[],orders=[],listeners={},nodes={};
   const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},insertAdjacentHTML(_,html){this.links=html;},querySelector:get,querySelectorAll:()=>[]};
   const dialog={
@@ -23,6 +23,7 @@ function form(options={},comparison=false){
   };
   const ctx={FamilyOptions,FamilyMenuData,FamilyMenuEngine,snapshot:prices,pictures:{},setupShopMark:()=>'',familyTrack:name=>events.push(name),
     document:{body:{append(){}},getElementById:()=>null,createElement:()=>dialog}};
+  Object.assign(ctx,extras);
   ctx.window=ctx;
   if(comparison){
     ctx.FamilySavings=FamilySavings;
@@ -311,4 +312,34 @@ test('pantry pieces offset actual recipe grams once, including a legacy gram ent
   const line=E.basket(state).rows.find(r=>r.k==='a');
   assert.equal(line.used,320);
   assert.equal(line.remaining,line.required-320);
+});
+
+test('the first half of the random byte sees monthly pricing, the second weekly, independent of savings',()=>{
+  const data=withExtraPrices(prices,Date.parse(prices.asOf));
+  for(const [roll,variant] of [[0,'month'],[127,'month'],[128,'week'],[255,'week']]){
+    let saved;
+    const context={crypto:{getRandomValues:()=>[roll]},localStorage:{getItem:()=>saved,setItem:(k,v)=>{saved=v;}}};
+    const q=form({prices:data,live:true,nearby:[6]},true,context);
+    q.next(7);
+    assert.match(q.body.innerHTML,/План закупок/);
+    assert.doesNotMatch(q.body.innerHTML,/<details|Экономия за неделю|Возможная экономия|пример из меню/);
+    assert.ok(q.footer.innerHTML.includes('data-variant="'+variant+'" data-scenario="single"'));
+    assert.equal(q.footer.innerHTML.includes('87 ₽'),variant==='week');
+    assert.equal(q.footer.innerHTML.includes('349 ₽</strong> за месяц'),variant==='month');
+    assert.match(q.footer.innerHTML,/Оплатить 349 ₽/);
+    const second=form({prices:data,live:true,nearby:[6,7]},true,{...context,crypto:{getRandomValues:()=>[255-roll]}});
+    second.next(7);
+    assert.ok(second.footer.innerHTML.includes('data-variant="'+variant+'"'));
+    assert.doesNotMatch(second.body.innerHTML,/<details|Вернитесь|вернитесь|пример из меню/);
+  }
+});
+test('equally priced stores and over-budget menus show truthful totals and never a false saving',()=>{
+  const data=structuredClone(withExtraPrices(prices,Date.parse(prices.asOf)));
+  data.stores[7].items=structuredClone(data.stores[6].items);
+  const q=form({prices:data,live:true,nearby:[6,7]},true);
+  q.next(3);q.input('fq-limit',1);q.next(4);
+  assert.match(q.body.innerHTML,/Выше бюджета/);
+  assert.match(q.body.innerHTML,/План закупок/);
+  assert.doesNotMatch(q.body.innerHTML,/укладываются|Возможная экономия/);
+  assert.match(q.footer.innerHTML,/data-scenario="flat"/);
 });

@@ -1,4 +1,5 @@
 // Separate from public catalog visits, bot accounts and personal subscriptions.
+import {recordPriceSignal} from './family-price-experiment.js';
 import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { familyCheckoutMode } from './family-checkout.js';
@@ -32,6 +33,10 @@ export function setFamilyAdvertisingConsent(data) {
   catch { counters.writeFailures++; throw Object.assign(Error('Временно не удалось записать выбор'),{status:503}); }
 }
 export function recordFamilyWebEvent(event) {
+  if(mode==='live' && mode===familyCheckoutMode() && ['price_seen','price_intent'].includes(event?.action)){
+    try {return recordPriceSignal(db,event,Date.now());}
+    catch { counters.writeFailures++; throw Object.assign(Error('Временно не удалось записать показ'),{status:503}); }
+  }
   if(!mode || mode!==familyCheckoutMode() || !event || typeof event!=='object' ||
      Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped','edition'].includes(k)) ||
      (event.edition!==undefined && (mode!=='live' || !editions.includes(event.edition))))return false;
