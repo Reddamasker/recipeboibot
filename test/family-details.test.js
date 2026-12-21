@@ -151,11 +151,11 @@ test('first-party details accept only bounded typed values, no products, identif
   for(const entry of [{...event,text:'hi'},ev(1,0,'done',[13]),ev(1,0,'done',[1,1]),ev(1,1,'done',[3,4]),
     ev(1,2,'done',Array(21).fill(7)),ev(1,3,'done',0),ev(1,4,'done',{style:'quick',devices:['fake']}),
     ev(1,5,'change',['secret']),ev(1,6,'done',{product:'secret'}),ev(1,7,'result',{store:0,cost:-1}),
-    ev(1,8,'paid'),ev(1,8,'reason','phone'),ev(129,0,'open'),{...event,ago:31000}]){
+    ev(1,8,'paid'),ev(1,8,'reason','phone'),ev(129,0,'open'),{...event,ago:600001}]){
     assert.equal(recordFamilyDetails(db,batch(event,entry),now),false);
   }
   assert.equal(recordFamilyDetails(db,{...batch(event),yclid:'private'},now),false);
-  assert.equal(recordFamilyDetails(db,{...batch(event),attempt:4},now),false);
+  assert.equal(recordFamilyDetails(db,{...batch(event),attempt:19},now),false);
   assert.equal(read(db,'all').total,0);
   assert.ok(recordFamilyDetails(db,batch(event,ev(2,2,'done',Array(21).fill(3)),ev(3,3,'block'),ev(4,3,'close'),ev(5,3,'reason','long')),now));
   assert.ok(recordFamilyDetails(db,{...batch(ev(1,1,'done',[1,0])),attempt:2},now));
@@ -260,7 +260,7 @@ test('detail queue freezes when hidden, retries the same sequence, never stores 
     setTimeout:fn=>{timers.push(fn);return fn;},clearTimeout:fn=>{const i=timers.indexOf(fn);if(i!==-1)timers.splice(i,1);},
     AbortSignal,fetch:async(url,options)=>{values.push(JSON.parse(options.body));return {ok:values.length>1};}};
   ctx.window.top=ctx.window.self=ctx.window;
-  runInNewContext(readFileSync('src/family-web/details.js','utf8'),ctx);
+  runInNewContext(readFileSync('src/family-web/delivery.js','utf8')+'\n'+readFileSync('src/family-web/details.js','utf8'),ctx);
   ctx.startFamilyDetails(visit,()=>ctx.document.visibilityState==='visible');
   const send=ctx.window.familyDetail;
   send(3,'open');time=900;

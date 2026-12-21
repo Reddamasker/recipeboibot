@@ -9,18 +9,14 @@ function startFamilyDetails(visit,visible,alreadyStarted=false) {
   }catch{}
   const queue=[];
   let outstanding=0;
-  async function send(events,attempt=1) {
-    try{
-      const response=await fetch('/api/family-menu/steps',{method:'POST',credentials:'omit',keepalive:true,
-        referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4500),
-        body:JSON.stringify({visit,events:events.map(({at,...event})=>({...event,ago:Math.min(30000,Math.max(0,Math.round(performance.now()-at)))})),attempt,dropped})});
-      if(!response.ok)throw Error();
-    }catch{
-      if(attempt<3){setTimeout(()=>send(events,attempt+1),attempt*850);return;}
-      dropped=Math.min(128,dropped+events.length);
-    }
-    outstanding-=events.length;
-    if(queue.length)flush();
+  function send(events) {
+    deliverFamilySignal('steps',events[0].at,attempt=>({
+      visit,events:events.map(({at,...event})=>({...event,ago:Math.min(600000,Math.max(0,Date.now()-at))})),attempt,dropped
+    }),ok=>{
+      if(!ok)dropped=Math.min(128,dropped+events.length);
+      outstanding-=events.length;
+      if(queue.length)flush();
+    });
   }
   function flush(){
     clearTimeout(timer);
@@ -32,11 +28,11 @@ function startFamilyDetails(visit,visible,alreadyStarted=false) {
   }
   function push(step,kind,value=null,ms=0){
     if(seq>=128)return;
-    if(queue.length>=16){dropped=Math.min(128,dropped+1);return;}
+    // The existing 128-step limit also bounds the in-memory backlog during an outage.
     seq++;
     try{sessionStorage.setItem(key,JSON.stringify({visit,seq}));}catch{}
-    queue.push({seq,step,kind,value,ms,at:performance.now()});
-    if(queue.length>=8)flush();
+    queue.push({seq,step,kind,value,ms,at:Date.now()});
+    if(queue.length>=8||kind==='result')flush();
     else if(queue.length===1)timer=setTimeout(flush,150);
   }
   function elapsed(){

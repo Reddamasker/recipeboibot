@@ -31,10 +31,34 @@ export function setupFamilyLinks(db,now=Date.now()) {
 }
 
 // Called inside the same savepoint as the first successful event delivery.
-export function countFamilyLink(db,edition,action,now) {
+export function countFamilyLink(db,edition,action,now,attempt=1) {
   if(!editions.includes(edition) || !actions.includes(action))return;
-  db.prepare(`INSERT INTO family_link_days VALUES(?,?,?,1)
-    ON CONFLICT(day,edition,action) DO UPDATE SET n=n+1`).run(moscowDay(now),edition,action);
+  const inc=db.prepare(`INSERT INTO family_link_days VALUES(?,?,?,1)
+    ON CONFLICT(day,edition,action) DO UPDATE SET n=n+1`);
+  inc.run(moscowDay(now),edition,action);
+  if(action==='calculated'&&attempt>1)inc.run(moscowDay(now),edition,'retried_result');
+}
+
+function deliveryReport(db,start,end,from,to) {
+  const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_delivery_since'").get()?.value;
+  if(!since||since>end)return null;
+  const rows=Object.fromEntries(['all',...editions].map(k=>[k,{
+    valid:0,missing:0,invalid:0,tagged:0,hit:0,result:0,goal:0,retried:0
+  }]));
+  const add=({edition,...values})=>{
+    if(!editions.includes(edition))return;
+    for(const [key,n] of Object.entries(values)){
+      rows.all[key]+=n;
+      rows[edition][key]+=n;
+    }
+  };
+  for(const row of db.prepare(`SELECT g.edition,SUM(d.source='valid') valid,SUM(d.source='missing') missing,
+    SUM(d.source='invalid') invalid,SUM(d.tagged) tagged,SUM(d.hit) hit,SUM(d.result) result,SUM(d.goal) goal
+    FROM family_funnel_grants g JOIN family_funnel_delivery d USING(removal_hash)
+    WHERE g.created_at BETWEEN ? AND ? GROUP BY g.edition`).all(start>since?start:since,end))add(row);
+  for(const row of db.prepare(`SELECT edition,SUM(n) retried FROM family_link_days WHERE day BETWEEN ? AND ?
+    AND action='retried_result' GROUP BY edition`).all(from,to))add(row);
+  return {since,...rows};
 }
 
 export function recordOrderEdition(db,id,edition,at) {
@@ -178,6 +202,6 @@ export function familyLinkReport(db,params,now=Date.now()) {
         OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY g.edition`)
         .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);
   }
-  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,
+  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,delivery:deliveryReport(db,start,end,from,to),
     shopTest:familyShopReport(db,start,end,at),priceTest:familyPriceReport(db,start,end,at)};
 }

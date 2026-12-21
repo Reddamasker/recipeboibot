@@ -33,25 +33,27 @@ export function setFamilyAdvertisingConsent(data) {
   catch { counters.writeFailures++; throw Object.assign(Error('Временно не удалось записать выбор'),{status:503}); }
 }
 export function recordFamilyWebEvent(event) {
+  const ago=event?.ago===undefined?0:event.ago;
+  if(!Number.isSafeInteger(ago)||ago<0||ago>600000||(ago>0&&!(event.attempt>1)))return false;
+  const now=Date.now()-ago;
   if(mode==='live' && mode===familyCheckoutMode() && ['price_seen','price_intent'].includes(event?.action)){
-    try {return recordPriceSignal(db,event,Date.now());}
+    try {return recordPriceSignal(db,event,now);}
     catch { counters.writeFailures++; throw Object.assign(Error('Временно не удалось записать показ'),{status:503}); }
   }
   if(!mode || mode!==familyCheckoutMode() || !event || typeof event!=='object' ||
-     Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped','edition'].includes(k)) ||
+     Object.keys(event).some(k=>!['visit','action','duration','attempt','dropped','edition','ago'].includes(k)) ||
      (event.edition!==undefined && (mode!=='live' || !editions.includes(event.edition))))return false;
   const {visit,action,duration,attempt,dropped}=event;
   if(typeof visit!=='string' || !validId.test(visit) || !actions.includes(action) ||
-     !Number.isSafeInteger(attempt) || attempt<1 || attempt>3 ||
+     !Number.isSafeInteger(attempt) || attempt<1 || attempt>18 ||
      !Number.isSafeInteger(dropped) || dropped<0 || dropped>8 ||
      !(duration===null || (action==='calculated' && Number.isSafeInteger(duration) && duration>=0 && duration<=86400000)))return false;
   try {
-    const now=Date.now();
     db.exec('SAVEPOINT family_event');
     try {
       const {changes}=db.prepare('INSERT OR IGNORE INTO family_web_events VALUES(?,?,?,?,?,?,?)')
         .run(mode,visit,action,duration,attempt,dropped,new Date(now).toISOString());
-      if(changes && event.edition)countFamilyLink(db,event.edition,action,now);
+      if(changes && event.edition)countFamilyLink(db,event.edition,action,now,attempt);
       db.exec('RELEASE family_event');
     } catch (error) {
       db.exec('ROLLBACK TO family_event; RELEASE family_event');

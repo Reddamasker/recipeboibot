@@ -463,3 +463,47 @@ test('funnel links only a granted browser, deduplicates checkout, and withdrawal
   assert.equal((await post({state:'ready'})).status,400);
   assert.equal(report().funnel.budget.grants,0);
 });
+
+test('delivery is anonymous, cumulative per consent, segmented, revocable and distinct from retried visible results',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const {familyFunnelVersion}=await import('../src/family-web/direct.mjs');
+  const attr='/api/family-menu/attribution', key=randomUUID();
+  const base={entry:'hero',version:familyFunnelVersion,edition:'list',key};
+  const post=async data=>(await route(attr,{funnel:{...base,...data}})).status;
+  const progress=signals=>post({state:'progress',signals});
+  const report=()=>familyLinkReport(db,'today',Date.now()+1000);
+  const before=report();
+  assert.equal(await progress(['result']),400);
+  for(const source of ['valid','valid'])assert.equal(await post({state:'accepted',source}),200);
+  for(const patch of [{source:'12345'},{source:'missing',edition:undefined},{yclid:'12345'},{source:'valid',signals:['goal']}])
+    assert.equal(await post({state:'accepted',...patch}),400);
+  for(const flags of [['paid'],[],['goal','goal'],['goal','other'],['goal'],['hit']])assert.equal(await progress(flags),400);
+  for(const flags of [['tagged','hit','result','goal'],['tagged'],['result'],['tagged','hit','result','goal']])
+    assert.equal(await progress(flags),200);
+  assert.equal(await post({state:'progress',edition:'budget',signals:['hit']}),400);
+  for(const source of ['missing','invalid']){
+    const alt={key:randomUUID(),edition:'budget'};
+    assert.equal(await post({...alt,state:'accepted',source}),200);
+    assert.equal(await post({...alt,state:'progress',signals:['tagged']}),400);
+    assert.equal(await post({...alt,state:'progress',signals:['result','goal']}),200);
+  }
+  const event={visit:randomUUID(),action:'calculated',attempt:5,duration:3500,dropped:0,ago:1800,edition:'list'};
+  const send=async patch=>(await route('/api/family-menu/events',{...event,...patch})).status;
+  for(const patch of [{ago:-1},{ago:600001},{attempt:19},{attempt:1},{ago:'7'},{yclid:'12345'}])
+    assert.equal(await send(patch),400);
+  const start=Date.now();
+  assert.equal(await send({}),200);
+  assert.equal(await send({attempt:6,ago:2100}),200);
+  const logged=db.prepare('SELECT created_at FROM family_web_events WHERE visit=?').get(event.visit);
+  assert.ok(Date.parse(logged.created_at)>=start-1800&&Date.parse(logged.created_at)<=Date.now()-1800);
+  const snapshot=report(), d=snapshot.delivery;
+  assert.equal(snapshot.tagged.calculated,before.tagged.calculated+1);
+  assert.deepEqual(d.list,{valid:1,missing:0,invalid:0,tagged:1,hit:1,result:1,goal:1,retried:before.delivery.list.retried+1});
+  assert.equal(d.all.missing,1);assert.equal(d.budget.invalid,1);assert.equal(d.all.goal,3);
+  assert.ok(!JSON.stringify(d).includes(key));
+  assert.equal((await route(attr,{orderOptOut:key})).status,200);
+  assert.equal(await progress(['result','goal']),400);
+  assert.equal(report().delivery.list.goal,0);
+  assert.equal(report().delivery.list.retried,d.list.retried);
+  assert.equal(report().delivery.all.goal,2);
+});

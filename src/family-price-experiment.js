@@ -35,8 +35,8 @@ export function recordPriceSignal(db,e,now){
   if(!['price_seen','price_intent'].includes(e.action)||!idOk(e.receipt)||
     (e.offerRub!==undefined && e.offerRub!==familyPriceRub)||!variants.includes(e.variant)||!scenarios.includes(e.scenario)||
     ![undefined,'budget','list','campaign'].includes(e.edition)||
-    !Number.isInteger(e.attempt)||e.attempt<1||e.attempt>3||
-    Object.keys(e).some(k=>!['action','receipt','variant','scenario','edition','attempt','offerRub'].includes(k)))return false;
+    !Number.isInteger(e.attempt)||e.attempt<1||e.attempt>18||
+    Object.keys(e).some(k=>!['action','receipt','variant','scenario','edition','attempt','offerRub','ago'].includes(k)))return false;
   db.prepare('INSERT OR IGNORE INTO family_price_signals(receipt,action,variant,scenario,edition,created_at,offer_rub) VALUES(?,?,?,?,?,?,?)')
     .run(digest(e.receipt),e.action,e.variant,e.scenario,e.edition??null,new Date(now).toISOString(),e.offerRub??349);
   return true;

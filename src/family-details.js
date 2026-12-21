@@ -31,7 +31,7 @@ const landingCodes=new Set([...sections.flatMap(key=>['seen_'+key,'time_'+key]),
   'sample_ready','sample_error','start_header','start_offer','start_bottom','start_edit',
   'meter_loaded','meter_error','meter_hit','meter_stopped']);
 function validEvent(e) {
-  if(!object(e,['seq','step','kind','ms','value','ago'])||!number(e.seq,128,1)||!number(e.step,8)||!number(e.ms,day)||!number(e.ago,30000))return false;
+  if(!object(e,['seq','step','kind','ms','value','ago'])||!number(e.seq,128,1)||!number(e.step,8)||!number(e.ms,day)||!number(e.ago,600000))return false;
   const {step,kind,value}=e;
   if(kind==='landing')return step===0&&landingCodes.has(value)&&(value.startsWith('time_')?e.ms>0:e.ms===0);
   if(kind==='sample')return step===7&&validStep[0](value)&&value.length>0;
@@ -69,7 +69,7 @@ export function setupFamilyDetails(db,now=Date.now()){
 }
 export function recordFamilyDetails(db,data,now=Date.now()){
   if(!object(data,['visit','events','attempt','dropped'])||typeof data.visit!=='string'||!id.test(data.visit)||
-    !number(data.attempt,3,1)||!number(data.dropped,128)||!Array.isArray(data.events)||
+    !number(data.attempt,18,1)||!number(data.dropped,128)||!Array.isArray(data.events)||
     !number(data.events.length,8,1)||!data.events.every(validEvent))return false;
   const insert=db.prepare('INSERT OR IGNORE INTO family_quiz_steps VALUES(?,?,?,?,?,?,?,?,?)');
   db.exec('SAVEPOINT family_quiz_batch');

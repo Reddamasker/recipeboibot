@@ -8,6 +8,7 @@
   const edition=familyEdition(params);
   const tags=familyClick(params);
   const click=tags?.campaign_id===familySearchId && (!tags.ad_id||Object.values(familyEditions).includes(tags.ad_id))?tags:null;
+  const source=!edition?undefined:click?'valid':params.has('yclid')?'invalid':'missing';
   const visible=()=>document.visibilityState==='visible';
   const actions=new Set(),controls=new Map();
   let grant,frame,confirmed=false,ready=false,started=false,client,failed=false,stopped=false,timeout;
@@ -17,7 +18,8 @@
       try{
         const response=await fetch('/api/family-menu/attribution',{method:'POST',credentials:'omit',
           keepalive:true,referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4200),
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({funnel:{...grant,state}})});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({funnel:{...grant,state,
+            source:state==='accepted'?source:undefined}})});
         if(response.ok)return true;
         if(response.status===400||response.status===403)break;
       }catch{}
@@ -25,6 +27,19 @@
     }
     return false;
   };
+  // These acknowledgements are cumulative and may arrive out of order.
+  // Retry only our own diagnostic POST, never the counter hit or reachGoal.
+  const signals=new Set();
+  function note(state){
+    if(!edition||!enabled()||!confirmed||signals.has(state))return;
+    if((state==='tagged'||state==='hit')&&!click)return;
+    if(state==='hit')signals.add('tagged');
+    if(state==='goal')signals.add('result');
+    signals.add(state);
+    const count=signals.size;
+    deliverFamilySignal('attribution',Date.now(),()=>enabled()&&signals.size===count?
+      {funnel:{...grant,state:'progress',signals:[...signals]}}:null,()=>{});
+  }
   const clean=()=>{
     for(const [button,control] of controls){
       control.label.remove();control.line.hidden=true;
@@ -41,7 +56,11 @@
   function flush(){
     if(!enabled()||!ready||!frame?.contentWindow||!visible())return;
     const send=message=>frame.contentWindow.postMessage({type:'family-metrika',...message},target);
-    if(!started){send({action:'start',click,edition,skipHit:!!window.familyResumeQuiz?.ack});started=true;}
+    if(!started){
+      const skipHit=!!window.familyResumeQuiz?.ack;
+      send({action:'start',click,edition,skipHit});started=true;
+      if(skipHit&&click)note('hit');
+    }
     for(const action of actions)send({action});
     actions.clear();
   }
@@ -60,6 +79,7 @@
   window.addEventListener('message',e=>{
     if(!enabled()||!frame||e.source!==frame.contentWindow||e.origin!==target||e.data?.type!=='family-meter-status')return;
     if(e.data.state==='failed'){miss();return;}
+    if(['tagged','hit','result','goal'].includes(e.data.state)){note(e.data.state);return;}
     if(e.data.state!=='ready'||client||typeof e.data.client!=='string'||!/^[1-9][0-9]{0,31}$/.test(e.data.client))return;
     client=e.data.client;clearTimeout(timeout);void post('ready');
   });

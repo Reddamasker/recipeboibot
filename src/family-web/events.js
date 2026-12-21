@@ -43,26 +43,22 @@
   function save() {
     try { sessionStorage.setItem(key,JSON.stringify({visit,time:Date.now(),edition,price,sent:[...sent],pending:[...queue.values()]})); } catch {}
   }
-  async function send(entry) {
-    if(queue.get(entry.action)!==entry)return;
-    const {action,duration}=entry;
-    try {
-      const response=await fetch('/api/family-menu/events',{method:'POST',keepalive:true,referrerPolicy:'no-referrer',
-        credentials:'omit',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4500),
-        body:JSON.stringify(priceAction(action)?{action,attempt:entry.attempt,edition:entry.edition,receipt:price.receipt,offerRub:price.offerRub,variant:price.variant,scenario:price.scenario}:{visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
-      if(!response.ok)throw Error('Rejected');
+  function send(entry) {
+    const {action,duration,edition,at}=entry;
+    deliverFamilySignal('events',at,(attempt,ago)=>{
+      if(queue.get(action)!==entry)return;
+      entry.attempt=attempt;
+      if(attempt>1)save();
+      const timing=attempt>1?{ago}:{};
+      return priceAction(action)?
+        {action,attempt,edition,receipt:price.receipt,offerRub:price.offerRub,variant:price.variant,scenario:price.scenario,...timing}:
+        {visit,action,duration,attempt,dropped,edition,...timing};
+    },ok=>{
       queue.delete(action);
-      sent.add(action);
-    } catch {
-      if(entry.attempt<3){
-        entry.attempt++;
-        setTimeout(()=>send(entry),entry.attempt*600);
-      } else {
-        queue.delete(action);
-        dropped=Math.min(dropped+1,8);
-      }
-    }
-    save();
+      if(ok)sent.add(action);
+      else dropped=Math.min(dropped+1,8);
+      save();
+    },entry.attempt);
   }
   function track(action) {
     if(!actions.includes(action)||sent.has(action)||queue.has(action)||!visible())return;
@@ -70,7 +66,7 @@
     if(!priceAction(action))try { window.familyFunnel?.track(action); } catch {}
     if(action==='quiz')opened=active();
     const duration=action==='calculated' && opened!==null ? Math.min(86400000,Math.max(0,Math.round(active()-opened))) : null;
-    const entry={action,duration,attempt:1,edition};
+    const entry={action,duration,attempt:1,edition,at:Date.now()};
     queue.set(action,entry);
     save();
     void send(entry);
@@ -120,7 +116,10 @@
   },true);
   if(resume && Array.isArray(prior.pending))for(const old of prior.pending.slice(0,actions.length)){
     if(!old||(priceAction(old.action)&&!price)||!actions.includes(old.action)||sent.has(old.action)||queue.has(old.action))continue;
-    const entry={action:old.action,duration:Number.isSafeInteger(old.duration)?old.duration:null,attempt:2,
+    const at=Number.isSafeInteger(old.at)?old.at:prior.time;
+    if(at>Date.now()||Date.now()-at>600000)continue;
+    const entry={action:old.action,duration:Number.isSafeInteger(old.duration)?old.duration:null,at,
+      attempt:Number.isSafeInteger(old.attempt)&&old.attempt>0?old.attempt+1:2,
       edition:['budget','list','campaign'].includes(old.edition)?old.edition:undefined};
     queue.set(entry.action,entry);
     void send(entry);

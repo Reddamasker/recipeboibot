@@ -212,6 +212,9 @@ test('isolated www tag queues the ID lookup and all goals and only replies to th
   assert.deepEqual(Array.from(window.ym.a.slice(3),c=>c[2]),['family_menu_quiz','family_menu_calculated','family_menu_checkout']);
   assert.equal(window.ym.a[0][2].webvisor,false);
   window.ym.a[2][2]('8456789012345678901');
-  assert.equal(replies[0].target,origin);
-  assert.equal(replies[0].data.client,'8456789012345678901');
+  window.ym.a[1][3].callback();
+  window.ym.a[4][4]();
+  assert.ok(replies.every(r=>r.target===origin));
+  assert.deepEqual(replies.map(r=>r.data.state),['tagged','result','ready','hit','goal']);
+  assert.equal(replies.find(r=>r.data.state==='ready').data.client,'8456789012345678901');
 });

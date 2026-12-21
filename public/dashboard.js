@@ -520,10 +520,24 @@ function drawFamilyReport(data) {
   spend.replaceChildren();
   $('#family-date').textContent='';
   $('#family-coverage').textContent='';
+  const delivery=f?.delivery?.[edition],rows=$('#family-delivery-rows');
+  rows.replaceChildren();
+  rows.closest('table').hidden=!delivery;
+  $('#family-delivery-note').textContent='За этот период данных о передаче нет.';
   if(!f){$('#family-date').textContent='Статистика сайта пока недоступна.';return;}
   const money=n=>(n/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
   const date=d=>d.split('-').reverse().join('.');
   const stamp=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  if(delivery){
+    $('#family-delivery-note').textContent='Сбор с '+stamp(f.delivery.since)+' МСК. В таблице учтены только выбранные ссылки.';
+    for(const [key,label] of [['valid','В ссылке есть корректный по формату yclid'],['missing','В ссылке нет yclid'],
+      ['invalid','Метка yclid некорректна или повторяется'],['tagged','Просмотр с yclid передан счётчику'],
+      ['hit','Счётчик сообщил об отправке просмотра с yclid'],['result','Цель показа расчёта передана счётчику'],
+      ['goal','Счётчик сообщил об отправке цели'],['retried','Сайт принял расчёт после повтора']]){
+      const tr=node('tr'),th=node('th','',label);
+      th.scope='row';tr.append(th,node('td','',number(delivery[key])));rows.append(tr);
+    }
+  }
   const ad=data.spend?.[edition],selected=edition==='all'?f.tagged:f.byEdition[edition];
   const range=f.from===f.to?date(f.from):date(f.from)+' – '+date(f.to);
   $('#family-date').textContent='Директ № 717740041 · '+range+(ad?' · данные Директа на '+stamp(data.spend.at)+' МСК':'');

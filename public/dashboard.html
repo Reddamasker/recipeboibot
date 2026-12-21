@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-shop-ab-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-delivery-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -45,6 +45,12 @@
         <div id="family-spend" aria-live="polite"></div>
         <p id="family-coverage"></p>
         <table aria-label="Действия на сайте"><thead><tr><th scope="col">Этап</th><th scope="col" id="family-source">С меткой</th><th scope="col">Весь сайт</th></tr></thead><tbody id="family-steps"></tbody></table>
+        <details class="methodology" id="family-delivery">
+          <summary>Передача расчётов в Метрику</summary>
+          <p id="family-delivery-note"></p>
+          <table aria-label="Доставка событий по выбранным ссылкам"><thead><tr><th>Этап</th><th>Количество</th></tr></thead><tbody id="family-delivery-rows"></tbody></table>
+          <p>Первые семь строк учитывают открытия с согласием на аналитику по дате открытия анкеты. Отправка счётчиком не гарантирует зачёт в Директе. Последняя строка показывает расчёты по выбранным ссылкам, которые сайт принял после повтора, независимо от согласия на Метрику.</p>
+        </details>
         <details class="methodology"><summary>Как читать отчёт</summary>
           <p>Можно выбрать один день или период с запуска кампании в пределах последних 30 дней. Обе даты включительно, время московское. Показы, клики и расход с НДС поступают из Яндекс Директа и могут обновляться с задержкой.</p>
           <p>«С меткой» показывает действия по ссылкам выбранной кампании или объявления. Ссылку можно переслать. При потере меток источник неизвестен. Вся кампания включает ссылки без номера конкретного объявления.</p>

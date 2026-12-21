@@ -13,6 +13,10 @@ export function setupOrderClicks(db) {
     removal_hash TEXT PRIMARY KEY, version TEXT NOT NULL, entry TEXT NOT NULL, edition TEXT,
     created_at TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0);
   CREATE INDEX IF NOT EXISTS family_funnel_grant_date ON family_funnel_grants(created_at);
+  CREATE TABLE IF NOT EXISTS family_funnel_delivery (
+    removal_hash TEXT PRIMARY KEY REFERENCES family_funnel_grants(removal_hash) ON DELETE CASCADE,
+    source TEXT NOT NULL, tagged INTEGER NOT NULL DEFAULT 0, hit INTEGER NOT NULL DEFAULT 0,
+    result INTEGER NOT NULL DEFAULT 0, goal INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS family_order_clients (
     order_id TEXT PRIMARY KEY REFERENCES family_web_orders(id) ON DELETE CASCADE,
     removal_hash TEXT NOT NULL REFERENCES family_funnel_grants(removal_hash) ON DELETE CASCADE,
@@ -27,6 +31,8 @@ export function setupOrderClicks(db) {
   CREATE TABLE IF NOT EXISTS family_order_click_blocks (digest TEXT PRIMARY KEY, created_at TEXT NOT NULL);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_funnel_since',new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
+    .run('family_delivery_since',new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_order_clicks_since',new Date().toISOString());
 }
@@ -71,6 +77,7 @@ export function withdrawOrderClicks(db,key,at=new Date()) {
     db.prepare('INSERT OR REPLACE INTO family_order_click_blocks VALUES(?,?)').run(hash,at.toISOString());
     db.prepare('DELETE FROM family_order_clicks WHERE removal_hash=?').run(hash);
     db.prepare('DELETE FROM family_order_clients WHERE removal_hash=?').run(hash);
+    db.prepare('DELETE FROM family_funnel_delivery WHERE removal_hash=?').run(hash);
     db.prepare('DELETE FROM family_funnel_grants WHERE removal_hash=?').run(hash);
     db.exec('RELEASE family_order_optout');
     return true;
@@ -84,17 +91,36 @@ export function withdrawOrderClicks(db,key,at=new Date()) {
 // Never accept an identifier as permission. Confirm the visible start action first.
 export function recordFunnelGrant(db,data,at=new Date()) {
   if(!data || typeof data!=='object' || Array.isArray(data) ||
-     Object.keys(data).some(k=>!['key','version','entry','edition','state'].includes(k)) ||
+     Object.keys(data).some(k=>!['key','version','entry','edition','state','source','signals'].includes(k)) ||
      !validKey(data.key) || data.version!==familyFunnelVersion ||
      !['hero','nav','example','bottom'].includes(data.entry) ||
-     !['accepted','ready','failed'].includes(data.state) ||
+     !['accepted','ready','failed','progress'].includes(data.state) ||
+     (data.source!==undefined&&(data.state!=='accepted'||!data.edition||!['valid','missing','invalid'].includes(data.source))) ||
+     (data.signals!==undefined&&data.state!=='progress') ||
      (data.edition!==undefined&&!['campaign',...Object.keys(familyEditions)].includes(data.edition)))return false;
   const hash=digest(data.key);
-  return db.prepare(`INSERT INTO family_funnel_grants(removal_hash,version,entry,edition,created_at,ready,failed)
+  // Only consented, tagged starts have diagnostics. No visit, click or client ID.
+  if(data.state==='progress'){
+    const flags=['tagged','hit','result','goal'],signals=data.signals;
+    if(!data.edition||!Array.isArray(signals)||!signals.length||signals.length>flags.length||
+       !signals.every(s=>flags.includes(s))||new Set(signals).size!==signals.length||
+       (signals.includes('hit')&&!signals.includes('tagged'))||
+       (signals.includes('goal')&&!signals.includes('result')))return false;
+    return db.prepare(`UPDATE family_funnel_delivery SET
+      tagged=MAX(tagged,?),hit=MAX(hit,?),result=MAX(result,?),goal=MAX(goal,?)
+      WHERE removal_hash=? AND (source='valid' OR ?=0) AND EXISTS (
+        SELECT 1 FROM family_funnel_grants WHERE removal_hash=? AND version=? AND entry=? AND edition=?)`)
+      .run(...flags.map(f=>+signals.includes(f)),hash,+(signals.includes('tagged')||signals.includes('hit')),
+        hash,data.version,data.entry,data.edition).changes===1;
+  }
+  const saved=db.prepare(`INSERT INTO family_funnel_grants(removal_hash,version,entry,edition,created_at,ready,failed)
     SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM family_order_click_blocks WHERE digest=?)
     ON CONFLICT(removal_hash) DO UPDATE SET ready=MAX(ready,excluded.ready),failed=MAX(failed,excluded.failed)
     WHERE entry=excluded.entry AND version=excluded.version AND edition IS excluded.edition`)
     .run(hash,data.version,data.entry,data.edition??null,at.toISOString(),+(data.state==='ready'),+(data.state==='failed'),hash).changes===1;
+  if(saved&&data.source)db.prepare('INSERT OR IGNORE INTO family_funnel_delivery(removal_hash,source) VALUES(?,?)')
+    .run(hash,data.source);
+  return saved;
 }
 export function linkFunnelClient(db,orderId,grant,edition,at) {
   if(!grant||typeof grant!=='object'||Array.isArray(grant)||!validKey(grant.key)||

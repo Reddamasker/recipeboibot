@@ -29,15 +29,21 @@
       document.head.append(script);
       window.ym(familyCounter,'init',{url,defer:true,webvisor:false,clickmap:false,trackLinks:false,
         trackHash:false,accurateTrackBounce:false,disableYtm:true,sendTitle:false});
-      if(!message.skipHit)window.ym(familyCounter,'hit',url,
-        {title:'Твои рецепты — семейное меню',referer:''});
+      if(!message.skipHit){
+        window.ym(familyCounter,'hit',url,{title:'Твои рецепты — семейное меню',referer:'',
+          callback:()=>{if(tags&&!failed)report('hit');}});
+        if(tags)report('tagged');
+      }
       if(isolated)window.ym(familyCounter,'getClientID',value=>{
         if(!failed && typeof value==='string' && /^[1-9][0-9]{0,31}$/.test(value))report('ready',value);
         else report('failed');
       });
     } else if(active && ['quiz','calculated','checkout'].includes(message.action) && !seen.has(message.action)) {
       seen.add(message.action);
-      window.ym(familyCounter,'reachGoal','family_menu_'+message.action);
+      if(message.action==='calculated'&&isolated){
+        window.ym(familyCounter,'reachGoal','family_menu_calculated',{},()=>{if(!failed)report('goal');});
+        report('result');
+      }else window.ym(familyCounter,'reachGoal','family_menu_'+message.action);
     }
   });
 })();

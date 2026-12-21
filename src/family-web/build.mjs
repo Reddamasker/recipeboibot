@@ -49,7 +49,7 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
   const scripts=[text('../../public/family-menu-data.js'),text('../../public/family-menu-engine.js'),
     'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),
     text('../../public/family-store-marks.js'),text('marks.js'),online?text('../../public/family-savings.js')+'\n'+text('savings.js'):text('page.js'),
-    live?familyEditionScript():'',
+    online?text('delivery.js'):'',live?familyEditionScript():'',
     ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\ntry {\n'+text('funnel.js')+'\n} catch {}\n} catch {}':'',
     live?text('behavior.js')+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),
     ...((mode==='test'||live)?[text('cashbox.js')]:[]),text('checkout.js')].join('\n');

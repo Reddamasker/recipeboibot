@@ -76,7 +76,7 @@ test('the preview records server confirmations separately and excludes linked in
 });
 
 import {familyEditionScript,familyCampaign,familyEditions,familySearchId} from '../src/family-web/direct.mjs';
-const script=readFileSync(new URL('../src/family-web/events.js',import.meta.url),'utf8');
+const script=['delivery','events'].map(name=>readFileSync(new URL('../src/family-web/'+name+'.js',import.meta.url),'utf8')).join('\n');
 function browser({protocol='https:',search='',fail=false,internal=false,live=false,reload=false,store=new Map()}={}) {
   const events=[],listeners={},timers=[];
   let now=0;
@@ -85,7 +85,7 @@ function browser({protocol='https:',search='',fail=false,internal=false,live=fal
   const context={window:{},document,location:{protocol,search,origin:'https://dishfinder.ru'},crypto:{randomUUID},URLSearchParams,
     localStorage:{getItem:()=>internal?String(Date.now()+300000):null},
     sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},performance:{now:()=>now,getEntriesByType:()=>[{type:reload?'reload':'navigate'}]},getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
-    requestAnimationFrame:fn=>fn(),innerHeight:420,setTimeout:fn=>timers.push(fn),AbortSignal,
+    requestAnimationFrame:fn=>fn(),innerHeight:420,clearTimeout(){},setTimeout:fn=>timers.push(fn),AbortSignal,
     fetch:async(url,request)=>{
       events.push({url,params:JSON.parse(request.body),referrer:request.referrerPolicy});
       return {ok:!fail || events.length>1};
@@ -137,4 +137,43 @@ test('only visible views and results count, no URL or payment payload leaves the
   assert.equal(returned.events[0].referrer,'no-referrer');
   assert.equal(browser({protocol:'file:'}).window.familyTrack,undefined);
   assert.equal(browser({internal:true}).window.familyTrack,undefined);
+});
+
+test('a visible offline result survives three failures, online, BFCache and reload without replaying a goal',async()=>{
+  const store=new Map(),id=randomUUID(),requests=[],goals=[],timers=new Set();
+  const tick=()=>new Promise(r=>setImmediate(r));
+  let online=false,now=1734000000000;
+  function load(reload=false){
+    const handlers={};
+    const window={addEventListener:(name,fn)=>handlers[name]=fn,familyFunnel:{track:a=>goals.push(a)}};
+    window.self=window.top=window;
+    const document={readyState:'complete',visibilityState:'visible',addEventListener(){},
+      querySelector:()=>({getClientRects:()=>[1],getBoundingClientRect:()=>({top:20,bottom:400})})};
+    runInNewContext(script,{window,document,URLSearchParams,crypto:{randomUUID:()=>id},Date:{now:()=>now},
+      performance:{now:()=>now,getEntriesByType:()=>[{type:reload?'reload':'navigate'}]},
+      location:{protocol:'https:',origin:'https://dishfinder.ru',search:''},innerHeight:680,
+      getComputedStyle:()=>({opacity:'1',visibility:'visible'}),requestAnimationFrame:fn=>fn(),
+      sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},AbortSignal,
+      setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn),
+      fetch:async(_,opts)=>{const body=JSON.parse(opts.body);requests.push(body);
+        if(!online&&body.action==='calculated')throw Error('offline');return {ok:true};}});
+    return {window,handlers};
+  }
+  const page=load();page.window.familyTrack('quiz');page.window.familyTrack('calculated');await tick();
+  for(let n=0;n<2;n++){now+=2000;[...timers][0]();await tick();}
+  assert.equal(requests.filter(r=>r.action==='calculated').length,3);
+  now+=90000;online=true;page.handlers.online();page.handlers.pageshow();await tick();
+  assert.equal(timers.size,0);
+  assert.deepEqual(requests.at(-1),{action:'calculated',duration:0,visit:id,attempt:4,dropped:0,ago:94000});
+  assert.equal(goals.filter(x=>x==='calculated').length,1);
+  const n=requests.length;load(true);await tick();assert.equal(requests.length,n);
+  store.clear();online=false;
+  load().window.familyTrack('calculated');await tick();timers.clear();
+  now+=45000;online=true;
+  load(true);await tick();
+  assert.equal(requests.at(-1).ago,45000);assert.equal(requests.at(-1).visit,id);
+  assert.equal(goals.filter(x=>x==='calculated').length,2);
+  store.clear();online=false;load().window.familyTrack('calculated');await tick();
+  const count=requests.length;now+=600001;online=true;[...timers][0]();await tick();
+  assert.equal(requests.length,count);assert.equal(timers.size,0);
 });
