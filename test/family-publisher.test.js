@@ -19,12 +19,16 @@ test('extra recipe features stay on the test result and out of the checkout runt
   assert.ok(template.includes(heading));
   assert.match(template,/#family-quiz\[data-step=result\] \.fq-summary:has\(\+ \.fq-between\)::after\{\s*content:"Что ещё получаете в боте"/);
   for (const text of ['Импорт рецептов из соцсетей','Подбор блюд из того, что есть дома',
-    'Личную книгу рецептов с поиском','Импорт по личной подписке. 7 дней бесплатно.'])
+    'Личную книгу рецептов с поиском','Всё это входит в семейный доступ на 30 дней.'])
     assert.ok(template.includes(text),text);
+  assert.doesNotMatch(template,/личной подписк|7 дней бесплатно|\{\{included-features\}\}/i);
+  assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
   const script=build({online:true,mode:'test'}).match(/<script>([\s\S]+?)<\/script>/)[1];
   assert.ok(!script.includes(heading));
-  for (const other of [presentation('live').template,build({online:true,mode:'preview'}),build()])
+  for (const other of [presentation('live').template,build({online:true,mode:'preview'}),build()]){
     assert.ok(!other.includes(heading));
+    assert.doesNotMatch(other,/В один платёж входят|Всё это входит в семейный доступ|\{\{included-features\}\}/);
+  }
 });
 
 test('static presentation round-trips the page without transporting local checkout JS',()=>{

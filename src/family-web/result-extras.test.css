@@ -29,15 +29,15 @@
   line-height:1.65;
 }
 #family-quiz[data-step=result] .fq-summary + .fq-between::after{
-  content:"Импорт по личной подписке. 7 дней бесплатно.";
+  content:"Всё это входит в семейный доступ на 30 дней.";
   grid-area:2/1/3/-1;
   background:#fff;
   border-radius:0 0 17px 17px;
-  color:var(--muted);
+  color:#145b41;
   padding:4px 15px 11px;
   font-size:12px;
   line-height:1.35;
-  font-weight:400;
+  font-weight:600;
 }
 #family-quiz[data-step=result] .fq-summary + .fq-between .fq-link:first-child{text-align:left}
 #family-quiz[data-step=result] .fq-summary + .fq-between .fq-link:last-child{text-align:right}
