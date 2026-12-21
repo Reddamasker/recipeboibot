@@ -37,13 +37,13 @@ function cashboxEvents(params){
   };
 }
 
-async function startFamilyCashbox(params,{live,request,panel,pay,back,resume,track,validOrder}){
+async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder}){
   const {id}=params, url='/payment/start/'+id;
   let record=()=>{};
   try{record=cashboxEvents(params);}catch{}
   const visible=()=>document.visibilityState==='visible';
   const fallback=['Открыть на сайте Робокассы',()=>{record('fallback');location.assign(url);}];
-  const retry=['Вернуться к оплате',()=>startFamilyCashbox(params,{live,request,panel,pay,back,resume,track,validOrder})];
+  const retry=[priceRub===349?'Вернуться к оплате · 349 ₽':'Вернуться к оплате',()=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder})];
   const status=['Проверить статус',()=>resume(id)];
   let sdk,frame,bar,finished=false,shown=false,elapsed=0,start=null;
   function tick(){
@@ -113,7 +113,7 @@ async function startFamilyCashbox(params,{live,request,panel,pay,back,resume,tra
   }
   if(!visible())return panel(live?'Оплата':'Тестовая оплата','Продолжите в этой вкладке.',[retry,back]);
   record('launch');
-  panel('Открываем кассу',live?'Разовый платёж 349 ₽ за 30 дней.':'Тестовая оплата 349 ₽. Деньги не спишутся.',[]);
+  panel('Открываем кассу',live?'Разовый платёж '+priceRub+' ₽ за 30 дней.':'Тестовая оплата '+priceRub+' ₽. Деньги не спишутся.',[]);
   window.addEventListener('pagehide',leave);
   let fields;
   try{
@@ -122,7 +122,7 @@ async function startFamilyCashbox(params,{live,request,panel,pay,back,resume,tra
     const validMode=live
       ? !Object.hasOwn(fields,'IsTest')&&fields.Shp_contour==='production'&&/^8[0-9]{11}$/.test(fields.InvId)
       : fields.IsTest==='1'&&fields.Shp_contour==='test'&&/^9[0-9]{11}$/.test(fields.InvId);
-    if(!validMode||fields.OutSum!=='349.00'||Object.hasOwn(fields,'Recurring'))throw Error();
+    if(!validMode||![200,349].includes(priceRub)||fields.OutSum!==priceRub.toFixed(2)||Object.hasOwn(fields,'Recurring'))throw Error();
   }catch(e){
     if(!pay.open)return stop('leave');
     if(e.status===410){stop('leave');return resume(id);}
@@ -136,7 +136,7 @@ async function startFamilyCashbox(params,{live,request,panel,pay,back,resume,tra
     help.type='button';
     help.textContent='Касса не открылась?';
     help.onclick=()=>problem('frame');
-    bar.append(live?'Оплата · 349 ₽':'Тест · 349 ₽',help);
+    bar.append((live?'Оплата · ':'Тест · ')+priceRub+' ₽',help);
     document.body.append(bar);
     sdk.StartPayment(fields,{onComplete:complete});
     frame=document.getElementById('robokassa_iframe');

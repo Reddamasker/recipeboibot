@@ -182,7 +182,7 @@ def select_family(db, excluded, campaign, now):
           WHERE a.consent_version=?
           {extra}
         )
-        SELECT o.id, a.yclid, o.paid_at, f.client_id
+        SELECT o.id, a.yclid, o.paid_at, f.client_id, o.amount_kopeks
         FROM links a JOIN tg.family_web_orders o ON o.id=a.order_id
         LEFT JOIN clients f ON f.order_id=o.id AND f.created_at=o.created_at
         LEFT JOIN tg.family_web_max_orders m ON m.order_id=o.id
@@ -190,7 +190,7 @@ def select_family(db, excluded, campaign, now):
         WHERE a.campaign_id=? AND a.created_at>=?
           AND o.created_at>=a.created_at AND o.mode='live'
           AND o.inv_id>=800000000000 AND o.inv_id<900000000000
-          AND o.paid_at BETWEEN o.created_at AND ? AND o.amount_kopeks=34900
+          AND o.paid_at BETWEEN o.created_at AND ? AND o.amount_kopeks IN (34900,20000)
           AND length(o.confirmation_hash)=64 AND o.confirmation_hash NOT GLOB '*[^0-9a-f]*'
           AND COALESCE(m.internal,0)=0
           AND ((o.claimed_at IS NULL AND o.user_id IS NULL AND m.owner_hash IS NULL)
@@ -203,7 +203,7 @@ def select_family(db, excluded, campaign, now):
     # never opens the bot is still a buyer. Receiving the menu is a separate step.
     rows = db.execute(query, [*args, campaign, iso(now-WINDOW), iso(now-300), *excluded])
     found = {}
-    for order, yclid, paid, client_id in rows:
+    for order, yclid, paid, client_id, amount in rows:
         if client_id is not None and (not isinstance(client_id, str) or not re.fullmatch(r"[1-9][0-9]{0,31}", client_id)):
             client_id = None
         if not (yclid is None and client_id) and (not isinstance(yclid, str) or not re.fullmatch(r"[1-9][0-9]{0,127}", yclid)):
@@ -211,12 +211,12 @@ def select_family(db, excluded, campaign, now):
         stamp = int(dt.datetime.fromisoformat(paid.replace("Z", "+00:00")).timestamp())
         if now-WINDOW <= stamp <= now-300:
             digest = hashlib.sha256(f"{COUNTER}:{FAMILY_TARGET}:{order}".encode()).hexdigest()
-            found[digest] = (yclid, stamp, client_id) if client_id else (yclid, stamp)
+            found[digest] = (yclid, stamp, client_id, amount)
     return found
 
 
 def family_columns(row):
-    return bool(row[0]), len(row) == 3 and bool(row[2])
+    return bool(row[0]), bool(row[2])
 
 
 def multipart(rows, *, family=False):
@@ -230,7 +230,9 @@ def multipart(rows, *, family=False):
             if family_columns(row) != (has_click, has_client):
                 raise ValueError("mixed identifier columns")
             ids = ([row[0]] if has_click else []) + ([row[2]] if has_client else [])
-            writer.writerow(ids + [FAMILY_TARGET, row[1], "349.00", "RUB"])
+            if row[3] not in (20000, 34900):
+                raise ValueError("invalid family amount")
+            writer.writerow(ids + [FAMILY_TARGET, row[1], f"{row[3] // 100}.{row[3] % 100:02d}", "RUB"])
     else:
         writer.writerow(["Yclid", "Target", "DateTime"])
         for yclid, stamp, _, _ in rows:

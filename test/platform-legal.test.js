@@ -34,7 +34,7 @@ test('the public offer, privacy policy and terms do not disclose a mobile number
 test('shared terms and policy keep both messenger destinations and navigable public sections', () => {
   for (const file of ['offer.html', 'privacy.html']) {
     const raw = fs.readFileSync('public/' + file, 'utf8');
-    assert.match(raw, file==='privacy.html' ? /Редакция от 21 декабря 2026 года/ : /Редакция от 20 декабря 2026 года/);
+    assert.match(raw, /Редакция от 21 декабря 2026 года/);
     assert.doesNotMatch(raw, /Проект редакции|<script\b/i);
     assert.match(raw, /href="https:\/\/t\.me\/Recipeboibot">Telegram<\/a>/);
     assert.match(raw, /href="https:\/\/max\.ru\/id500912857935_bot">MAX<\/a>/);
@@ -69,7 +69,7 @@ test('privacy distinguishes the first-party visit log, optional Yandex analytics
 test('one-off family contract is separate from auto-renewal and optional campaign consent', () => {
   const offer = fs.readFileSync('public/offer.html', 'utf8');
   const privacy = fs.readFileSync('public/privacy.html', 'utf8');
-  assert.match(offer, /id="family-menu"[\s\S]*349 ₽ за 30 дней для одной семьи[\s\S]*Платёж разовый, без автопродления/);
+  assert.match(offer, /id="family-menu"[\s\S]*200 ₽ за 30 дней для одной семьи[\s\S]*Платёж разовый, без автопродления/);
   assert.match(offer, /https:\/\/dishfinder\.ru\/family-menu\/terms/);
   assert.match(offer, /id="auto-renew">Автопродление личного доступа/);
   assert.match(offer, /id="refund"[\s\S]*отказаться от услуги в любое время/);

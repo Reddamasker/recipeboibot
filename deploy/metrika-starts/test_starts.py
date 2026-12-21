@@ -353,7 +353,7 @@ class FamilyPayment(unittest.TestCase):
         def select():
             return s.select_family(self.db, ['internal'], '717740041', NOW)
         alone = select()
-        self.assertEqual(list(alone.values()), [(None,NOW-900,cid)])
+        self.assertEqual(list(alone.values()), [(None,NOW-900,cid,34900)])
         self.assertIn('ClientId,Target,DateTime,Price,Currency\r\n'+cid+',dishfinder_family_paid,',
                       s.multipart(list(alone.values()), family=True)[0].decode())
         self.assertEqual(self.select(), {})
@@ -364,7 +364,7 @@ class FamilyPayment(unittest.TestCase):
                         (self.yclid, s.ORDER_SOURCE, s.iso(NOW-1600)))
         both = select()
         self.assertEqual(set(alone), set(both))
-        self.assertEqual(list(both.values()), [(self.yclid,NOW-900,cid)])
+        self.assertEqual(list(both.values()), [(self.yclid,NOW-900,cid,34900)])
         text = s.multipart(list(both.values()), family=True)[0].decode()
         self.assertIn('Yclid,ClientId,Target,DateTime,Price,Currency\r\n'+self.yclid+','+cid+',dishfinder_family_paid,', text)
         self.assertNotIn('local-order-id', text)
@@ -385,7 +385,7 @@ class FamilyPayment(unittest.TestCase):
         out=s.ledger(':memory:')
         self.addCleanup(out.close)
         api=Fake()
-        candidates={'one':(None,NOW-500,'99'),'two':('12345',NOW-420),'three':('678',NOW-412,'777')}
+        candidates={'one':(None,NOW-500,'99',20000),'two':('12345',NOW-420,None,34900),'three':('678',NOW-412,'777',20000)}
         for i in range(4):
             s.deliver(out,api,candidates,NOW+i,prefix='DFFamily')
         self.assertEqual(api.posts,3)
@@ -405,7 +405,7 @@ class FamilyPayment(unittest.TestCase):
         def select():
             return s.select_family(self.db, ['internal'], '717740041', NOW)
         events = select()
-        self.assertEqual(list(events.values()), [(self.yclid, NOW-900)])
+        self.assertEqual(list(events.values()), [(self.yclid, NOW-900, None, 34900)])
         self.assertEqual(self.select(), {})
         body = s.multipart(list(events.values()),family=True)[0].decode()
         self.assertIn(self.yclid + ',dishfinder_family_paid,'+str(NOW-900)+',349.00,RUB', body)
@@ -435,7 +435,7 @@ class FamilyPayment(unittest.TestCase):
 
     def test_paid_independent_of_bot_delivery_and_receipt_stays_local(self):
         events = self.select()
-        self.assertEqual(list(events.values()), [(self.yclid, NOW-900)])
+        self.assertEqual(list(events.values()), [(self.yclid, NOW-900, None, 34900)])
         self.db.execute("UPDATE tg.family_web_orders SET claimed_at=?,user_id=13", (s.iso(NOW-800),))
         self.assertEqual(events,self.select())
         text = s.multipart(list(events.values()),family=True)[0].decode()
@@ -452,6 +452,15 @@ class FamilyPayment(unittest.TestCase):
         self.assertEqual(api.posts,1)
         self.assertTrue(next(iter(api.receipts)).startswith('DFFamily'))
         self.assertNotIn(self.yclid, str(out.execute('SELECT * FROM delivered').fetchall()))
+
+    def test_family_amount_is_bound_to_each_invoice(self):
+        old = self.select()
+        self.db.execute("UPDATE tg.family_web_orders SET amount_kopeks=20000")
+        new = self.select()
+        self.assertEqual(list(old), list(new))
+        body = s.multipart(list(old.values())+list(new.values()),family=True)[0].decode()
+        self.assertEqual(body.count(',349.00,RUB'),1)
+        self.assertEqual(body.count(',200.00,RUB'),1)
 
     def test_only_matched_live_signed_correct_payment_with_current_permission(self):
         for field,value in [('paid_at',None),('paid_at',s.iso(NOW-299)),('paid_at',s.iso(NOW-1900)),

@@ -41,7 +41,7 @@ const input=(platform='telegram')=>({
 });
 const fieldsFor=id=>Object.fromEntries([...paymentRedirectDocument(id,now).matchAll(/name="([^"]+)" value="([^"]*)"/g)]
   .map(([,name,value])=>[name,value.replaceAll('&amp;','&')]));
-function notification(InvId,OutSum='349.000000',contour='production') {
+function notification(InvId,OutSum='200.000000',contour='production') {
   return {InvId,OutSum,...(contour?{Shp_contour:contour}:{}),
     SignatureValue:sha([OutSum,InvId,settings.ROBOKASSA_PASSWORD2,...(contour?['Shp_contour='+contour]:[])].join(':'))};
 }
@@ -70,8 +70,8 @@ test('one-off production form signs the real callback and same-origin returns, w
   assert.equal(order.mode,'live');
   assert.equal(order.paymentUrl,site+'/payment/start/'+order.id);
   assert.deepEqual(order,createFamilyCheckout(data,now));
-  assert.equal(row.amount_kopeks,34900);
-  assert.equal(row.consent_text,'Принимаю условия доступа и публичную оферту. 349 ₽ за 30 дней, без автопродления.');
+  assert.equal(row.amount_kopeks,20000);
+  assert.equal(row.consent_text,'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления.');
   assert.equal(row.user_id,null);
   assert.ok(row.inv_id>=LIVE_FAMILY_INVOICE_FLOOR && row.inv_id<FAMILY_INVOICE_FLOOR);
   assert.ok(FAMILY_INVOICE_FLOOR<MAX_INVOICE_FLOOR);
@@ -81,14 +81,14 @@ test('one-off production form signs the real callback and same-origin returns, w
   assert.equal(f.IsTest,undefined);
   assert.equal(f.Recurring,undefined);
   assert.equal(f.Shp_contour,'production');
-  assert.equal(f.OutSum,'349.00');
+  assert.equal(f.OutSum,'200.00');
   assert.equal(f.ResultUrl2,app+'/api/payments/robokassa/result');
   assert.equal(f.SuccessUrl2,site+'/family-menu/?return='+order.id);
   assert.equal(f.FailUrl2,f.SuccessUrl2+'&failed=1');
   assert.equal(f.SignatureValue,sha([f.MerchantLogin,f.OutSum,f.InvId,f.Receipt,f.ResultUrl2,
     f.SuccessUrl2,'GET',f.FailUrl2,'GET','fixture-one','Shp_contour=production'].join(':')));
   const item=JSON.parse(decodeURIComponent(f.Receipt)).items[0];
-  assert.equal(item.sum,349);
+  assert.equal(item.sum,200);
   assert.match(item.name,/Семейное меню.*30 дней/);
   assert.equal(JSON.stringify(f).includes(data.checkoutKey),false);
   assert.equal(db.prepare('SELECT count(*) n FROM payment_orders WHERE inv_id=?').get(row.inv_id).n,0);
@@ -97,9 +97,9 @@ test('one-off production form signs the real callback and same-origin returns, w
 test('only an exact signed live result unlocks a delayed order and binds one Telegram account for 30 days',()=>{
   const data=input(), {id}=createFamilyCheckout(data,now);
   const inv=read(id).inv_id, status=at=>familyCheckoutStatus(id,data.checkoutKey,at);
-  for(const bad of [{...notification(inv),SignatureValue:'forged'},notification(inv,'349.000001'),
-    notification(inv,'249.00'),notification(inv,'349.00','test'),notification(inv,'349.00','max'),
-    notification(inv,'349.00',''),notification(FAMILY_INVOICE_FLOOR),notification(MAX_INVOICE_FLOOR)]){
+  for(const bad of [{...notification(inv),SignatureValue:'forged'},notification(inv,'200.000001'),
+    notification(inv,'349.00'),notification(inv,'249.00'),notification(inv,'200.00','test'),notification(inv,'200.00','max'),
+    notification(inv,'200.00',''),notification(FAMILY_INVOICE_FLOOR),notification(MAX_INVOICE_FLOOR)]){
     assert.throws(()=>processRobokassaResult(bad,now),{status:400});
   }
   assert.equal(status(now).botUrl,undefined);
@@ -135,7 +135,7 @@ test('live MAX claims need the distinct key and a verified signed bill, includin
   const encode=obj=>Buffer.from(JSON.stringify(obj)).toString('base64url');
   function event(diff={}){
     const body=encode({alg:'RS256'})+'.'+encode({header:{type:'PaymentStateNotification',version:'1.0.0'},
-      data:{shop:'unit-merchant',invId,incSum:'349.00',state:'OK',...diff}});
+      data:{shop:'unit-merchant',invId,incSum:'200.00',state:'OK',...diff}});
     return body+'.'+sign('RSA-SHA256',Buffer.from(body),privateKey).toString('base64url');
   }
   assert.throws(()=>processRobokassaResultJws(event(),now),{status:400});
@@ -171,4 +171,26 @@ test('personal payments keep their existing callback, return, entitlement and in
   set.run(LIVE_FAMILY_INVOICE_FLOOR-1);
   try {assert.throws(()=>createPaymentOrder(user,{},now),{status:409});}
   finally {set.run(order.invId);}
+});
+
+test('legacy orders keep the full receipt, lifetime and payment, including retries after the new offer',()=>{
+  const data=input('max'), old=createFamilyCheckout(data,now);
+  db.prepare("UPDATE family_web_orders SET amount_kopeks=34900,consent_version='family-live-20261218-v2',consent_text='old consent' WHERE id=?").run(old.id);
+  const oldRow=read(old.id), inv=oldRow.inv_id;
+  assert.equal(createFamilyCheckout(data,now).priceRub,349);
+  assert.throws(()=>createFamilyCheckout({...data,offerRub:200},now),{status:409});
+  assert.equal(familyCheckoutStatus(old.id,data.checkoutKey,now).priceRub,349);
+  assert.equal(familyPaymentOrder(old.id,now).amount_kopeks,34900);
+  assert.equal(fieldsFor(old.id).OutSum,'349.00');
+  assert.equal(JSON.parse(decodeURIComponent(fieldsFor(old.id).Receipt)).items[0].sum,349);
+  assert.throws(()=>familyPaymentOrder(old.id,later(1)),{status:410});
+  assert.throws(()=>processRobokassaResult(notification(inv,'200.00'),now),{status:400});
+  assert.deepEqual(read(old.id),oldRow);
+  assert.equal(processRobokassaResult(notification(inv,'349.00'),now),'OK'+inv);
+  assert.equal(processRobokassaResult(notification(inv,'349.00'),later(1)),'OK'+inv);
+  assert.throws(()=>processRobokassaResult(notification(inv,'200.00'),now),{status:400});
+  assert.equal(read(old.id).expires_at,later(30).toISOString());
+  assert.equal(read(old.id).consent_text,'old consent');
+  assert.equal(familyCheckoutStatus(old.id,data.checkoutKey,now).platform,'max');
+  assert.equal(createFamilyCheckout(input(),now).priceRub,200);
 });
