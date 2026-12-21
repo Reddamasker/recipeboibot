@@ -337,6 +337,13 @@ function paymentFields(order) {
   ];
 }
 
+export function testWidgetFields(id) {
+  const order=config.testContour&&config.robokassaTest&&familyPaymentOrder(id);
+  if(!order||order.is_test!==1)throw error('Заказ не найден',404);
+  assertInvoiceNamespace(order.inv_id);
+  return Object.fromEntries(paymentFields(order));
+}
+
 export function paymentRedirectDocument(id, at = new Date()) {
   if (!config.robokassaConfigured) throw error('Оплата пока не настроена', 404);
   const order = db.prepare("SELECT * FROM payment_orders WHERE id=? AND kind='initial'").get(id) || familyPaymentOrder(id, at);

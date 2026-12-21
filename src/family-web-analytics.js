@@ -5,6 +5,7 @@ import { familyCheckoutMode } from './family-checkout.js';
 import { recordFamilyConsent } from './family-web/attribution.mjs';
 import { countFamilyLink, editions } from './family-link-stats.js';
 import { setupFamilyDetails } from './family-details.js';
+import {setupTestWidget,testWidgetReport} from './family-widget.js';
 
 const diagnostics=['notice_shown','notice_declined','notice_saved','notice_failed','prices_error','menu_conflict','menu_error','unpriced','store_error','checkout_error','status_error'];
 const actions=['view','quiz','calculated','checkout','waiting','redirect','cancel','error',...diagnostics];
@@ -23,6 +24,7 @@ if(mode) {
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
     .run('family_site_diagnostics_since_'+mode,new Date().toISOString());
   if(mode==='live')setupFamilyDetails(db);
+  if(mode==='test')setupTestWidget(db);
 }
 export function setFamilyAdvertisingConsent(data) {
   if(mode!=='live' || familyCheckoutMode()!=='live')return false;
@@ -94,6 +96,7 @@ export function familyWebReport(at=new Date().toISOString()) {
     paid:paid.filter(o=>o.in_max===inMax).length,claimed:claimed.filter(o=>o.in_max===inMax).length});
   return {trackingSince,diagnosticsSince,preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
     created:orders.length,paid:paid.length,claimed:claimed.length,telegram:byPlatform(0),max:byPlatform(1),
+    ...(mode==='test'?{widget:testWidgetReport(db,at)}:{}),
     confirmation:timing(paid.map(o=>Date.parse(o.paid_at)-Date.parse(o.created_at))),
     retries,dropped:[...losses.values()].reduce((a,b)=>a+b,0),writeFailures:counters.writeFailures};
 }

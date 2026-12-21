@@ -1,0 +1,8 @@
+#cashbox-bar{position:fixed;inset:0 0 auto;z-index:2147483647;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 14px;background:white;color:var(--ink);height:48px;font-weight:600;font-size:14px}
+#cashbox-bar button{min-height:44px;background:transparent;color:var(--berry);border:0;font:inherit;cursor:pointer}
+#robokassa_iframe{top:48px!important;height:calc(100% - 48px)!important;background:var(--paper)}
+#payment:has(.cashbox-choice) h2{font-size:clamp(22px,6vw,27px);line-height:1.15}
+#payment:has(.cashbox-choice) #pay-actions{gap:5px;margin-top:12px}
+#payment .cashbox-choice{border:1px solid var(--line);border-radius:13px;background:var(--paper);font:inherit;text-align:left;padding:10px 14px;cursor:pointer}
+#payment .cashbox-choice:hover,#payment .cashbox-choice:focus-visible{background:var(--pink);border-color:var(--berry)}
+@media(max-width:420px){#payment:has(.cashbox-choice){padding:18px;max-height:94dvh}#payment .cashbox-choice{font-size:15px}}

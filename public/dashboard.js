@@ -937,6 +937,32 @@ function renderProductAnalytics(data) {
         ['Повторно доставлено событий',f.retries],['Известные потери событий',f.dropped],['Ошибки записи с запуска сервера',f.writeFailures]
       ],'Сбор с '+new Date(f.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
         ' МСК. Каждый шаг браузера учитывается один раз за анонимный визит. Заказы считаются отдельно по данным сервера. После привязки исключаем внутренние аккаунты. Тестовые платежи не входят в выручку.',true);
+      if(f.widget){
+        const w=f.widget;
+        const date=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+        const reason={price:'Цена',method:'Способ оплаты',email:'Не хочу указывать почту',technical:'Что-то не сработало',later:'Позже',other:'Другое',skip:'Пропустили'};
+        const outcome=e=>[
+          e.close&&({started:'Закрыли после начала оплаты',not_started:'Закрыли без отметки начала оплаты',unknown:'Закрыли окно'})[e.close],
+          e.fail&&'Касса сообщила о неудаче',e.success&&'Касса сообщила об успехе',
+          e.leave&&'Уход со страницы',e.error&&({sdk:'Не загрузился скрипт',fields:'Не получены параметры',frame:'Проблема с окном'})[e.error],
+          e.fallback&&'Переход на сайт кассы'
+        ].filter(Boolean).join(' · ')||(e.window?'Окно показано, исход неизвестен':'Нет данных об окне');
+        table('Встроенная касса · только тест',['Этап','Результат'],[
+          ['Попытки / показаны окна',w.total+' / '+w.windows],['Закрыли / из них с отметкой начала платежа',w.closed+' / '+w.started],
+          ['Ошибки открытия / переходы на сайт кассы',w.errors+' / '+w.fallback],['Ответы кассы об успехе / неудаче',w.success+' / '+w.failed],
+          ['Время в видимом окне, медиана',seconds(w.median)],['Показали вопрос / получили ответ',w.surveys+' / '+w.answers],
+          ['Повторно доставлено / известные потери',w.retries+' / '+w.dropped]
+        ],'С '+date(w.from)+' МСК, до 30 дней. Показ окна не подтверждает загрузку формы. Каждое открытие учитывается отдельно. Статус заказа определяет сервер.',true);
+        container.lastElementChild.id='test-cashbox';
+        if(location.hash==='#test-cashbox'&&!window.testCashboxFocused){
+          window.testCashboxFocused=true;
+          $('.dashboard-details').open=true;
+          requestAnimationFrame(()=>document.getElementById('test-cashbox')?.scrollIntoView({block:'start'}));
+        }
+        table('Последние попытки оплаты',['Заказ, МСК','Попытка, МСК','Выдача','Что произошло','Видимое время','Ответ','Оплата заказа'],
+          w.rows.map(r=>[date(r.placed),date(r.at),r.platform,outcome(r.events),seconds(r.ms),reason[r.events.answer]||(r.events.survey?'Нет ответа':'—'),r.paid?'Подтверждена':'Нет подтверждения']),
+          'До 40 попыток. Для повторов одного заказа указано одно время создания. Закрытие вкладки может остаться незамеченным. Ответ на вопрос добровольный.',true);
+      }
       if(f.diagnosticsSince)table('Семейное меню · диагностика',['Что произошло','Визиты'],[
         ...(f.live?[
           ['Увидели настройки Метрики',v.notice_shown],['Отказались',v.notice_declined],
@@ -990,12 +1016,14 @@ function renderProductAnalytics(data) {
     table('Умный план на неделю',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],plannerRows,
       interactions?.smartPlanSince?'Сбор с '+new Date(interactions.smartPlanSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Каждый показ связан с началом того же действия. Подтверждение недели учитывается в строке «Применить план», перенос продуктов — в строке «Добавить покупки из меню».':'Данные планировщика для этой версии платформы недоступны.');
     const familyLabels={family_prices:'Загрузить цены магазинов',family_setup:'Открыть настройки семьи',family_plan:'От настроек до готовой недели',family_generate:'Рассчитать меню',family_swap:'Заменить блюдо',family_recipe:'Открыть рецепт',family_budget:'Разобрать бюджет недели',family_instructions:'Открыть шаги приготовления',family_groceries:'Показать покупки',family_check:'Изменить отметку покупки',family_offer:'Посмотреть семейный тариф'};
+    if(interactions?.recipesSince)Object.assign(familyLabels,{family_source_mine:'Только мои рецепты',family_source_mix:'Мои и новые блюда',family_source_new:'Только новые блюда',family_lookup:'Открыть цены ингредиента',family_market:'Поиск во ВкусВилле',family_market_empty:'Поиск без результатов'});
+    if(interactions?.unifiedSince)Object.assign(familyLabels,{family_profile:'Открыть профиль',family_save:'Сохранить неделю на сервере'});
     const familyRows=interactions?.familyMenuSince ? Object.entries(familyLabels).map(([kind,label])=>{
       const r=interactions.kinds[kind];
       return [label,r.started,r.matchedVisible,r.cancelled,r.errors,seconds(r.visibleTiming.p50),seconds(r.visibleTiming.p95)];
     }) : [];
     table('Семейное меню и бюджет',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],familyRows,
-      interactions?.familyMenuSince?'Сбор с '+new Date(interactions.familyMenuSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Время измеряется от начала действия до видимого результата. Просмотр тарифа не подтверждает оплату. Суммы, состав семьи, запасы и исключения не собираются.':'Для этой версии платформы данные семейного меню недоступны.');
+      interactions?.familyMenuSince?(interactions.recipesSince?'Личные рецепты и цены ингредиентов с '+new Date(interactions.recipesSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+(interactions.unifiedSince?'Единое меню и профиль с '+new Date(interactions.unifiedSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+'Сбор с '+new Date(interactions.familyMenuSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Время измеряется от начала действия до видимого результата. Просмотр тарифа не подтверждает оплату. Суммы, состав семьи, запасы и исключения не собираются.':'Для этой версии платформы данные семейного меню недоступны.');
     table('Предпросмотр продуктов',['Начали','Видимые показы / с началом','Отменили','Ошибки','Исходы без начала','Замеры','Медиана / 95% быстрее'],
       preview?[[preview.started,preview.visible+' / '+preview.matchedVisible,preview.cancelled,preview.errors,preview.unmatchedOutcomes,preview.visibleTiming.samples,seconds(preview.visibleTiming.p50)+' / '+seconds(preview.visibleTiming.p95)]]:[],
       interactions?'Отдельный сбор с '+new Date(interactions.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Один запрос предпросмотра — один случайный ID. Время считается только при начале и реально видимом результате с тем же ID и аккаунтом; повторы исхода не добавляют замер. Скрытый список не является показом. Предпросмотр ничего не сохраняет и не входит в ожидание полного рецепта. Старые данные не восстановлены; фильтры аккаунтов и размещения сохранены.':'Эта версия платформы ещё не передаёт отдельные данные предпросмотра; отсутствие данных не означает ноль.');

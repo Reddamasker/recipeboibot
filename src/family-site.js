@@ -3,13 +3,14 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin} from './family-checkout.js';
+import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyTestFamilyOrder} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
 import {withdrawOrderClicks,recordFunnelGrant} from './family-web/order-clicks.mjs';
 import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
+import {testWidgetScript,recordTestWidget,testWidgetPolicy} from './family-widget.js';
 import {db} from './db.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
@@ -21,7 +22,7 @@ const keys=new Set(Object.keys(globalThis.FamilyMenuData.items));
 // Expose MAX only after the receiving app has passed the signed readiness probe.
 const maxReady=()=>familyMaxAvailable() && existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-max.ready'));
 const bad=(message='Проверьте параметры меню')=>{throw Object.assign(Error(message),{status:400});};
-export function validatedFamilyMenu(body,prices,now=Date.now()) {
+export function validateMenuSettings(body) {
   if(!object(body)||!object(body.state)||!integer(body.adults,1,6)||!integer(body.kids,0,6-body.adults))bad();
   const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=body.state;
   if(devices!==undefined&&(!globalThis.FamilyMenuEngine.validDevices(devices)||noOven!==!devices.includes('oven')))bad();
@@ -31,6 +32,10 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
      !integer(limit,1,999999)||!object(home)||Object.entries(home).some(([k,n])=>!keys.has(k)||!integer(n,0,99999))||
      !Array.isArray(excluded)||excluded.length>keys.size||excluded.some(k=>!keys.has(k))||new Set(excluded).size!==excluded.length||
      typeof noOven!=='boolean'||!['any','quick','simple','variety'].includes(style))bad();
+  return {counts,shops,store,limit,home,excluded,noOven,style,plan,devices};
+}
+export function validatedFamilyMenu(body,prices,now=Date.now()) {
+  const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=validateMenuSettings(body);
   if(!prices || prices.region!=='Москва')bad('Цены недоступны');
   const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
   if(body.comparison!==undefined){
@@ -55,7 +60,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','checkout','status','attribution','steps']);
+const validMethods=new Set(['catalog','events','checkout','status','attribution','steps','widget','widget-event','widget.js']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -73,10 +78,12 @@ function sendPage(req,res,document,kind='page') {
     : kind==='frame'
     ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`+(kind==='ads'?"; frame-src 'self'":'');
+  const policy=kind==='test-widget'?csp.replace("script-src "+document.hash,"script-src "+document.hash+" "+familyWebOrigin()+"/api/family-menu/widget.js")
+    .replace("form-action 'self'","form-action 'self' https://auth.robokassa.ru")+testWidgetPolicy:csp;
   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-length':bytes.length,
     'vary':'Accept-Encoding',...(zipped?{'content-encoding':'gzip'}:{}),'x-robots-tag':'noindex, nofollow',
     'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
-    'content-security-policy':csp});
+    'content-security-policy':policy});
   res.end(req.method==='HEAD'?undefined:bytes);
 }
 export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -99,6 +106,16 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const mode=familyCheckoutMode();
   if(!mode)return reply(404,{error:'Не найдено'});
   const origin=new URL(familyWebOrigin());
+  if(api&&api.startsWith('widget')&&mode!=='test')return reply(404,{error:'Не найдено'});
+  if(api==='widget.js'&&req.method==='GET'){
+    try {
+      const script=await testWidgetScript();
+      res.writeHead(200,{'content-type':'application/javascript; charset=utf-8','x-content-type-options':'nosniff',
+        'cache-control':'private, max-age=3600','cross-origin-resource-policy':'same-origin'});
+      res.end(script);
+      return true;
+    }catch{return reply(503,{error:'Виджет недоступен'});}
+  }
   if(measure && (mode!=='live'||req.headers.host!=='www.dishfinder.ru'))return reply(404,{error:'Не найдено'});
   if(!measure && mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
   const ads=mode==='live'&&config.yandexMetrikaCounterId===familyCounter;
@@ -108,11 +125,14 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
       if(!ads||url.search)return reply(404,{error:'Не найдено'});
       frame??=page((await import('./family-web/build.mjs')).counterFrame());
       sendPage(req,res,frame,measure?'measure':'frame');
-    }else if(path.endsWith('/terms'))sendPage(req,res,page(familyTerms(mode==='live')));
+    }else if(path.endsWith('/terms')){
+      const terms=familyTerms(mode==='live');
+      sendPage(req,res,page(mode==='test'?terms.replace('</h1>','</h1><p>Для проверки тестовой кассы мы до 30 дней храним этапы оплаты по заказу, время в видимом окне, ошибки и выбранную причину закрытия. Ответ добровольный. Реквизиты карты и содержимое полей кассы в этот журнал не попадают.</p>'):terms));
+    }
     else {
       if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads}))};
       const returning=url.searchParams.has('return')||url.searchParams.has('failed');
-      sendPage(req,res,cached.document,ads?(returning?'ads':'public'):'page');
+      sendPage(req,res,cached.document,mode==='test'?'test-widget':ads?(returning?'ads':'public'):'page');
     }
     return true;
   }
@@ -127,6 +147,15 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='checkout')limit();
   const data=await bodyJson(req,api==='checkout'?9400:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='widget'||api==='widget-event'){
+    verifyTestFamilyOrder(data.id,data.checkoutKey);
+    if(api==='widget'){
+      if(Object.keys(data).length!==2)return reply(400,{error:'Некорректный запрос'});
+      return reply(200,(await import('./billing.js')).testWidgetFields(data.id));
+    }
+    const ok=recordTestWidget(db,data);
+    return reply(ok?200:400,{ok});
+  }
   if(api==='steps'){
     if(mode!=='live')return reply(404,{error:'Не найдено'});
     const ok=recordFamilyDetails(db,data);

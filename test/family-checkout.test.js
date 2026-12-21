@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import prices from '../src/family-web/moscow-20261218.json' with {type:'json'};
@@ -55,6 +55,10 @@ test('public quiz → signed payment → private bot start → the selected menu
   const page=await fetch(base+'/family-menu/');
   assert.equal(page.status,200);
   assert.match(page.headers.get('content-security-policy'),/script-src 'sha256-/);
+  assert.match(page.headers.get('content-security-policy'),/frame-src https:\/\/auth\.robokassa\.ru/);
+  assert.match(page.headers.get('content-security-policy'),/form-action 'self' https:\/\/auth\.robokassa\.ru/);
+  const {testWidgetScript}=await import('../src/family-widget.js');
+  await assert.rejects(testWidgetScript(async()=>new Response('unreviewed sdk')),/Widget changed/);
   assert.match(await page.text(),/data-start-quiz/);
   const engine=FamilyMenuEngine.withPrices(await (await fetch(base+'/api/family-menu/catalog')).json());
   const state=engine.generate({...engine.fresh(),store:12,shops:[12],limit:8500,home:{m:300},counts:Array.from({length:7},()=>[2,1,2])});
@@ -67,6 +71,39 @@ test('public quiz → signed payment → private bot start → the selected menu
   const order=await (await post('checkout',data)).json();
   assert.equal(order.priceRub,349);
   const params={id:order.id,checkoutKey:data.checkoutKey};
+  const fields=await (await post('widget',params)).json();
+  assert.equal(fields.IsTest,'1');
+  assert.equal(fields.Shp_contour,'test');
+  assert.equal(fields.OutSum,'349.00');
+  assert.equal(fields.Recurring,undefined);
+  assert.equal(fields.ResultUrl2,origin+'/api/payments/robokassa/result');
+  assert.equal(fields.SuccessUrl2,origin+'/family-menu/?return='+order.id);
+  assert.ok(paymentRedirectDocument(order.id).includes(fields.SignatureValue));
+  assert.doesNotMatch(JSON.stringify(fields),/password-one|password-two|checkoutKey|payload|claimToken/);
+  assert.equal((await post('widget',{...params,checkoutKey:key()})).status,404);
+  assert.equal((await post('widget',{...params,OutSum:'1'})).status,400);
+  assert.equal((await post('widget',params,'https://other.invalid')).status,403);
+  const {familyWebReport}=await import('../src/family-web-analytics.js');
+  const widget=()=>familyWebReport().widget;
+  const ev={...params,run:randomUUID(),action:'launch',value:'',elapsed:null,attempt:1,dropped:0};
+  const send=async patch=>(await post('widget-event',{...ev,...patch})).status;
+  for(const patch of [{action:'paid'},{action:'answer',value:'private text'},{action:'__proto__'},
+    {card:'no'},{action:'window',elapsed:-1},{attempt:4},{run:'private'},{action:'answer',value:'price',elapsed:1}])
+    assert.equal(await send(patch),400);
+  assert.equal(await send({checkoutKey:key()}),404);
+  for(const patch of [{},{attempt:2},{action:'window',elapsed:0},{action:'close',value:'not_started',elapsed:4823},
+    {action:'survey'},{action:'answer',value:'price'},{action:'answer',value:'price',attempt:2}])assert.equal(await send(patch),200);
+  assert.equal(await send({action:'answer',value:'method'}),400);
+  assert.equal(widget().total,1);
+  assert.equal(widget().answers,1);
+  assert.equal(widget().median,4823);
+  assert.equal(widget().rows[0].events.answer,'price');
+  assert.ok(!JSON.stringify(widget()).includes(order.id)&&!JSON.stringify(widget()).includes(ev.run));
+  const second=randomUUID();
+  assert.equal(await send({run:second,action:'success',elapsed:340}),200);
+  assert.equal(widget().total,2);
+  assert.equal(widget().success,1);
+  assert.equal(widget().rows[0].paid,false);
   await fetch(base+'/family-menu/?return='+order.id+'&paid=1');
   assert.equal((await (await post('status',params)).json()).status,'pending');
   assert.equal((await post('status',{...params,checkoutKey:key()})).status,404);
@@ -74,6 +111,8 @@ test('public quiz → signed payment → private bot start → the selected menu
   const userId=upsertTelegramUser(user).id;
   assert.equal(getFamilyAccess(userId),null);
   processRobokassaResult(callback(getOrder(order.id).inv_id));
+  assert.equal((await post('widget',params)).status,410);
+  assert.equal(widget().rows[0].paid,true);
   const {botUrl}=await (await post('status',params)).json();
   const payload=new URL(botUrl).searchParams.get('start');
   assert.match(payload,/^fm_[A-Za-z0-9_-]{43}$/);
