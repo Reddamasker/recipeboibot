@@ -41,6 +41,26 @@ test('only the public document records interactions, with no arbitrary query or 
   assert.equal(c.reloads(),1);
 });
 
+test('store experiment records a visible offer and the first choice once, never on a hidden tab or after starting',()=>{
+  for(const shopTest of ['shop_control','shop_picker']){
+    const events=[],listeners={};
+    let active=false;
+    const on=(k,f)=>{listeners[k]=f;};
+    const window={addEventListener:on};window.self=window.top=window;
+    const document={addEventListener:on,documentElement:{scrollHeight:3000},querySelector:q=>q==='dialog[open]'?null:{
+      dataset:{shopTest},getBoundingClientRect:()=>q==='.hero'?{top:0,bottom:750,height:750}:{top:900,bottom:1420,height:520}
+    }};
+    runInNewContext(source('behavior')+';observeFamilyLanding(push,()=>{},visible)',{
+      window,document,URLSearchParams,location:{search:''},scrollY:0,innerHeight:650,clearInterval(){},setInterval(){},
+      performance:{now:()=>1},push:(step,kind,code)=>events.push(code),visible:()=>active
+    });
+    assert.deepEqual(events,[]);
+    active=true;listeners.visibilitychange();listeners.visibilitychange();
+    if(shopTest==='shop_picker')for(let i=0;i<2;i++)window.familyLandingDiagnostic('shop_choice');
+    window.stopFamilyLanding();window.familyLandingDiagnostic('shop_choice');
+    assert.deepEqual(events.filter(x=>x.startsWith('shop_')),shopTest==='shop_picker'?[shopTest,'shop_choice']:[shopTest]);
+  }
+});
 test('public timing excludes hidden intervals, stops before the form, and never needs DOM text',()=>{
   const records=[],listeners={};
   let visible=false,clock=0;

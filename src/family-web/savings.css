@@ -88,6 +88,20 @@ h3{font-size:22px;letter-spacing:-.03em;line-height:1.25}
 .select-frame>.fm-mark,.select-frame>svg{position:absolute;pointer-events:none}
 .select-frame>.fm-mark{left:16px}
 .select-frame>svg{right:18px;width:19px}
+.hero-shop{display:block;max-width:455px;margin-top:22px}
+.hero-shop .caption{font-size:17px}
+.hero-shop .select-frame{margin-top:7px;box-shadow:0 3px 8px #50274906}
+.hero-shop .select-frame:focus-within{border-color:var(--berry)}
+.hero-shop .select-frame select{min-width:0;min-height:54px;padding:13px 44px 13px 56px;font-size:16px}
+.hero-shop-mark{position:absolute;left:15px;width:30px;display:grid;place-items:center;pointer-events:none;color:var(--berry)}
+.hero-shop-mark>svg{width:24px;height:24px;stroke-width:1.7}
+.hero-shop:not([hidden])+.actions{margin-top:15px}
+@media(max-width:760px){
+  .hero:has(.hero-shop:not([hidden])){padding-top:22px}
+  .hero-shop{max-width:none;margin-top:17px}
+  .hero-shop .caption{font-size:16px}
+  .hero-shop:not([hidden])+.actions{gap:10px;margin-top:12px}
+}
 .fm-mark,.fm-mark svg{flex:none;display:block;width:32px;height:32px;stroke:none;fill:none}
 .near-title{margin:25px 0 14px}
 .near-title small{margin-top:5px}
@@ -209,6 +223,15 @@ footer .brand{font-size:23px}
   .paper{width:94%;left:0}.pick>svg{top:4px;right:3px}
   .by-week{font-size:11px}.by-week>:nth-child(-n+4){font-size:11px}
   .grocery{gap:5px;font-size:14px}.grocery input{margin-inline:0}
+}
+@media(max-width:760px) and (max-height:680px){
+  .hero:has(.hero-shop:not([hidden])){padding-top:14px}
+  .lead:has(.hero-shop:not([hidden])) h1{font-size:clamp(31px,9vw,38px);margin:10px 0}
+  .lead:has(.hero-shop:not([hidden])) .lede{font-size:15px;line-height:1.4}
+  .hero-shop{margin-top:12px}
+  .hero-shop .select-frame{margin-top:5px}
+  .hero-shop .select-frame select{min-height:48px;padding-block:10px}
+  .hero-shop:not([hidden])+.actions .btn{padding-block:12px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 

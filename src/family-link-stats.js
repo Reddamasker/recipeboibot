@@ -62,6 +62,48 @@ export function familyPeriod(params,now=Date.now()) {
   return {from,to,min,max,start,end};
 }
 
+// The source breakdown stays anonymous. Never attach a link edition or an ad ID
+// to an individual shopping choice. This experiment covers the whole site.
+export function familyShopReport(db,start,end,at){
+  const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_hero_shop_since'").get()?.value;
+  if(!since||since>end)return null;
+  const blank=()=>({seen:0,mature:0,picked:0,quiz:0,calculated:0,errors:0});
+  const result={since,control:blank(),picker:blank()};
+  // Date filters select visits by entry. Follow each one across midnight for
+  // ten minutes. Reloaded pages and delayed deliveries cannot inflate counts.
+  const rows=db.prepare(`WITH visits AS (
+    SELECT v.visit, v.created_at entered, strftime('%Y-%m-%dT%H:%M:%fZ',v.created_at,'+10 minutes') until
+    FROM family_web_events v WHERE v.mode='live' AND v.action='view' AND v.created_at BETWEEN ? AND ?
+    AND NOT EXISTS (SELECT 1 FROM family_order_attribution a JOIN family_web_orders o ON o.id=a.order_id
+      LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON u.id=o.user_id
+      WHERE a.visit=v.visit AND o.mode='live' AND NOT COALESCE((o.user_id IS NULL AND o.claimed_at IS NULL)
+        OR (${analyticsUserCondition}) OR (m.owner_hash IS NOT NULL AND m.internal=0),0))
+  ), exposures AS (
+    SELECT v.visit,v.entered,v.until,
+      MAX(s.answer='"shop_control"') control,MAX(s.answer='"shop_picker"') picker,
+      MAX(s.answer='"shop_choice"') picked,MAX(s.answer='"sample_error"') failed
+    FROM visits v JOIN family_quiz_steps s ON s.visit=v.visit AND s.kind='landing'
+      AND s.created_at<v.until AND s.created_at<=?
+    WHERE s.answer IN ('"shop_control"','"shop_picker"','"shop_choice"','"sample_error"')
+    GROUP BY v.visit
+  )
+  SELECT x.picker,x.picked,x.until<=? mature,
+    MAX(e.action='quiz') quiz,MAX(e.action='calculated') calculated,
+    MAX(x.failed OR e.action IN ('error','prices_error','menu_error','store_error')) errors
+  FROM exposures x JOIN family_web_events e ON e.visit=x.visit AND e.mode='live'
+    AND e.created_at>=x.entered AND e.created_at<x.until AND e.created_at<=?
+  WHERE x.control+x.picker=1 GROUP BY x.visit`).iterate(start<since?since:start,end,...analyticsExcludedIds,at,at,at);
+  for(const row of rows){
+    const bucket=row.picker?result.picker:result.control;
+    bucket.seen++;
+    if(!row.mature)continue;
+    bucket.mature++;
+    if(row.picker)bucket.picked+=row.picked;
+    for(const key of ['quiz','calculated','errors'])bucket[key]+=row[key];
+  }
+  return result;
+}
+
 export function familyLinkReport(db,params,now=Date.now()) {
   const {from,to,min,max,start,end}=familyPeriod(params,now);
   const at=new Date(now).toISOString();
@@ -136,5 +178,6 @@ export function familyLinkReport(db,params,now=Date.now()) {
         OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY g.edition`)
         .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);
   }
-  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,priceTest:familyPriceReport(db,start,end,at)};
+  return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,
+    shopTest:familyShopReport(db,start,end,at),priceTest:familyPriceReport(db,start,end,at)};
 }

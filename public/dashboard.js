@@ -168,6 +168,8 @@ const insights=(()=>{
     faq_3:'Открыли вопрос о сумме за четыре недели',faq_4:'Открыли вопрос о получении меню',faq_5:'Открыли вопрос о стоимости доступа',
     start_header:'Нажали «Собрать меню» вверху',start_offer:'Нажали «Рассчитать своё меню» в начале страницы',
     start_edit:'Нажали «Изменить меню»',start_bottom:'Нажали «Рассчитать своё меню» после примера',
+    shop_control:'A · Первый экран без выбора магазина',shop_picker:'B · Первый экран с выбором магазина',
+    shop_choice:'Выбрали магазин на первом экране',
     sample_ready:'Пример рассчитан',sample_error:'Не удалось показать сравнение',meter_loaded:'Загрузился счётчик Яндекса',
     meter_hit:'Счётчик вызвал подтверждение просмотра',meter_error:'Не загрузился счётчик Яндекса',meter_stopped:'Отключили Метрику'};
   const names={notice_shown:'Показано предложение включить Метрику',notice_declined:'Отказались от Метрики',
@@ -464,6 +466,27 @@ const insights=(()=>{
   return {refresh,clear};
 })();
 
+function drawShopTest(test,edition){
+  const body=$('#shop-rows'),note=$('#shop-coverage');
+  body.replaceChildren();
+  $('#family-shop-test').hidden=edition!=='all';
+  if(edition!=='all')return;
+  if(!test){note.textContent='За этот период данных сравнения нет.';return;}
+  const start=new Date(test.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+  note.textContent='С '+start+' МСК. Весь сайт, включая визиты без рекламной метки. Вариант случайный 50/50. Даты по началу визита. Действия и доли считаем за первые 10 минут только для визитов, у которых этот срок прошёл.';
+  for(const [key,title] of [['seen','Увидели первый экран'],['mature','Прошло 10 минут'],['picked','Выбрали магазин вверху'],
+    ['quiz','Начали анкету'],['quizRate','Доля начавших'],['calculated','Увидели расчёт'],['calcRate','Доля с расчётом'],
+    ['errors','Ошибки примера или расчёта']]){
+    const tr=node('tr'),th=node('th','',title);
+    th.scope='row';tr.append(th);
+    for(const t of [test.control,test.picker]){
+      const ratio=key==='quizRate'?'quiz':key==='calcRate'?'calculated':null;
+      const unavailable=key==='picked'&&t===test.control||(!t.mature&&key!=='seen'&&key!=='mature');
+      tr.append(node('td','',unavailable?'—':ratio?(t[ratio]/t.mature).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:1}):number(t[key])));
+    }
+    body.append(tr);
+  }
+}
 function drawPriceTest(test,edition) {
   const body=$('#fp-rows'),note=$('#fp-coverage');
   body.replaceChildren();
@@ -490,6 +513,7 @@ function drawPriceTest(test,edition) {
 for(const id of ['#fp-source','#fp-case'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
+  drawShopTest(f?.shopTest,edition);
   drawPriceTest(f?.priceTest,edition);
   const body=$('#family-steps'),spend=$('#family-spend');
   body.replaceChildren();

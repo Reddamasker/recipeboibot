@@ -63,6 +63,36 @@ test('pre-quiz filter counts measured visits once, including visits without adve
   db.prepare("DELETE FROM product_analytics_metadata WHERE key='family_landing_since'").run();
   assert.equal(read(db,'landing').landing,null);
 });
+test('store split uses a visible hero, deduplicates choices and follows each visit for ten full minutes across midnight',t=>{
+  const db=fixture(t);
+  const entry=Date.parse('2026-12-19T20:59:30.000Z');
+  const when=ms=>new Date(entry+ms).toISOString();
+  const readAt=ms=>familyLinkReport(db,new URLSearchParams('period=custom&from=2026-12-19&to=2026-12-19'),entry+ms).shopTest;
+  const add=(...codes)=>{
+    const v=randomUUID();
+    addEvent(db,'view',v,when(0));
+    const payload={...batch(...codes.map((c,i)=>({...ev(i+1,0,'landing',c),ms:0}))),visit:v};
+    assert.ok(recordFamilyDetails(db,payload,entry+100));
+    assert.ok(recordFamilyDetails(db,{...payload,attempt:2},entry+200));
+    return v;
+  };
+  const a=add('shop_control','shop_control'),b=add('shop_picker','shop_choice','shop_choice');
+  add('seen_offer');add('shop_picker','shop_control');
+  const internal=add('shop_picker');order(db);
+  db.exec("INSERT INTO users VALUES(1,'private-test:check');UPDATE family_web_orders SET user_id=1");
+  db.prepare("INSERT INTO family_order_attribution VALUES('hidden-order',?)").run(internal);
+  addEvent(db,'quiz',a,when(600000));
+  addEvent(db,'prices_error',a,when(6000));addEvent(db,'error',a,when(6000));
+  addEvent(db,'quiz',b,when(10000));addEvent(db,'calculated',b,when(599999));
+  assert.deepEqual(readAt(599999).picker,{seen:1,mature:0,picked:0,quiz:0,calculated:0,errors:0});
+  const ready=readAt(600000);
+  assert.deepEqual(ready.control,{seen:1,mature:1,picked:0,quiz:0,calculated:0,errors:1});
+  assert.deepEqual(ready.picker,{seen:1,mature:1,picked:1,quiz:1,calculated:1,errors:0});
+  assert.equal(familyLinkReport(db,'today',entry+600000).shopTest.picker.seen,0);
+  assert.ok(!JSON.stringify(ready).includes(b));
+  db.exec("DELETE FROM product_analytics_metadata WHERE key='family_hero_shop_since'");
+  assert.equal(readAt(600000),null);
+});
 test('family dates are inclusive Moscow days within the rolling window and never before launch',()=>{
   const time=Date.parse('2027-01-19T21:00:00Z');
   const range=query=>familyPeriod(new URLSearchParams(query),time);

@@ -20,6 +20,11 @@
     uuid.test(prior.visit) && Number.isSafeInteger(prior.time) &&
     Date.now()>=prior.time && Date.now()-prior.time<30*60*1000;
   const visit=resume ? prior.visit : crypto.randomUUID();
+  // A random UUID digit keeps the split stable on reload without a new identifier.
+  if(typeof familyPageMode!=='undefined'&&familyPageMode==='live'&&!returning&&!window.familyResumeQuiz&&
+      location.origin==='https://dishfinder.ru'&&window.top===window.self){
+    try { window.FamilyComparison?.setupHero?.(parseInt(visit[0],16)>=8); } catch {}
+  }
   try { if(typeof startFamilyDetails==='function')startFamilyDetails(visit,visible,resume&&prior.sent?.includes?.('quiz')); }catch{}
   // A separate receipt identifies only the first visible price in this visit.
   // Never send the quiz visit, ad click or checkout key with price signals.

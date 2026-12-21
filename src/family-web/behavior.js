@@ -30,7 +30,11 @@ function observeFamilyLanding(push,flush,visible) {
     for(const [code,el] of sections){
       const r=el.getBoundingClientRect();
       const height=Math.min(innerHeight,r.bottom)-Math.max(0,r.top);
-      if(height>=Math.min(100,r.height/2,innerHeight/4)&&height>0)mark('seen_'+code);
+      if(height>=Math.min(100,r.height/2,innerHeight/4)&&height>0){
+        mark('seen_'+code);
+        const test=el.dataset?.shopTest;
+        if(code==='offer'&&(test==='shop_picker'||test==='shop_control'))mark(test);
+      }
       if(height>area){area=height;focus=code;}
     }
     const depth=100*(scrollY+innerHeight)/Math.max(1,document.documentElement.scrollHeight);
