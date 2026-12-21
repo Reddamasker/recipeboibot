@@ -37,7 +37,8 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
-  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):''))
+  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):'')+
+    (mode==='test'?'\n'+text('result-extras.test.css'):''))
     .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
     .replace('{{ads}}',ads?text('consent.html'):'')

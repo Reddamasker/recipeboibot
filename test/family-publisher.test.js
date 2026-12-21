@@ -13,6 +13,20 @@ test('family publisher requires an explicit action and scopes rollback to one si
   assert.throws(()=>presentation('preview'));
 });
 
+test('extra recipe features stay on the test result and out of the checkout runtime',()=>{
+  const {template}=presentation('test');
+  const heading='Что ещё получаете в боте';
+  assert.ok(template.includes(heading));
+  assert.match(template,/#family-quiz\[data-step=result\] \.fq-summary:has\(\+ \.fq-between\)::after\{\s*content:"Что ещё получаете в боте"/);
+  for (const text of ['Импорт рецептов из соцсетей','Подбор блюд из того, что есть дома',
+    'Личную книгу рецептов с поиском','Импорт по личной подписке. 7 дней бесплатно.'])
+    assert.ok(template.includes(text),text);
+  const script=build({online:true,mode:'test'}).match(/<script>([\s\S]+?)<\/script>/)[1];
+  assert.ok(!script.includes(heading));
+  for (const other of [presentation('live').template,build({online:true,mode:'preview'}),build()])
+    assert.ok(!other.includes(heading));
+});
+
 test('static presentation round-trips the page without transporting local checkout JS',()=>{
   for (const mode of ['test','live']) {
     const {template,assets}=presentation(mode);
