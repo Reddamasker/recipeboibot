@@ -108,8 +108,8 @@ function browserOrder(id, key) {
   return row;
 }
 
-export function verifyTestFamilyOrder(id,key) {
-  if(familyCheckoutMode()!=='test')throw error('Заказ не найден',404);
+export function verifyFamilyWidgetOrder(id,key) {
+  if(!['live','test'].includes(familyCheckoutMode()))throw error('Заказ не найден',404);
   browserOrder(id,key);
 }
 

@@ -78,6 +78,14 @@ class Contract(HTMLParser):
             self.items.append((tag, fields))
 
 
+def widget_policy(csp, origin):
+    csp = csp.replace('; style-src', ' ' + origin + '/api/family-menu/widget.js; style-src')
+    csp = csp.replace("form-action 'self'", "form-action 'self' https://auth.robokassa.ru")
+    if '; frame-src ' in csp:
+        return re.sub(r'; frame-src [^;]+', lambda m: m[0] + ' https://auth.robokassa.ru', csp)
+    return csp + '; frame-src https://auth.robokassa.ru'
+
+
 def assemble(mode, template, backend, headers):
     original = backend.decode()
     match = re.search(r'<script>(.*?)</script>', original, re.S)
@@ -89,11 +97,12 @@ def assemble(mode, template, backend, headers):
     csp = ("default-src 'none'; script-src 'sha256-" + digest + "'; style-src 'unsafe-inline'; "
            "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
            "form-action 'self'; frame-ancestors 'none'" + ("; frame-src 'self'" if mode == 'live' else ''))
-    if mode == 'test' and 'startTestCashbox' in script:
-        csp = csp.replace("'; style-src", "' https://recipeboibot-test.89-223-123-75.sslip.io/api/family-menu/widget.js; style-src")
-        csp = csp.replace("form-action 'self'", "form-action 'self' https://auth.robokassa.ru") + "; frame-src https://auth.robokassa.ru"
+    if mode == 'test' and ('startTestCashbox' in script or 'startFamilyCashbox' in script):
+        csp = widget_policy(csp, 'https://recipeboibot-test.89-223-123-75.sslip.io')
     if mode == 'live':
         csp = "default-src 'none'; script-src 'sha256-" + digest + "' https://mc.yandex.ru https://yastatic.net; style-src 'unsafe-inline'; img-src data: 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com; font-src data: 'self'; connect-src 'self' https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.org https://mc.webvisor.com wss://mc.yandex.ru wss://mc.webvisor.org wss://mc.webvisor.com; base-uri 'none'; form-action 'self'; frame-ancestors https://metrika.yandex.ru https://metrica.yandex.com https://webvisor.com https://*.webvisor.com; frame-src 'self' blob: https://mc.yandex.ru https://www.dishfinder.ru; child-src 'self' blob: https://mc.yandex.ru https://www.dishfinder.ru"
+        if 'startFamilyCashbox' in script:
+            csp = widget_policy(csp, 'https://dishfinder.ru')
     require(headers['content-security-policy'] == csp, 'Unexpected script, CSP or advertising configuration')
     shell = original[:match.start()] + SLOT + original[match.end():]
     require(Contract(template).items == Contract(shell).items, 'Interactive markup changed. Use the full release.')
@@ -117,6 +126,8 @@ def locations(root, mode, release, csp):
         restricted = (f"default-src 'none'; script-src {digest}; style-src 'unsafe-inline'; "
                       "img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; "
                       "form-action 'self'; frame-ancestors 'none'; frame-src 'self'")
+        if '/api/family-menu/widget.js' in csp:
+            restricted = widget_policy(restricted, 'https://dishfinder.ru')
         policy = f'''set $family_policy "{csp}";
     # A conditional location does not inherit try_files. Select the same file explicitly.
     if ($args ~* "(^|&)(return|failed)(=|&|$)") {{

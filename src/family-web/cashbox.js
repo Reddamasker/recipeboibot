@@ -1,9 +1,9 @@
-// Included only in the signed test landing. No SDK or external requests until the user pays.
-let testSdk;
-if(location.origin==='https://test.dishfinder.ru'&&!new URLSearchParams(location.search).has('return'))
+// Load the pinned provider script only when opening an existing order.
+let cashboxSdk;
+if(familyPageMode==='test'&&location.origin==='https://test.dishfinder.ru'&&!new URLSearchParams(location.search).has('return'))
   location.replace('https://recipeboibot-test.89-223-123-75.sslip.io/family-menu/');
-function loadTestSdk(){
-  if(!testSdk)testSdk=new Promise((resolve,reject)=>{
+function loadCashboxSdk(){
+  if(!cashboxSdk)cashboxSdk=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
     const timer=setTimeout(()=>reject(Error('sdk')),8500);
     script.integrity='sha384-OnDj2Ak8m0n6Kp9hjryu4dlXoNpuOvwrPgtMOO7tFxEx5YXxsTTU1AO7y+GUzmbD';
@@ -11,11 +11,11 @@ function loadTestSdk(){
     script.onload=()=>{clearTimeout(timer);window.Robokassa?.StartPayment?resolve(window.Robokassa):reject(Error('sdk'));};
     script.onerror=()=>{clearTimeout(timer);reject(Error('sdk'));};
     document.head.append(script);
-  }).catch(e=>{testSdk=null;throw e;});
-  return testSdk;
+  }).catch(e=>{cashboxSdk=null;throw e;});
+  return cashboxSdk;
 }
 
-function testWidgetEvents(params){
+function cashboxEvents(params){
   if(!window.familyTrack||!crypto.randomUUID)return ()=>{};
   const run=crypto.randomUUID(), sent=new Set();
   let dropped=0;
@@ -37,13 +37,13 @@ function testWidgetEvents(params){
   };
 }
 
-async function startTestCashbox(params,{request,panel,pay,back,resume,track,validOrder}){
+async function startFamilyCashbox(params,{live,request,panel,pay,back,resume,track,validOrder}){
   const {id}=params, url='/payment/start/'+id;
   let record=()=>{};
-  try{record=testWidgetEvents(params);}catch{}
+  try{record=cashboxEvents(params);}catch{}
   const visible=()=>document.visibilityState==='visible';
   const fallback=['Открыть на сайте Робокассы',()=>{record('fallback');location.assign(url);}];
-  const retry=['Вернуться к оплате',()=>startTestCashbox(params,{request,panel,pay,back,resume,track,validOrder})];
+  const retry=['Вернуться к оплате',()=>startFamilyCashbox(params,{live,request,panel,pay,back,resume,track,validOrder})];
   const status=['Проверить статус',()=>resume(id)];
   let sdk,frame,bar,finished=false,shown=false,elapsed=0,start=null;
   function tick(){
@@ -73,7 +73,7 @@ async function startTestCashbox(params,{request,panel,pay,back,resume,track,vali
   }
   function problem(reason){
     if(!stop('error',reason))return;
-    panel('Не удалось открыть кассу','Заказ сохранён. Можно продолжить тестовую оплату на странице Робокассы.',[fallback,retry,status,back]);
+    panel('Не удалось открыть кассу','Заказ сохранён. Можно продолжить оплату на странице Робокассы.',[fallback,retry,status,back]);
   }
   function survey(){
     const choices=[['price','Не подошла цена'],['method','Нет удобного способа оплаты'],['email','Не хочу указывать почту'],['technical','Что-то не сработало'],
@@ -111,15 +111,18 @@ async function startTestCashbox(params,{request,panel,pay,back,resume,track,vali
       else panel('Оплата не прошла','Робокасса сообщила о неудачной попытке. Заказ сохранён.',[retry,status,fallback,back]);
     }catch{if(pay.open)panel('Статус пока неизвестен','Проверьте заказ, прежде чем повторять оплату.',[status,back]);}
   }
-  if(!visible())return panel('Тестовая оплата','Продолжите в этой вкладке.',[retry,back]);
+  if(!visible())return panel(live?'Оплата':'Тестовая оплата','Продолжите в этой вкладке.',[retry,back]);
   record('launch');
-  panel('Открываем кассу','Тестовая оплата 349 ₽. Деньги не спишутся.',[]);
+  panel('Открываем кассу',live?'Разовый платёж 349 ₽ за 30 дней.':'Тестовая оплата 349 ₽. Деньги не спишутся.',[]);
   window.addEventListener('pagehide',leave);
   let fields;
   try{
-    [sdk,fields]=await Promise.all([loadTestSdk(),request('/api/family-menu/widget',params)]);
+    [sdk,fields]=await Promise.all([loadCashboxSdk(),request('/api/family-menu/widget',params)]);
     if(finished||!pay.open)return stop('leave');
-    if(fields.IsTest!=='1'||fields.OutSum!=='349.00'||fields.Shp_contour!=='test'||!/^9[0-9]{11}$/.test(fields.InvId))throw Error();
+    const validMode=live
+      ? !Object.hasOwn(fields,'IsTest')&&fields.Shp_contour==='production'&&/^8[0-9]{11}$/.test(fields.InvId)
+      : fields.IsTest==='1'&&fields.Shp_contour==='test'&&/^9[0-9]{11}$/.test(fields.InvId);
+    if(!validMode||fields.OutSum!=='349.00'||Object.hasOwn(fields,'Recurring'))throw Error();
   }catch(e){
     if(!pay.open)return stop('leave');
     if(e.status===410){stop('leave');return resume(id);}
@@ -133,12 +136,12 @@ async function startTestCashbox(params,{request,panel,pay,back,resume,track,vali
     help.type='button';
     help.textContent='Касса не открылась?';
     help.onclick=()=>problem('frame');
-    bar.append('Тест · 349 ₽',help);
+    bar.append(live?'Оплата · 349 ₽':'Тест · 349 ₽',help);
     document.body.append(bar);
     sdk.StartPayment(fields,{onComplete:complete});
     frame=document.getElementById('robokassa_iframe');
     if(!frame)throw Error();
-    frame.title='Тестовая оплата в Робокассе';
+    frame.title=live?'Оплата в Робокассе':'Тестовая оплата в Робокассе';
     document.addEventListener('visibilitychange',tick);
     requestAnimationFrame(tick);
   }catch{problem('frame');}

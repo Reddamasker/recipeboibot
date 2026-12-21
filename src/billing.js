@@ -337,9 +337,9 @@ function paymentFields(order) {
   ];
 }
 
-export function testWidgetFields(id) {
-  const order=config.testContour&&config.robokassaTest&&familyPaymentOrder(id);
-  if(!order||order.is_test!==1)throw error('Заказ не найден',404);
+export function familyWidgetFields(id) {
+  const order=familyPaymentOrder(id);
+  if(!order||order.is_test!==Number(config.robokassaTest))throw error('Заказ не найден',404);
   assertInvoiceNamespace(order.inv_id);
   return Object.fromEntries(paymentFields(order));
 }

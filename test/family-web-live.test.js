@@ -45,9 +45,12 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.equal(page.status,200);
   assert.equal((await route('/api/family-menu/widget',{})).status,404);
   assert.equal((await route('/api/family-menu/widget-event',{})).status,404);
-  assert.equal((await route('/api/family-menu/widget.js')).status,404);
-  assert.doesNotMatch(page.headers['content-security-policy'],/robokassa|widget\.js/);
-  assert.doesNotMatch(page.text,/Robokassa\.StartPayment|#cashbox-bar|\/api\/family-menu\/widget-event/);
+  assert.equal((await route('/api/family-menu/widget.js',null,{host:'localhost'})).status,404);
+  assert.match(page.headers['content-security-policy'],/https:\/\/dishfinder\.ru\/api\/family-menu\/widget\.js;/);
+  assert.match(page.headers['content-security-policy'],/frame-src [^;]*https:\/\/auth\.robokassa\.ru/);
+  assert.match(page.text,/\/api\/family-menu\/widget-event/);
+  assert.doesNotMatch(terms.headers['content-security-policy'],/robokassa|widget\.js/);
+  assert.match(terms.text,/Ответ добровольный/);
   assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='family_test_widget'").get().n,0);
   const [markup,script]=page.text.split('<script>');
   assert.ok(markup.includes('349 ₽ за 30 дней'));
@@ -93,6 +96,36 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
   assert.equal(response.data.status,'pending');
   assert.equal(response.data.paymentUrl,origin+'/payment/start/'+response.data.id);
   assert.equal((await route(endpoint,order)).data.id,response.data.id);
+  const params={id:response.data.id,checkoutKey:order.checkoutKey};
+  const widget='/api/family-menu/widget',event=widget+'-event';
+  const fields=(await route(widget,params)).data;
+  assert.equal(fields.OutSum,'349.00');
+  assert.equal(fields.Shp_contour,'production');
+  assert.match(fields.InvId,/^8\d{11}$/);
+  assert.ok(!('IsTest' in fields)&&!('Recurring' in fields)&&!('PaymentMethods' in fields));
+  assert.equal(fields.SuccessUrl2,origin+'/family-menu/?return='+params.id);
+  assert.equal((await route(widget,{...params,checkoutKey:'f'.repeat(64)})).status,404);
+  assert.equal((await route(widget,{...params,IsTest:'1'})).status,400);
+  assert.equal((await route(widget,params,{origin:'https://other.invalid'})).status,403);
+  const ev={...params,run:randomUUID(),attempt:1,dropped:0,action:'launch',value:'',elapsed:null};
+  assert.equal((await route(event,{...ev,extra:'no'})).status,400);
+  assert.equal((await route(event,{...ev,action:'paid'})).status,400);
+  for(const patch of [{},{attempt:2},{action:'window',elapsed:0},{action:'close',value:'not_started',elapsed:3150},
+    {action:'survey'},{action:'answer',value:'method'}])assert.equal((await route(event,{...ev,...patch})).status,200);
+  const {familyWidgetReport}=await import('../src/family-widget.js');
+  const report=()=>familyWidgetReport(db,new Date().toISOString(),'live');
+  assert.equal(report().total,1);
+  assert.equal(report().median,3150);
+  assert.equal(report().rows[0].events.answer,'method');
+  const {familyDetailsReport}=await import('../src/family-detail-report.js');
+  const card=familyDetailsReport(db,new URLSearchParams('filter=orders')).orders[0];
+  assert.equal(card.widget.length,1);
+  assert.equal(card.widget[0].events.close,'not_started');
+  assert.equal(card.widget[0].events.answer,'method');
+  assert.ok(!JSON.stringify(card).includes(params.id)&&!JSON.stringify(card).includes(ev.run));
+  assert.equal((await route(event,{...ev,run:randomUUID(),action:'success'})).status,200);
+  assert.equal((await route('/api/family-menu/status',params)).data.status,'pending');
+  assert.equal(report().rows[0].paid,false);
 });
 
 test('public counter is allowed on the landing only, returns and anonymous goals remain isolated',async()=>{
@@ -100,6 +133,8 @@ test('public counter is allowed on the landing only, returns and anonymous goals
   const frame=await route('/family-menu/metrics-frame');
   assert.equal(frame.status,200);
   assert.match(page.headers['content-security-policy'],/frame-src 'self'/);
+  assert.match(page.headers['content-security-policy'],/frame-src 'self' https:\/\/auth\.robokassa\.ru/);
+  assert.doesNotMatch(frame.headers['content-security-policy'],/robokassa|widget\.js/);
   assert.doesNotMatch(page.headers['content-security-policy'],/yandex/);
   assert.doesNotMatch(page.text,/hidden-order-id|<script[^>]+src=/);
   const publicPage=await route('/family-menu/');

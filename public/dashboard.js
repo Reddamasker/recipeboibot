@@ -124,6 +124,14 @@ function renderPlacement(data) {
 
 const familyPeriod=$('#family-period'),familyDates=$('#family-dates');
 const familyFrom=$('#family-from'),familyTo=$('#family-to');
+const cashboxReason={price:'Цена',method:'Способ оплаты',email:'Не хочу указывать почту',technical:'Что-то не сработало',later:'Позже',other:'Другое',skip:'Пропустили'};
+const cashboxOutcome=e=>[
+  e.close&&({started:'Закрыли после начала оплаты',not_started:'Закрыли без отметки начала оплаты',unknown:'Закрыли окно'})[e.close],
+  e.fail&&'Касса сообщила о неудаче',e.success&&'Касса сообщила об успехе',
+  e.leave&&'Уход со страницы',e.error&&({sdk:'Не загрузился скрипт',fields:'Не получены параметры',frame:'Проблема с окном'})[e.error],
+  e.fallback&&'Переход на сайт кассы'
+].filter(Boolean).join(' · ')||(e.window?'Окно показано, исход неизвестен':'Нет данных об окне');
+
 function syncFamilyDates(data){
   familyPeriod.value=data.period;
   familyDates.hidden=data.period!=='custom';
@@ -252,7 +260,15 @@ const insights=(()=>{
     const dl=node('dl');
     field(dl,'Ссылка',source(r.edition)||'Без подтверждённой метки');
     field(dl,'Визит',r.visit?short(r.visit):'Связь не установлена');
-    field(dl,'Страница перехода',r.handoff?clock(r.handoff)+' · отправок '+r.handoffs:r.handoffs==null?'Нет данных':'Отправка не зафиксирована');
+    if(r.widget?.length){
+      for(const row of r.widget){
+        const e=row.events;
+        const duration=row.ms===null?'':(row.ms/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' с в видимом окне';
+        field(dl,'Касса · '+clock(row.at),[e.window?'Окно показано':'Показ окна не зафиксирован',
+          duration,cashboxOutcome(e),e.answer?'Ответ — '+cashboxReason[e.answer]:e.survey?'Вопрос показан, ответа нет':''].filter(Boolean).join(' · '));
+      }
+    }else field(dl,'Встроенная касса','Нет данных о попытках');
+    field(dl,'Отдельная страница оплаты',r.handoff?clock(r.handoff)+' · отправок '+r.handoffs:r.handoffs==null?'Нет данных':'Отправка не зафиксирована');
     field(dl,'Оплата',r.paid?clock(r.paid):'Подтверждения нет');
     if(r.issued)field(dl,'Выдана ссылка',clock(r.issued));
     if(r.claimed)field(dl,'Получено в боте',clock(r.claimed));
@@ -263,7 +279,7 @@ const insights=(()=>{
     }
     box.append(dl);
     if(!r.paid){
-      const btn=node('button','','Проверить в Робокассе'),note=node('p','','Отправка страницы перехода не подтверждает, что касса открылась.');
+      const btn=node('button','','Проверить в Робокассе'),note=node('p','','Показ окна не подтверждает загрузку формы. Действия внутри неё видны только по сообщениям Робокассы.');
       btn.type='button';
       btn.onclick=async()=>{
         btn.disabled=true;note.textContent='Проверяем статус…';
@@ -940,27 +956,21 @@ function renderProductAnalytics(data) {
       if(f.widget){
         const w=f.widget;
         const date=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
-        const reason={price:'Цена',method:'Способ оплаты',email:'Не хочу указывать почту',technical:'Что-то не сработало',later:'Позже',other:'Другое',skip:'Пропустили'};
-        const outcome=e=>[
-          e.close&&({started:'Закрыли после начала оплаты',not_started:'Закрыли без отметки начала оплаты',unknown:'Закрыли окно'})[e.close],
-          e.fail&&'Касса сообщила о неудаче',e.success&&'Касса сообщила об успехе',
-          e.leave&&'Уход со страницы',e.error&&({sdk:'Не загрузился скрипт',fields:'Не получены параметры',frame:'Проблема с окном'})[e.error],
-          e.fallback&&'Переход на сайт кассы'
-        ].filter(Boolean).join(' · ')||(e.window?'Окно показано, исход неизвестен':'Нет данных об окне');
-        table('Встроенная касса · только тест',['Этап','Результат'],[
+        table(f.live?'Встроенная касса · рабочий сайт':'Встроенная касса · только тест',['Этап','Результат'],[
           ['Попытки / показаны окна',w.total+' / '+w.windows],['Закрыли / из них с отметкой начала платежа',w.closed+' / '+w.started],
           ['Ошибки открытия / переходы на сайт кассы',w.errors+' / '+w.fallback],['Ответы кассы об успехе / неудаче',w.success+' / '+w.failed],
           ['Время в видимом окне, медиана',seconds(w.median)],['Показали вопрос / получили ответ',w.surveys+' / '+w.answers],
           ['Повторно доставлено / известные потери',w.retries+' / '+w.dropped]
         ],'С '+date(w.from)+' МСК, до 30 дней. Показ окна не подтверждает загрузку формы. Каждое открытие учитывается отдельно. Статус заказа определяет сервер.',true);
-        container.lastElementChild.id='test-cashbox';
-        if(location.hash==='#test-cashbox'&&!window.testCashboxFocused){
+        const anchor=f.live?'family-cashbox':'test-cashbox';
+        container.lastElementChild.id=anchor;
+        if(location.hash==='#'+anchor&&!window.testCashboxFocused){
           window.testCashboxFocused=true;
           $('.dashboard-details').open=true;
-          requestAnimationFrame(()=>document.getElementById('test-cashbox')?.scrollIntoView({block:'start'}));
+          requestAnimationFrame(()=>document.getElementById(anchor)?.scrollIntoView({block:'start'}));
         }
         table('Последние попытки оплаты',['Заказ, МСК','Попытка, МСК','Выдача','Что произошло','Видимое время','Ответ','Оплата заказа'],
-          w.rows.map(r=>[date(r.placed),date(r.at),r.platform,outcome(r.events),seconds(r.ms),reason[r.events.answer]||(r.events.survey?'Нет ответа':'—'),r.paid?'Подтверждена':'Нет подтверждения']),
+          w.rows.map(r=>[date(r.placed),date(r.at),r.platform,cashboxOutcome(r.events),seconds(r.ms),cashboxReason[r.events.answer]||(r.events.survey?'Нет ответа':'—'),r.paid?'Подтверждена':'Нет подтверждения']),
           'До 40 попыток. Для повторов одного заказа указано одно время создания. Закрытие вкладки может остаться незамеченным. Ответ на вопрос добровольный.',true);
       }
       if(f.diagnosticsSince)table('Семейное меню · диагностика',['Что произошло','Визиты'],[
