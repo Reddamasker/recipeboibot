@@ -17,18 +17,18 @@ test('sharing and copying groceries produce readable lines with the checked stat
   ];
   const expected = 'Список покупок\n\nМолоко — 1 л\nЯйца (С1) — 6 шт (куплено)';
   const familyShare='Сейчас\nЛента · Хлеб — 1 × 400 г (куплено)';
-  for (const mode of ['share', 'copy']) for (const [platform,testContour] of [['telegram',false],['telegram',true],['max',true]]) {
+  for (const mode of ['share', 'copy']) for (const [platform,testContour] of [['telegram',false],['telegram',true],['max',false]]) for(const withMenu of [true,false]) {
     let text;
     const navigator = mode === 'share'
       ? {share: async message => {text = message.text;}}
       : {clipboard: {writeText: async value => {text = value;}}};
     await vm.runInNewContext(code + '\nshareGroceries()', {
       state:{me:{platform,testContour}},
-      ui:{workspace:{groceries:{items, sources:[]}}, grocerySort:'name',familyShare}, navigator,
+      ui:{workspace:{groceries:{items, sources:[]}}, grocerySort:'name',familyShare:withMenu?familyShare:''}, navigator,
       GroceriesReference:context.window.GroceriesReference, workspaceInteraction:() => ({}),
       workspaceInteractionEvent:() => {}, toast:() => {}, requestAnimationFrame:() => {},
     });
-    assert.equal(text, platform==='telegram' && testContour
+    assert.equal(text, withMenu
       ? expected.replace('Список покупок','Список покупок\n\n'+familyShare) : expected);
   }
 });

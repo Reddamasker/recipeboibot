@@ -828,7 +828,7 @@ async function handleRequest(request, response) {
       const dishPhoto = request.method === 'GET' && /^\/assets\/(?:(?:dinner|family-menu)\/[a-z0-9-]+\.jpg|filters\/(?:ingredients-v[2345]|variant2)\/[a-z0-9-]+\.webp)$/.test(url.pathname);
       // Several dish buttons can open separate uncached WebViews in one minute.
       // Charge only the static Mini App bundles to this bucket, never API calls.
-      const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+|import-failures)\.(?:css|js)$/.test(url.pathname);
+      const appAsset = request.method === 'GET' && /^\/(?:review\/recime-20261109\/[a-z0-9-]+\.(?:css|js|woff2)|(?:import-failures|family-menu|unified-menu)\.(?:css|js)|(?:import-job-controls|video-nutrition-ui|family-menu-(?:data|engine|analytics|options)|family-savings|family-store-marks|menu-products|menu-lookup|week-recipes)\.js)$/.test(url.pathname);
       if (appAsset) rateLimit('app-assets:'+clientIp(request),600);
       else if(request.method==='POST'&&url.pathname==='/api/family-menu/steps')rateLimit('family-steps:'+clientIp(request),90);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
