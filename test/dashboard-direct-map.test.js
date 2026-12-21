@@ -91,6 +91,8 @@ test('family dates are applied together to funnel, details and spend, and drafts
   assert.equal(app.requests.length,6);
   for(const path of app.requests.slice(3))assert.ok(path.includes('period=custom&from='+min+'&to='+min),path);
   assert.match(app.get('#family-date').textContent,/19\.12\.2026/);
+  assert.equal(app.get('#family-delivery-table').hidden,true);
+  assert.match(app.get('#family-delivery-note').textContent,/данных о передаче нет/);
   period.value='run';period.change();
   await tick();
   assert.equal(form.hidden,true);

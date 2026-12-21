@@ -522,7 +522,7 @@ function drawFamilyReport(data) {
   $('#family-coverage').textContent='';
   const delivery=f?.delivery?.[edition],rows=$('#family-delivery-rows');
   rows.replaceChildren();
-  rows.closest('table').hidden=!delivery;
+  $('#family-delivery-table').hidden=!delivery;
   $('#family-delivery-note').textContent='За этот период данных о передаче нет.';
   if(!f){$('#family-date').textContent='Статистика сайта пока недоступна.';return;}
   const money=n=>(n/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
