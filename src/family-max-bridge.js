@@ -32,8 +32,8 @@ export function sanitizeFamilyMaxEvent(event) {
 export async function receiveFamilyBridge(input,{claim,access,prices,live=false},now=Date.now()) {
   if (!familyBridgeConfigured(live) || !input || typeof input!=='object' || Array.isArray(input)) return null;
   const {op,owner,internal,digest,time,nonce,signature} = input;
-  if (Object.keys(input).length!==7 || !['probe','claim','access'].includes(op) ||
-      (op==='probe'?owner!==''||internal!==false:!hex(owner)) || typeof internal!=='boolean' ||
+  if (Object.keys(input).length!==7 || !['probe','prices','claim','access'].includes(op) ||
+      (op==='probe'||op==='prices'?owner!==''||internal!==false:!hex(owner)) || typeof internal!=='boolean' ||
       (op==='claim'?!hex(digest):digest!=='') ||
       !Number.isSafeInteger(time) || Math.abs(time-now)>ttl || !hex(nonce) ||
       !same(signature,mac(live,'request',{op,owner,internal,digest,time,nonce}))) return null;
@@ -42,7 +42,9 @@ export async function receiveFamilyBridge(input,{claim,access,prices,live=false}
   consumed.set(nonce,time+ttl);
   let result;
   try {
-    if (op==='probe') {
+    if (op==='prices') {
+      result={prices:await prices()};
+    } else if (op==='probe') {
       const feed=await prices();
       result={ok:true,prices:!!feed,stores:feed?.stores?.length||0};
     } else {
@@ -73,6 +75,20 @@ async function exchange(op,owner='',internal=false,digest='',transport=fetch,liv
   if (!result || typeof result!=='object') throw fail();
   if (result.error) throw fail([404,409,410].includes(result.error)?result.error:503);
   return result;
+}
+
+// A public price snapshot has no account, order or menu. Share the request
+// across simultaneous calendar opens, never the result of an access request.
+let snapshot, refreshAt=0;
+export async function maxMenuPrices() {
+  if (!familyMaxClient() || !familyBridgeConfigured(true)) return null;
+  if (!snapshot || Date.now()>=refreshAt) {
+    refreshAt=Date.now()+300000;
+    snapshot=exchange('prices','',false,'',fetch,true).then(r=>r.prices).catch(()=>null);
+  }
+  const prices=await snapshot;
+  if(!prices)refreshAt=Math.min(refreshAt,Date.now()+15000);
+  return prices;
 }
 
 export async function probeFamilyMaxBridge(live=false) {

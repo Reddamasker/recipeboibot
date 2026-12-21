@@ -424,16 +424,16 @@
   const num=(n,forms)=>`${n} ${forms[n%100>=11&&n%100<=14?2:n%10===1?0:n%10>=2&&n%10<=4?1:2]}`;
   const button=(action,label,name,cls='r-action',extra='')=>`<button type="button" class="${cls}" data-review="${action}" ${extra}>${name?ico(name):''}<span>${esc(label)}</span>${cls.includes('r-action')?ico('chevron'):''}</button>`;
   function dayList(){const now=new Date(),date=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));const weekday=(date.getUTCDay()+6)%7;date.setUTCDate(date.getUTCDate()-weekday+ui.week*7);return Array.from({length:7},(_,i)=>new Date(date.getTime()+i*86400000));}
-  const oneMenu=()=>state.me?.testContour===true && state.me?.platform==='telegram';
+  const oneMenu=()=>['telegram','max'].includes(state.me?.platform);
   function calendar(){
     return ui.calendar??=window.UnifiedMenu.create({api});
   }
   function showMenuProfile(){
     const account=calendar(), access=account.access, flow=window.FamilyMenuAnalytics?.start('profile');
-    const info=access?'Доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'}):'Тестовый доступ';
+    const info=access?'Доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'}):account.canPlan?'Тестовый доступ':'Семейный доступ не подключён';
     ui.section='profile';ui.navigation=null;
     setMarkup(title('Профиль')+`<main class="um-profile">
-      <div class="um-person">${ico('user')}<div><h2>${esc(state.me.displayName||'Мой профиль')}</h2><p>Telegram</p></div></div>
+      <div class="um-person">${ico('user')}<div><h2>${esc(state.me.displayName||'Мой профиль')}</h2><p>${state.me.platform==='max'?'MAX':'Telegram'}</p></div></div>
       <h2>Меню на неделю</h2>
       <div class="um-group">
         ${button('menu-edit','Семья и предпочтения','settings')}
@@ -487,7 +487,7 @@
     ui.menuExtras=extras;
     const apiOptions={
       library:{recipes:state.recipes,catalog:c.catalog,metadata:ui.workspace.recipeCards||{},entries,dates:dayList().map(dateKey)},
-      image:safeImage,lookup:lookupProduct,
+      image:safeImage,lookup:lookupProduct,canPlan:c.canPlan,
       context:value=>{ui.weekContext=value;},
       openCard:(detail,week)=>showReferenceCard({...detail.recipe},{catalogId:detail.catalogId,week:{...week,servings:detail.n,i:detail.i,j:detail.j}}),
       opening:!root.querySelector('.um[data-page="'+page+'"]'),page,week:c.week,slot:c.slot,trip:ui.trip,settings:c.settings,value:c.value,save:c.save,

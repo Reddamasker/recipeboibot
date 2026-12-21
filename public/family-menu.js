@@ -71,7 +71,7 @@
       return {state:copy(receipt.initial(i)),adults:access.payload.adults,kids:access.payload.kids,week:firstMonday+i*604800000,checked:[]};
     }
     const original=bundle?originalWeek(slot):paid?access.payload:null;
-    const local=draftKey&&restore(draftKey);
+    const local=unified?.canPlan===false?null:draftKey&&restore(draftKey);
     const saved=unified ? unified.value || (local?.week===unified.week?local:null) || original : local||original;
     const defaults=saved||unified?.settings;
     let st = defaults?copy(defaults.state):E.fresh(), adults=defaults?.adults??2, kids=defaults?.kids??1;
@@ -407,6 +407,7 @@
       const balance = b.missing ? null : st.limit*100-b.cost;
       const active = b.rows.filter(r=>r.remaining>0).length+(b.unknown?.length||0)+(unified?.count||0);
       const budget = personal&&b.empty?'<span>Бюджет</span><strong>Нет блюд</strong><small>Добавь рецепт</small>':b.missing ? `<span>Бюджет</span><strong>Нет итога</strong><small>Не все цены известны</small>` :
+        unified?.canPlan===false ? `<span>Стоимость</span><strong>${price(b.cost)}</strong><small>На неделю</small>` :
         `<span>Бюджет</span><strong>${unified?price(b.cost):qty(st.limit,'₽')}</strong>${unified?`<small>из ${qty(st.limit,'₽')}</small>`:''}
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
@@ -558,6 +559,10 @@
         ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}${unified?.extra()||''}`;
     }
     function offer() {
+      if(unified?.canPlan===false)return question('Семейное меню на 30 дней','Выбери магазины, состав семьи и бюджет. На сайте можно бесплатно рассчитать стоимость продуктов.')+
+        '<p class="fm-info">Готовое меню с рецептами, заменами и списком покупок стоит 349 ₽ за 30 дней. Платёж разовый.</p>'+
+        button('calculate','Рассчитать на сайте','fm-primary')+
+        '<p class="fm-fine">Если меню уже оплачено, открой ссылку со страницы заказа в выбранном аккаунте. Свои блюда и заметки можно добавлять в календарь без семейного доступа.</p>';
       return cover() + question('349 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
         `<ul class="fm-benefits">${['Меню на каждую неделю для всей семьи','Рецепты с порциями и заменами блюд','Список покупок по отделам магазина','Расчёт стоимости с учётом домашних запасов'].map(s=>`<li>${ico('check')}${s}</li>`).join('')}</ul>
         <p class="fm-info">Сейчас это демонстрация. Подключить подписку и оплатить её пока нельзя.</p>`;
@@ -576,7 +581,7 @@
       const current = page === 'setup' ? ['next', step===6 ? 'Составить меню' : 'Дальше']
         : page === 'recipe' ? ['swap','Заменить блюдо']
         : page === 'swap' ? ['confirm','Заменить блюдо']
-        : ['back',fromOffer==='groceries' ? 'К покупкам' : fromOffer==='budget' ? 'К бюджету' : 'К меню на неделю'];
+        : ['back',unified?.cameFromProfile?'К профилю':fromOffer==='groceries' ? 'К покупкам' : fromOffer==='budget' ? 'К бюджету' : 'К меню на неделю'];
       return `<footer class="fm-footer"><p role="alert" ${error?'':'hidden'}>${esc(error)}</p>
         ${page==='swap'?`<div class="fm-preview" aria-live="polite">${previewAmounts()}</div>`:''}
         ${button(current[0],current[1],'fm-primary',page==='swap' && target===null ? 'disabled' : '')}</footer>`;
@@ -622,6 +627,11 @@
       el.hidden = !message;
     }
     function beginSetup() {
+      if(unified?.canPlan===false){
+        const flow=start('offer');
+        fromOffer=page==='setup'?'week':page;
+        page='offer';draw();return visible(flow,main.querySelector('.fm-title'));
+      }
       const flow = start('setup'); planFlow = start('plan');
       pausedDays.clear(); lunchBefore = null;
       const regular = menus.map((_,j)=>Math.max(...st.counts.map(row=>row[j])));
@@ -681,6 +691,7 @@
         return leave();
       }
       const last = page;
+      if(last==='offer' && unified?.cameFromProfile)return leave();
       if (last==='swap') closeSwap();
       page = last==='offer' ? fromOffer : last==='swap' ? fromSwap : 'week';
       draw();
@@ -740,7 +751,7 @@
       const flow = name==='week' ? null : start(name);
       page=name; draw();
       if (page==='week') window.scrollTo(0,weekScroll);
-      else visible(flow,main.querySelector(name==='budget'?'.fm-cost-card':'.fm-trips'));
+      else visible(flow,main.querySelector(name==='budget'?'.fm-cost-card':'.fm-trips, .um-find'));
     }
     function onClick(event) {
       const el = event.target.closest('button[data-fm]');
@@ -748,6 +759,13 @@
       if (error) alertUser('');
       const {fm,field,key} = el.dataset, i = Number(el.dataset.i);
       switch(fm) {
+        case 'calculate': {
+          if(page!=='offer'||unified?.canPlan!==false)return;
+          const url='https://dishfinder.ru/family-menu/';
+          const app=window.RecipePlatform?.sdk;
+          if(typeof app?.openLink==='function')return app.openLink(url);
+          return window.open(url,'_blank','noopener,noreferrer');
+        }
         case 'paid-week': case 'restore-week': {
           if(unified && fm==='paid-week'){if(bundle&&valid(i,0,3)&&i!==slot)unified.choose(i);return;}
           if(!bundle||!['week','budget','groceries'].includes(page))return;

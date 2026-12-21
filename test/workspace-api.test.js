@@ -60,11 +60,17 @@ test('week edits are private, versioned and isolated from real access and from p
     assert.equal(res.status,expected);return res.json();
   }
   await send(null,null,401);
-  if(platform!=='telegram'){await send(a,null,404);return;}
-  assert.deepEqual(await send(a),{access:null,scope:'demo',weeks:[]});
+  const personal=platform==='max';
+  const scope=personal?'personal':'demo';
+  assert.deepEqual(await send(a),{access:null,scope,prices:null,weeks:[]});
   const state=FamilyMenuEngine.fresh(),week=Date.UTC(2026,11,21);
   const value={state,week,checked:['0-1-m-1'],adults:2,kids:1};
-  const command={version:0,scope:'demo',value};
+  const command={version:0,scope,value};
+  if(personal){
+    await send(a,command,403);
+    await send(a,{...command,scope:'demo'},409);
+    state.manualOnly=true;
+  }
   assert.deepEqual(await send(a,command),{version:1});
   assert.deepEqual(await send(a,command),{version:1});
   assert.deepEqual((await send(b)).weeks,[]);

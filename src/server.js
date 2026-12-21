@@ -2,7 +2,7 @@ import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { readFamilyPrices } from './family-prices.js';
 import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder, familyCheckoutMode } from './family-checkout.js';
-import { familyBridgePath, receiveFamilyBridge } from './family-max-bridge.js';
+import { familyBridgePath, maxMenuPrices, receiveFamilyBridge } from './family-max-bridge.js';
 import { hasMaxFamilyAccess, resolveMaxFamily } from './max-family-access.js';
 import { familySiteRoute } from './family-site.js';
 import { samokatMetadata, samokatPath } from './samokat-client.js';
@@ -108,7 +108,11 @@ const recipeWorkspace = createRecipeWorkspace(db, {
   archiveRecipe,
   cardStore: recipeCards,
   saveCatalogRecipe(userId, catalogId, options) {
-    if(config.testContour&&config.botPlatform==='telegram'&&catalogId.startsWith('weekdish-'))return saveWeekDish(userId,catalogId);
+    if(catalogId.startsWith('weekdish-')){
+      if(!(demoMenu || hasMaxFamilyAccess(userId) || getFamilyAccess(userId)))
+        throw Object.assign(new Error('Блюдо недоступно'),{status:404});
+      return saveWeekDish(userId,catalogId);
+    }
     // All catalogue writes, including the weekly planner, pass through this callback
     // inside the workspace transaction. Previously stored personal copies stay readable.
     if (!getSubscriptionAccess(userId).active) {
@@ -256,7 +260,9 @@ function catalogDetail(response, user, recipe) {
   return json(response, 200, withEngagementReceipts(user.id, preview));
 }
 
-const menuWeeks = config.testContour && config.botPlatform==='telegram' ? createMenuWeeks(db) : null;
+const demoMenu=config.testContour && config.botPlatform==='telegram';
+const menuWeeks=createMenuWeeks(db);
+const menuPrices=async()=>withMenuOffers(await readFamilyPrices(config.databasePath));
 
 async function api(request, response, url) {
   const previewGroceries = url.pathname === '/api/workspace/groceries-preview';
@@ -264,22 +270,29 @@ async function api(request, response, url) {
   const user = authenticate(request, { readOnly: previewGroceries || previewPlan });
   identifyProductUser(user.id);
   if (!config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(url.pathname, request.method)) throw Object.assign(new Error('Этот сценарий отключён. Откройте коллекцию или каталог рецептов.'), { status: 410 });
-  if(menuWeeks&&url.pathname==='/api/workspace/menu-product-search'){
+  if(url.pathname==='/api/workspace/menu-product-search'){
     if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
     rateLimit('menu-product:'+user.id,12);
     try{return json(response,200,await lookupMarket(await bodyJson(request,512)));}
     catch(e){if([400,429,503].includes(e.status))return json(response,e.status,{error:e.message});throw e;}
   }
-  if (menuWeeks && url.pathname==='/api/workspace/menu-weeks') {
+  if (url.pathname==='/api/workspace/menu-weeks') {
+    if(!['GET','POST'].includes(request.method))return json(response,405,{error:'Метод не поддерживается'});
     const input=request.method==='POST'?await bodyJson(request,24000):null;
-    const access=getFamilyAccess(user.id);
-    const scope=access?.id||'demo';
-    const canReadCatalog=getSubscriptionAccess(user.id).active;
-    if(request.method==='GET')return json(response,200,{scope,access,weeks:menuWeeks.list(user.id,scope),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
-    if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
+    // MAX stores the expiry marker locally. Resolve the actual order and its
+    // current scope on the issuing server, including on every edit.
+    const max=config.botPlatform==='max';
+    const remote=max && hasMaxFamilyAccess(user.id) ? await resolveMaxFamily(user) : null;
+    const access=max ? remote?.access??null : getFamilyAccess(user.id);
+    const scope=access?.id||(demoMenu?'demo':'personal');
+    const canReadCatalog=scope!=='personal' && getSubscriptionAccess(user.id).active;
+    if(request.method==='GET'){
+      const prices=max ? (remote?remote.prices:await maxMenuPrices()) : await menuPrices();
+      return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
+    }
     try { return json(response,200,menuWeeks.save(user.id,scope,input,canReadCatalog)); }
     catch(error) {
-      if([400,409].includes(error.status))return json(response,error.status,{error:error.message});
+      if([400,403,409].includes(error.status))return json(response,error.status,{error:error.message});
       throw error;
     }
   }
@@ -492,7 +505,7 @@ async function api(request, response, url) {
   if (request.method === 'GET' && url.pathname === '/api/family-menu/prices') {
     if (!config.testContour && !getFamilyAccess(user.id)) return json(response, 404, { error: 'Не найдено' });
     const data = await readFamilyPrices(config.databasePath);
-    return data ? json(response, 200, menuWeeks?withMenuOffers(data):data) : json(response, 503, { error: 'Цены временно недоступны' });
+    return data ? json(response, 200, withMenuOffers(data)) : json(response, 503, { error: 'Цены временно недоступны' });
   }
   if (request.method === 'GET' && url.pathname === '/api/me') {
     const botUsername = config.botPlatform === 'max' ? config.maxBotUsername : config.testContour ? config.testBotUsername : 'Recipeboibot';
@@ -826,7 +839,7 @@ async function handleRequest(request, response) {
         const result=request.method==='POST' && familyMaxAvailable() && !url.search &&
           request.headers['content-type']==='application/json' &&
           await receiveFamilyBridge(await bodyJson(request,1024),{
-            claim:claimMaxFamilyOrder,access:getMaxFamilyOrder,prices:()=>readFamilyPrices(config.databasePath),
+            claim:claimMaxFamilyOrder,access:getMaxFamilyOrder,prices:menuPrices,
             live:familyCheckoutMode()==='live'
           });
         return result?json(response,200,result):json(response,404,{error:'Не найдено'});

@@ -1,4 +1,4 @@
-// Separate test-only supplement. Only the fixed public product dictionary
+// Separate price supplement. Only the fixed public product dictionary
 // goes to the scheduled collectors, never the contents of a user's menu.
 import fs from 'node:fs/promises';
 import path from 'node:path';

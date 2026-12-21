@@ -5814,11 +5814,12 @@ async function boot() {
     // Server authentication has succeeded; start parameters affect navigation only.
     const launchRoute = window.RecipePlatform?.initialRoute();
     const launchParams = new URLSearchParams(location.search);
+    if (launchRoute?.view==='menu'&&!launchRoute.recipe)launchRoute.view='meal-plan';
     if (launchRoute && (window.RecipePlatform.name === 'max' || !launchParams.has('view') && !launchParams.has('recipe'))) setRoute(launchRoute, {
       replace: true,
       historyState: launchRoute.entry==='social' && launchParams.get('entry')==='social' ? history.state || {} : {}
     });
-    else if (state.me.testContour && state.me.platform==='telegram' && !launchParams.has('recipe') && !launchParams.has('entry') &&
+    else if (!launchParams.has('recipe') && !launchParams.has('entry') &&
       (!launchParams.has('view') || launchParams.get('view')==='menu' || launchParams.get('view')==='collection' && launchParams.get('v')==='production-1')) {
       setRoute({view:'meal-plan'},{replace:true});
     }

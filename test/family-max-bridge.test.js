@@ -134,6 +134,25 @@ async function exerciseMax(live=false) {
     assert.equal(me.familyAccess,undefined);
     assert.equal((await api('family-menu/access')).status,404);
     assert.equal((await api('family-menu/prices')).status,404);
+    const edit=(body,id=uid,endpoint='workspace/menu-weeks')=>localFetch('http://127.0.0.1:'+app.address().port+'/api/'+endpoint,{
+      method:'POST',headers:{authorization:'mxa '+makeTelegramInitData({id,first_name:'Fixture'},process.env.MAX_BOT_TOKEN),
+        'content-type':'application/json'},body:JSON.stringify(body)
+    });
+    const before=await (await api('workspace/menu-weeks')).json();
+    assert.equal(before.scope,'personal');
+    assert.equal(before.access,null);
+    assert.equal(before.catalog,undefined);
+    if(live){
+      assert.equal(before.prices.stores.length,13);
+      assert.equal(before.prices.access,undefined);
+      assert.equal(JSON.parse(requests.at(-1)).op,'prices');
+      assert.equal(JSON.parse(requests.at(-1)).owner,'');
+    }
+    const value={state:FamilyMenuEngine.fresh(),week:Date.UTC(2026,11,21),checked:[],adults:2,kids:1};
+    assert.equal((await edit({scope:'personal',value,version:0})).status,403);
+    assert.equal((await edit({scope:'demo',value,version:0})).status,409);
+    const dish={operationId:crypto.randomUUID(),expectedVersion:0,action:'collections.saveCatalog',catalogId:'weekdish-0'};
+    assert.equal((await edit(dish,uid,'workspace')).status,404);
     await assert.rejects(queryFamilyMax(me.id,false,'',async()=>Response.json({result:{access:{}},signature:'0'.repeat(64)}),live),{status:503});
     const deliver=async(user_id,payload)=>{
       const event={update_type:'bot_started',timestamp:Date.now(),user:{user_id},chat_id:user_id+1,payload};
@@ -156,6 +175,19 @@ async function exerciseMax(live=false) {
     assert.equal(access.access.payload.state.store,6);
     assert.equal(access.access.payload.state.home.m,250);
     assert.equal(access.prices.stores.length,13);
+    const calendar=await (await api('workspace/menu-weeks')).json();
+    assert.equal(calendar.scope,access.access.id);
+    assert.deepEqual(calendar.access,access.access);
+    assert.deepEqual(calendar.prices,access.prices);
+    const change={scope:calendar.scope,value,version:0};
+    assert.equal((await edit(change,uid+4)).status,409);
+    assert.equal((await edit(change)).status,200);
+    assert.equal((await edit(change)).status,200);
+    const reopen=await (await api('workspace/menu-weeks')).json();
+    assert.equal(reopen.weeks[0].version,1);
+    assert.deepEqual(reopen.access,calendar.access);
+    assert.deepEqual((await (await api('workspace/menu-weeks',uid+4)).json()).weeks,[]);
+    assert.equal((await edit(dish,uid,'workspace')).status,200);
     assert.equal((await api('family-menu/access',uid+4)).status,404);
     await deliver(uid+4,(live?'fl_':'fm_')+token);
     assert.match(outgoing.at(-1).text,/другому аккаунту/);
@@ -267,6 +299,20 @@ async function exerciseWebsite() {
     assert.equal((await (await api('me')).json()).familyAccess,true);
     assert.equal((await (await api('family-menu/access')).json()).access.payload.state.home.m,250);
     assert.equal((await (await api('family-menu/prices')).json()).stores.length,13);
+    const calendar=await (await api('workspace/menu-weeks')).json();
+    assert.equal(calendar.access.id,calendar.scope);
+    assert.equal(calendar.access.payload.state.home.m,250);
+    assert.equal(calendar.prices.stores.length,13);
+    assert.equal(calendar.catalog,undefined);
+    const edit=body=>localFetch(base+'/api/workspace/menu-weeks',{method:'POST',
+      headers:{authorization:'tma '+makeTelegramInitData(user,process.env.TELEGRAM_BOT_TOKEN),'content-type':'application/json'},
+      body:JSON.stringify(body)});
+    const change={scope:calendar.scope,version:0,value:{...calendar.access.payload,week:Date.UTC(2026,11,21),checked:['0-1-m-1']}};
+    assert.equal((await edit({...change,scope:'demo'})).status,409);
+    assert.equal((await edit(change)).status,200);
+    const reopen=await (await api('workspace/menu-weeks')).json();
+    assert.deepEqual(reopen.weeks[0].value.checked,['0-1-m-1']);
+    assert.deepEqual(reopen.access,calendar.access);
     const {execFile}=await import('node:child_process');
     const {promisify}=await import('node:util');
     const {default:path}=await import('node:path');

@@ -72,11 +72,9 @@
     async function read(){
       const flow=A?.start('prices');
       try{
-        const [data,feed]=await Promise.all([
-          api(path,{signal:AbortSignal.timeout(12000)}),
-          api('/api/family-menu/prices',{signal:AbortSignal.timeout(8000)}).catch(()=>null)
-        ]);
-        if(!Array.isArray(data.weeks)||data.scope!==(data.access?.id||'demo'))throw Error();
+        const data=await api(path,{signal:AbortSignal.timeout(12000)});
+        const feed=data.prices;
+        if(!Array.isArray(data.weeks)||(data.access?data.scope!==data.access.id:!['demo','personal'].includes(data.scope)))throw Error();
         loaded=data;prices=feed?.region==='Москва'&&Array.isArray(feed.stores)?feed:null;
         expires=Date.parse(data.access?.expiresAt)||Infinity;
         first=data.access?originalDate(data.access):null;
@@ -93,6 +91,7 @@
       get ready(){return !!loaded && Date.now()<expires;},
       load(){return pending||=read();},
       get access(){return loaded?.access;},
+      get canPlan(){return loaded?.scope==='demo'||!!loaded?.access;},
       get catalog(){return loaded?.catalog||[];},
       get prices(){return prices;},
       get first(){return first;},

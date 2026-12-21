@@ -56,11 +56,13 @@ export const productTrackingSince = () => db.prepare("SELECT value FROM product_
 export const workspaceTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_since'").get().value;
 export const workspaceInteractionsTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='workspace_interactions_since'").get()?.value || null;
 const smartPlanTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='smart_plan_since'").get().value;
-const unifiedTest=config.testContour && config.botPlatform==='telegram';
-if(unifiedTest)db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('unified_menu_since',?)").run(new Date().toISOString());
-const unifiedSince=unifiedTest?db.prepare("SELECT value FROM product_analytics_metadata WHERE key='unified_menu_since'").get().value:null;
-if(unifiedTest)db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('personal_menu_since',?)").run(new Date().toISOString());
-const recipesSince=unifiedTest?db.prepare("SELECT value FROM product_analytics_metadata WHERE key='personal_menu_since'").get().value:null;
+const menuStart = new Date().toISOString();
+function menuTrackingSince(key) {
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run(key,menuStart);
+  return db.prepare('SELECT value FROM product_analytics_metadata WHERE key=?').get(key).value;
+}
+const unifiedSince=menuTrackingSince('unified_menu_since');
+const recipesSince=menuTrackingSince('personal_menu_since');
 const familyMenuTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_menu_since'").get().value;
 db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('import_queue_since',?)").run(new Date().toISOString());
 if(picksEnabled)db.prepare("INSERT OR IGNORE INTO product_analytics_metadata VALUES('picks_since',?)").run(new Date().toISOString());

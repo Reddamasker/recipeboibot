@@ -45,8 +45,10 @@ const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate
 server.listen(config.port, '0.0.0.0', () => {
   log('info', 'server_started', { port: config.port, appUrlConfigured: Boolean(config.appUrl) });
   startBillingScheduler();
-  if(config.testContour&&config.botPlatform==='telegram'&&config.telegramPolling) scheduleMenuOffers(config.databasePath,log);
-  if ((config.testContour || familyCheckoutMode()==='live') && config.botPlatform === 'telegram' && config.telegramPolling) scheduleFamilyPrices(config.databasePath, log);
+  if ((config.testContour || familyCheckoutMode()==='live') && config.botPlatform === 'telegram' && config.telegramPolling) {
+    scheduleFamilyPrices(config.databasePath, log);
+    scheduleMenuOffers(config.databasePath,log);
+  }
   startImportFailureCleanup();
   startDirectScheduler();
   startJourneyEnrichmentScheduler();

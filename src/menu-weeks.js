@@ -63,6 +63,10 @@ export function createMenuWeeks(db) {
   function save(userId,scope,input,canReadCatalog=false) {
     if(!input || input.scope!==scope) reject(409);
     if(!Number.isSafeInteger(input.version)||input.version<0) reject();
+    // Personal calendars can persist shopping checks, never a generated
+    // family plan. The actual manual entries live in the existing workspace.
+    if(scope==='personal' && (input.value?.state?.manualOnly!==true ||
+        Object.keys(input.value.state.picks??{}).length))reject(403);
     let available;
     const value=sanitize(input.value,id=>id.startsWith('seed:')
       ?canReadCatalog&&(available??=new Set(pricedCatalog().map(r=>r.id))).has(id)

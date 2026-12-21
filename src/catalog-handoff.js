@@ -50,7 +50,7 @@ export function latestPublicCatalogRecipe(userId) {
   return row ? getRecipe(userId, row.recipe_id) : null;
 }
 
-// Test menu recipes are public, versioned data in the shipped Mini App. Reuse
+// Menu recipes are versioned data in the shipped Mini App. Reuse
 // the same personal copy after edits. Never accept recipe contents from a client.
 export function saveWeekDish(userId, key) {
   const match=/^weekdish-(0|[1-9]\d{0,3})$/.exec(key);

@@ -63,6 +63,24 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
   return {main,events,click,advance,input,back,destroy,controls,storage,read};
 }
 
+test('production calendars keep personal entries and groceries, family setup requires access',()=>{
+  for(const platform of ['telegram','max']){
+    const unified={page:'week',canPlan:false,week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
+      day:()=>'<p>Своя запись</p>',extra:()=>'<p>Свои покупки</p>',save(){assert.fail('unpaid generation');}};
+    const a=ui({platform,unified});
+    assert.match(a.main.innerHTML,/Своя запись/);
+    a.click('groceries');
+    assert.match(a.main.innerHTML,/Свои покупки/);
+    a.click('back');a.click('edit');
+    assert.match(a.main.innerHTML,/349 ₽ за 30 дней/);
+    assert.doesNotMatch(a.main.innerHTML,/демонстрация|data-fm="next"/);
+    assert.deepEqual(a.events.slice(-2),[['offer','started'],['offer','visible']]);
+    a.destroy();
+    const b=ui({platform,unified:{...unified,page:'setup',cameFromProfile:true}});
+    b.click('back');assert.deepEqual(b.events.at(-1),['left']);b.destroy();
+  }
+});
+
 test('one menu joins the same week, personal entries and groceries across reopens',()=>{
   let saved;
   const unified={page:'week',week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
