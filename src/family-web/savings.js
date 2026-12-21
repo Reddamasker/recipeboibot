@@ -63,9 +63,7 @@
       <p>Сравниваем покупки для одинаковых блюд и порций. В одной сети может быть дешевле купить весь список.</p></details>`:'';
     const drivers=cart.rows.map((r,i)=>({name:D.items[r.k].name,delta:base.rows[i].cost-r.cost})).filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta);
     const proof=paired?'<details data-products><summary>На чём можно сэкономить</summary>'+drivers.map(r=>row(esc(r.name),money(r.delta),'positive')).join('')+'<p>Разница в стоимости продуктов за первую неделю по сравнению с покупкой всего списка в сети «'+name(state.store)+'».</p></details>':'';
-    const extra=month+proof+compare+(partial.length?'<p class="fine">Часть цен отсутствует в сетях '+partial.map(c=>name(c.id)).join(', ')+'. Для них сравниваем только известные позиции.</p>':'')+
-      (state.shops.includes(9)?'<p class="fine">У «ВкусВилла» общие цены без привязки к городу.</p>':'')+
-      '<p class="fine">Москва, цены каталога на '+esc(date)+'. Прогноз без дороги и доставки. Марки, упаковки и цены в вашем магазине могут отличаться.</p>';
+    const extra=month+proof+compare+(partial.length?'<p class="fine price-gap">Часть цен отсутствует в сетях '+partial.map(c=>name(c.id)).join(', ')+'. Для них сравниваем только известные позиции.</p>':'');
     return panel+'<div class="savings-details">'+extra+'</div>';
   }
   const state={...E.fresh(),store:6,shops:[6,7]};

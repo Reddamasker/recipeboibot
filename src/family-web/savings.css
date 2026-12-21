@@ -129,6 +129,13 @@ details[open]>summary:after{content:'−'}
 .savings-details details,.faq details,.dish{padding:14px 0;border-bottom:1px solid var(--line)}
 .savings-details details p,.faq details p,.dish p{margin-top:12px;font-size:15px;color:var(--muted);line-height:1.6}
 .savings-details .fine{font-size:13px}
+/* A separately published page can still receive the previous quiz from the test app.
+   Keep its privacy link, missing-price warnings and the two remaining benefits. */
+#family-quiz .neighbours + .fq-fine:not(:has(a)),
+#family-quiz .fq-disclaimer,
+#family-quiz .fq-summary:has(.fq-disclaimer) + .fq-extras li:nth-child(2):nth-last-child(2),
+#result .savings-details > p.fine:not(.price-gap):last-child,
+#compare:has([data-primary] option[value="9"]:checked,[data-near="9"][aria-pressed="true"]) .savings-details > p.fine:not(.price-gap):nth-last-child(2){display:none}
 .savings-details hr{border:0;border-top:1px dashed var(--line)}
 .by-week{display:grid;grid-template-columns:auto 1fr 1fr 1fr;text-align:right;font-size:14px;column-gap:4px;row-gap:11px;margin:15px 0;font-variant-numeric:tabular-nums}
 .by-week>:nth-child(4n+1){text-align:left}
@@ -293,7 +300,6 @@ footer .brand{font-size:23px}
 #family-quiz .fq-receipt b,#family-quiz .fq-positive{color:#145b41}
 #family-quiz .fq-receipt-row:not(.fq-positive) b{color:inherit}
 #family-quiz .fq-over{color:#982735;font-weight:650}
-#family-quiz .fq-disclaimer{margin:10px 2px 3px;color:var(--muted);font-size:12px}
 #family-quiz .fq-tariff{font-size:13px;line-height:1.38;margin-bottom:10px}
 #family-quiz .fq-tariff div{font-weight:600;font-size:15px;letter-spacing:-.02em;line-height:1.25}
 #family-quiz .fq-tariff strong{font-size:25px;letter-spacing:-.035em;margin-right:3px}
@@ -341,7 +347,6 @@ footer .brand{font-size:23px}
 #family-quiz[data-step=result] .fq-receipt{margin-top:8px}
 #family-quiz[data-step=result] .fq-receipt .fq-divider{padding-top:7px;margin-top:7px}
 #family-quiz[data-step=result] .fq-receipt p,#family-quiz[data-step=result] .fq-receipt-row+.fq-receipt-row{margin-top:4px}
-#family-quiz[data-step=result] .fq-disclaimer{margin:7px 2px 0;line-height:1.32}
 #family-quiz[data-step=result] .fq-bottom:has(.fq-tariff){padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 #family-quiz[data-step=result] .fq-tariff{margin-bottom:7px}
 #family-quiz[data-step=result] .fq-bottom .fq-consent{margin-bottom:8px}

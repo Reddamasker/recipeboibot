@@ -161,7 +161,6 @@
     function shops(){
       if(comparison)return title('Где покупаете продукты?','Выберите привычную сеть и магазины, куда готовы зайти дополнительно.')+
         comparison.controls(state,'quiz')+
-        '<p class="fq-fine">'+esc(region)+' · '+esc(date)+'. Цены зависят от адреса. У «ВкусВилла» общие цены без привязки к городу.</p>'+
         (live?'<p class="fq-fine">Для улучшения подбора сохраняем шаги и параметры анкеты на 30 дней. <a href="/privacy.html#family-steps" target="_blank" rel="noopener noreferrer">Какие данные</a></p>':'');
       const preview=state.shops.length?E.basket(state,state.store):null;
       const sample=preview&&!preview.missing?money(preview.cost)+' за неделю':'Меню и список покупок';
@@ -268,7 +267,7 @@
         return '<div data-family-result>'+title('Нужен другой магазин',reason+' Выберите другой основной магазин.')+'</div>';
       }
       const {weeks,amount}=report, w=weeks[0], cart=w.chosen;
-      const shops=state.shops, multi=shops.length>1, saving=multi&&amount>0;
+      const multi=state.shops.length>1, saving=multi&&amount>0;
       const partial=weeks.some(week=>week.coverage.some(c=>c.cost===null));
       const store=i=>'«'+esc(E.stores[i])+'»';
       const paired=cart.other!==undefined;
@@ -315,18 +314,13 @@
         if(cart.cost)card+='<p>В списке указано, что и сколько купить к каждому походу в магазин.</p>';
       }
       if(over)card+='<p class="fq-over">Выше бюджета на '+money(cart.cost-budget)+'</p>';
-      const fine=(partial?'У некоторых магазинов указаны не все цены. Сравниваем только известные позиции. ':'')+
-        (shops.includes(9)?'У «ВкусВилла» общие цены без привязки к городу. ':'')+
-        'Москва, цены каталога на '+esc(date)+'. Упаковки и цены в вашем магазине могут отличаться.'+
-        (saving?'':' Дорога и доставка не учтены.');
       return `<div data-family-result class="fq-summary">
         <section class="fq-highlight"><h2 id="fq-title" tabindex="-1">${heading}</h2>
           <strong>${money(saving?amount:cart.cost)}</strong><p>${intro}</p></section>
-        <section class="fq-receipt">${card}</section><p class="fq-disclaimer">${fine}</p></div>
+        <section class="fq-receipt">${card}</section></div>
         <section class="fq-extras" aria-labelledby="fq-extras-heading">
           <h3 id="fq-extras-heading">Что ещё получаете в боте</h3>
           <ul><li>Импорт рецептов из соцсетей по ссылке</li>
-            <li>Подбор блюд из того, что есть дома</li>
             <li>Личную книгу рецептов с поиском</li></ul>
           <p>Всё это входит в семейный доступ на 30 дней.</p>
         </section>

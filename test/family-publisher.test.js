@@ -22,7 +22,13 @@ test('test and live describe the same package and render it once on a priced res
     assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
     const page=build({online:true,mode,ads:mode==='live'});
     assert.equal(page.split('Что ещё получаете в боте').length,2);
-    assert.match(page,/class="fq-extras"[\s\S]+Импорт рецептов из соцсетей[\s\S]+Подбор блюд из того, что есть дома[\s\S]+Личную книгу рецептов с поиском[\s\S]+Всё это входит в семейный доступ на 30 дней/);
+    const extras=page.match(/<section class="fq-extras"[^>]*>([\s\S]+?)<\/section>/)?.[1];
+    assert.deepEqual([...extras.matchAll(/<li>([^<]+)<\/li>/g)].map(m=>m[1]),[
+      'Импорт рецептов из соцсетей по ссылке','Личную книгу рецептов с поиском'
+    ]);
+    assert.match(extras,/Всё это входит в семейный доступ на 30 дней/);
+    assert.doesNotMatch(page,/Подбор блюд из того, что есть дома|подбор блюд по продуктам|У «ВкусВилла» общие цены|Москва, цены каталога на|class="fq-disclaimer"/i);
+    assert.match(page,/Для одной из следующих недель не хватает цен/);
     assert.doesNotMatch(page,/Импорт по личной подписке|7 дней бесплатно|\{\{included-features\}\}/);
   }
 });
