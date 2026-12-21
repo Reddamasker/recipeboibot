@@ -157,10 +157,11 @@ async function exerciseMax(live=false) {
       const checkout='workspace/family-checkout';
       assert.equal((await edit({...draft,basketCost:1},shopper,checkout)).status,400);
       assert.equal((await edit({...draft,consent:false},shopper,checkout)).status,400);
-      const {fields}=await (await edit(draft,shopper,checkout)).json();
+      const {fields}=await (await edit({...draft,extra:'private-fixture',state:{...draft.state,note:'private-fixture'}},shopper,checkout)).json();
       assert.equal(fields.OutSum,'200.00');assert.equal(fields.Recurring,undefined);
       assert.ok(fields.SuccessUrl2.endsWith('/payment/family-return'));
       const signed=JSON.parse(requests.at(-1));
+      assert.ok(!JSON.stringify(signed).includes('private-fixture'));
       assert.equal(signed.op,'checkout');assert.ok(signed.owner.length===64);
       signed.order.offerRub=349;
       assert.equal((await send(JSON.stringify(signed))).status,404);

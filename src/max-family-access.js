@@ -57,15 +57,19 @@ export async function resolveMaxFamily(user,digest='',transport=fetch,fromLive=f
 // lookup for every regular MAX calendar. No order credentials are stored here.
 export async function startMaxPurchase(user,order) {
   if(!familyMaxClient()||!user.telegram_id.startsWith('max:'))throw Object.assign(Error('Недоступно'),{status:503});
+  db.prepare('DELETE FROM family_max_pending WHERE until_at<=?').run(new Date().toISOString());
   db.prepare('INSERT OR REPLACE INTO family_max_pending VALUES(?,?)').run(user.id,new Date(Date.now()+31*86400000).toISOString());
   return purchaseFamilyMax(user.id,analyticsExcludedIds.includes(user.telegram_id),order);
 }
 
 export async function pendingMaxPurchase(user) {
   if(!familyMaxClient())return null;
-  const now=new Date().toISOString();
-  db.prepare('DELETE FROM family_max_pending WHERE until_at<=?').run(now);
-  if(!db.prepare('SELECT 1 FROM family_max_pending WHERE user_id=?').get(user.id))return null;
+  const pending=db.prepare('SELECT until_at FROM family_max_pending WHERE user_id=?').get(user.id);
+  if(!pending)return null;
+  if(pending.until_at<=new Date().toISOString()){
+    db.prepare('DELETE FROM family_max_pending WHERE user_id=?').run(user.id);
+    return null;
+  }
   try {
     const order=await queryFamilyMax(user.id,analyticsExcludedIds.includes(user.telegram_id),'',fetch,true);
     db.prepare('INSERT OR REPLACE INTO family_live_max_access VALUES(?,?)').run(user.id,order.access.expiresAt);

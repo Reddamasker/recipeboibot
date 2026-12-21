@@ -493,11 +493,11 @@
       activate:()=>{setRoute({view:'meal-plan'},{replace:true});location.reload();},
       refresh:async()=>{
         const draft=c.estimate;
-        await c.load().then(()=>{
+        await c.refreshPrices().then(sameScope=>{
           if(!main.isConnected)return;
+          if(!sameScope)return apiOptions.activate();
           delete draft.report;
-          ui.weekChosen=false;
-          mountWeek(c.access?'week':c.testQuote?'estimate':'setup');
+          mountWeek(c.testQuote?'estimate':'setup');
         }).catch(()=>toast('Не удалось обновить цены. Попробуй ещё раз.'));
       },
       context:value=>{ui.weekContext=value;},

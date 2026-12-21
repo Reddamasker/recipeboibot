@@ -5,7 +5,7 @@ import { familyPriceRub } from './family-order-pricing.js';
 import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder, familyCheckoutMode } from './family-checkout.js';
 import { familyBridgePath, maxMenuPrices, receiveFamilyBridge } from './family-max-bridge.js';
 import { hasMaxFamilyAccess, resolveMaxFamily, startMaxPurchase, pendingMaxPurchase } from './max-family-access.js';
-import { familySiteRoute, createMenuPurchase, menuPaymentFrame } from './family-site.js';
+import { familySiteRoute, createMenuPurchase, menuPaymentFrame, validateMenuSettings } from './family-site.js';
 import { samokatMetadata, samokatPath } from './samokat-client.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
@@ -291,7 +291,16 @@ async function api(request, response, url) {
     if(!order||order.consent!==true||order.comparison!==1||order.offerRub!==familyPriceRub||
         typeof order.checkoutKey!=='string'||!/^[a-f0-9]{64}$/.test(order.checkoutKey))
       return json(response,400,{error:'Проверь условия доступа.'});
-    return json(response,200,max ? await startMaxPurchase(user,order) : await createMenuPurchase({id:user.id},order));
+    if(max){
+      const {adults,kids,comparison,basketCost,quote,checkoutMode,offerRub,consent,checkoutKey}=order;
+      const state=validateMenuSettings(order);
+      if(!Array.isArray(quote)||quote.length!==4||!quote.every(row=>Array.isArray(row)&&row.length===5&&
+         row.every(n=>n===null||Number.isSafeInteger(n)))||!Number.isSafeInteger(basketCost)||checkoutMode!=='live'||
+         !Array.isArray(state.plan)||state.plan.length!==7||state.plan.some(r=>!Array.isArray(r)||r.length!==3||!r.every(Number.isSafeInteger)))
+        return json(response,400,{error:'Обнови расчёт перед оплатой.'});
+      return json(response,200,await startMaxPurchase(user,{state,adults,kids,comparison,basketCost,quote,checkoutMode,offerRub,consent,checkoutKey}));
+    }
+    return json(response,200,await createMenuPurchase({id:user.id},order));
   }
   if (url.pathname==='/api/workspace/menu-weeks') {
     if(!['GET','POST'].includes(request.method))return json(response,405,{error:'Метод не поддерживается'});

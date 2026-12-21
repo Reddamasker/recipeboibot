@@ -132,6 +132,14 @@
       get priceRub(){return loaded?.priceRub;},
       get testQuote(){return !!loaded?.testQuote;},
       estimate:{},pay,
+      async refreshPrices(){
+        // A retry must not reset unsaved calendar edits or their versions.
+        const data=await api(path,{signal:AbortSignal.timeout(12000),cache:'no-store'});
+        if(data.scope!==loaded.scope)return false;
+        if(data.prices?.region!=='Москва'||!Array.isArray(data.prices.stores))throw Error();
+        prices=data.prices;
+        return true;
+      },
       checkout(order){
         const init={signal:AbortSignal.timeout(12000),cache:'no-store'};
         if(order)Object.assign(init,{method:'POST',body:JSON.stringify(order)});
