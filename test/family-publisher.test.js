@@ -13,21 +13,14 @@ test('family publisher requires an explicit action and scopes rollback to one si
   assert.throws(()=>presentation('preview'));
 });
 
-test('extra recipe features stay on the test result and out of the checkout runtime',()=>{
-  const {template}=presentation('test');
-  const heading='Что ещё получаете в боте';
-  assert.ok(template.includes(heading));
-  assert.match(template,/#family-quiz\[data-step=result\] \.fq-summary:has\(\+ \.fq-between\)::after\{\s*content:"Что ещё получаете в боте"/);
-  for (const text of ['Импорт рецептов из соцсетей','Подбор блюд из того, что есть дома',
-    'Личную книгу рецептов с поиском','Всё это входит в семейный доступ на 30 дней.'])
-    assert.ok(template.includes(text),text);
-  assert.doesNotMatch(template,/личной подписк|7 дней бесплатно|\{\{included-features\}\}/i);
-  assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
-  const script=build({online:true,mode:'test'}).match(/<script>([\s\S]+?)<\/script>/)[1];
-  assert.ok(!script.includes(heading));
-  for (const other of [presentation('live').template,build({online:true,mode:'preview'}),build()]){
-    assert.ok(!other.includes(heading));
-    assert.doesNotMatch(other,/В один платёж входят|Всё это входит в семейный доступ|\{\{included-features\}\}/);
+test('test and live describe the same package and render it once on a priced result',()=>{
+  for(const mode of ['test','live']){
+    const {template}=presentation(mode);
+    assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
+    const page=build({online:true,mode,ads:mode==='live'});
+    assert.equal(page.split('Что ещё получаете в боте').length,2);
+    assert.match(page,/class="fq-extras"[\s\S]+Импорт рецептов из соцсетей[\s\S]+Подбор блюд из того, что есть дома[\s\S]+Личную книгу рецептов с поиском[\s\S]+Всё это входит в семейный доступ на 30 дней/);
+    assert.doesNotMatch(page,/Импорт по личной подписке|7 дней бесплатно|\{\{included-features\}\}/);
   }
 });
 

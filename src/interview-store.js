@@ -3,7 +3,7 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { availableRecipient, transaction } from './survey-delivery.js';
-import { grantSubscription, getSubscriptionAccess, unlockFirstRecipe } from './subscriptions.js';
+import { grantSubscription, getPersonalAccess, unlockFirstRecipe } from './subscriptions.js';
 import { initSlots } from './interview-quota.js';
 import './survey-pilot.js';
 
@@ -110,7 +110,7 @@ export function recordTurn(row,plan,voice,mid,now) {
     const finish=!next, id=row.user_id, at=new Date(now);
     let expires=null;
     if (finish) {
-      const current=getSubscriptionAccess(id,at);
+      const current=getPersonalAccess(id,at);
       expires=new Date((current.active?Date.parse(current.expiresAt):now)+30*day).toISOString();
       grantSubscription(id,current.plan==='premium'?'premium':'subscription',expires,at);
       unlockFirstRecipe(id,at);

@@ -329,3 +329,20 @@ footer .brand{font-size:23px}
   #family-quiz[data-step=result] .fq-shell{display:block;overflow:auto}
   #family-quiz[data-step=result] .fq-body{overflow:visible}
 }
+/* Additional benefits belong to the result, outside the fixed checkout. */
+#family-quiz .fq-extras{margin-top:8px;padding:11px 15px;border-radius:17px;background:#fff;font-size:13px}
+#family-quiz .fq-extras h3{margin:0 0 4px;font-size:15px;line-height:1.26;letter-spacing:-.02em}
+#family-quiz .fq-extras ul{list-style:none;padding:0;line-height:1.65}
+#family-quiz .fq-extras li{position:relative;padding-left:23px}
+#family-quiz .fq-extras li::before{content:"";position:absolute;left:0;top:.2em;width:16px;height:16px;border-radius:50%;background:var(--pink)}
+#family-quiz .fq-extras li::after{content:"";position:absolute;left:4px;top:calc(.2em + 4px);width:8px;height:5px;border:solid var(--berry);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+#family-quiz .fq-extras p{margin-top:4px;color:#145b41;font-size:12px;line-height:1.35;font-weight:600}
+#family-quiz[data-step=result] .fq-highlight,#family-quiz[data-step=result] .fq-receipt{padding:11px 15px}
+#family-quiz[data-step=result] .fq-highlight strong{margin:2px 0}
+#family-quiz[data-step=result] .fq-receipt{margin-top:8px}
+#family-quiz[data-step=result] .fq-receipt .fq-divider{padding-top:7px;margin-top:7px}
+#family-quiz[data-step=result] .fq-receipt p,#family-quiz[data-step=result] .fq-receipt-row+.fq-receipt-row{margin-top:4px}
+#family-quiz[data-step=result] .fq-disclaimer{margin:7px 2px 0;line-height:1.32}
+#family-quiz[data-step=result] .fq-bottom:has(.fq-tariff){padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#family-quiz[data-step=result] .fq-tariff{margin-bottom:7px}
+#family-quiz[data-step=result] .fq-bottom .fq-consent{margin-bottom:8px}

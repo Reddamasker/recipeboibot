@@ -5,7 +5,7 @@ import { recordProduct } from './product-analytics.js';
 import { config } from './config.js';
 import { MAX_INVOICE_FLOOR, paymentContour, invoiceBelongsToContour } from './payment-routing.js';
 import { LIVE_FAMILY_INVOICE_FLOOR, familyPaymentOrder, confirmSignedFamilyPayment, familyWebOrigin } from './family-checkout.js';
-import { getSubscriptionAccess, getTrialStatus, getFirstRecipeStatus, hasUsedTrialOrPromo, monthsAfter, getPendingFirstRecipe, unlockFirstRecipe } from './subscriptions.js';
+import { getPersonalAccess, getSubscriptionAccess, getTrialStatus, getFirstRecipeStatus, hasUsedTrialOrPromo, monthsAfter, getPendingFirstRecipe, unlockFirstRecipe } from './subscriptions.js';
 import { promoQuote, reservedPromoOrder, reservePromo, consumePromo } from './promos.js';
 import { publicSubscriptionPlans, subscriptionPeriodLabel, subscriptionPlan } from './plans.js';
 import { log } from './log.js';
@@ -191,6 +191,7 @@ export function getBillingOffer(userId, at = new Date()) {
     available: config.robokassaConfigured,
     active: access.active,
     accessSource: access.source,
+    ...(access.familyExpiresAt ? {familyExpiresAt:access.familyExpiresAt} : {}),
     firstRecipe: getFirstRecipeStatus(userId),
     pendingFirstRecipe:getPendingFirstRecipe(userId),
     unlockedFirstRecipe,
@@ -211,7 +212,7 @@ export function getBillingOffer(userId, at = new Date()) {
 }
 
 export function recordBillingExposure(userId, at = new Date()) {
-  if (!hasFirstValue(userId)) return false;
+  if (!hasFirstValue(userId) || getSubscriptionAccess(userId,at).source==='family') return false;
   assignmentFor(userId, at);
   return db.prepare('UPDATE payment_experiment_assignments SET exposed_at=? WHERE user_id=? AND experiment_key=? AND exposed_at IS NULL')
     .run(nowIso(at), userId, config.paymentExperimentKey).changes > 0;
@@ -233,6 +234,7 @@ function publicOrder(row) {
 }
 
 export function createPaymentOrder(userId, { autoRenew = false, consentVersion, promoCode, periodMonths = 1 } = {}, at = new Date()) {
+  if (getSubscriptionAccess(userId,at).source==='family') throw error('Семейный доступ уже активен. Дополнительная оплата не нужна.', 409);
   const plan = subscriptionPlan(periodMonths);
   if (!plan) throw error('Выберите срок подписки: 1 месяц, 3 месяца или 1 год');
   const promo = promoCode !== undefined ? promoQuote(userId, promoCode, plan.months) : null;
@@ -401,7 +403,7 @@ function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, 
 
 function grantPaidPeriod(current, timestamp, at) {
   const access = db.prepare('SELECT * FROM user_subscriptions WHERE user_id=?').get(current.user_id);
-  const currentAccess = getSubscriptionAccess(current.user_id, at);
+  const currentAccess = getPersonalAccess(current.user_id, at);
   const baseDate = currentAccess.active ? new Date(currentAccess.expiresAt) : at;
   const expiresAt = monthsAfter(baseDate, current.period_months || 1);
   const startsAt = access && !access.revoked_at && Date.parse(access.expires_at) > at.getTime() ? access.starts_at : timestamp;

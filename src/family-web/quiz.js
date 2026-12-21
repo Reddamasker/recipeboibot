@@ -279,6 +279,13 @@
         <section class="fq-highlight"><h2 id="fq-title" tabindex="-1">${heading}</h2>
           <strong>${money(saving?amount:cart.cost)}</strong><p>${intro}</p></section>
         <section class="fq-receipt">${card}</section><p class="fq-disclaimer">${fine}</p></div>
+        <section class="fq-extras" aria-labelledby="fq-extras-heading">
+          <h3 id="fq-extras-heading">Что ещё получаете в боте</h3>
+          <ul><li>Импорт рецептов из соцсетей по ссылке</li>
+            <li>Подбор блюд из того, что есть дома</li>
+            <li>Личную книгу рецептов с поиском</li></ul>
+          <p>Всё это входит в семейный доступ на 30 дней.</p>
+        </section>
         <div class="fq-between"><button type="button" class="fq-link" data-fq="change-shops">Изменить магазины</button>
         <button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button></div>`;
     }

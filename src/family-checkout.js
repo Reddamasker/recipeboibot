@@ -3,6 +3,8 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { db } from './db.js';
+import { live, enabled, TEST_BOT, familyCheckoutMode } from './family-checkout-mode.js';
+export {familyCheckoutMode};
 import {familyPriceKopeks as PRICE, supportedAmounts, migrateFamilyOrderPrices} from './family-order-pricing.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
@@ -16,36 +18,16 @@ import { recordFamilyBasket } from './family-details.js';
 // invoice in [900B, 1T) and reserve a separate, lower range for live orders.
 export const LIVE_FAMILY_INVOICE_FLOOR = 800_000_000_000;
 export const FAMILY_INVOICE_FLOOR = 900_000_000_000;
-const TEST_ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
-const TEST_BOT = 'recipeboi_test_bot';
 const LIVE_ORIGIN = 'https://dishfinder.ru';
 const LIVE_BOT = 'Recipeboibot';
 const DAY = 86_400_000;
 const CLAIM_TTL = 15 * 60_000;
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
 const sha = value => createHash('sha256').update(value).digest('hex');
-const live = process.env.FAMILY_LIVE_ENABLED === '1' && config.production &&
-  config.botPlatform === 'telegram' && !config.testContour && !config.testBotUsername &&
-  !!config.telegramToken && config.telegramToken !== 'local-preview-only' &&
-  config.robokassaConfigured && !config.robokassaTest && process.env.FAMILY_CHECKOUT_PREVIEW !== '1' &&
-  config.appUrl === 'https://recipeboibot.89-223-123-75.sslip.io';
-const enabled = live || (config.testContour && config.botPlatform === 'telegram');
 const invoiceFloor = live ? LIVE_FAMILY_INVOICE_FLOOR : FAMILY_INVOICE_FLOOR;
 const invoiceCeiling = live ? FAMILY_INVOICE_FLOOR : MAX_INVOICE_FLOOR;
 export const familyWebOrigin = () => live ? LIVE_ORIGIN : config.appUrl;
 export const familyMaxAvailable = () => (live || familyCheckoutMode()==='test') && familyBridgeConfigured(live);
-
-export function familyCheckoutMode() {
-  if (!enabled) return null;
-  if (live) return 'live';
-  if (config.robokassaConfigured && config.robokassaTest && config.appUrl === TEST_ORIGIN &&
-      config.testBotUsername === TEST_BOT && process.env.FAMILY_CHECKOUT_PREVIEW !== '1') return 'test';
-  if (!config.production && process.env.FAMILY_CHECKOUT_PREVIEW === '1' &&
-      config.telegramToken === 'local-preview-only' && !config.telegramPolling &&
-      !config.robokassaMerchantLogin && !config.robokassaPassword1 && !config.robokassaPassword2 &&
-      /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(config.appUrl)) return 'preview';
-  return null;
-}
 
 if (enabled) db.exec(`CREATE TABLE IF NOT EXISTS family_web_orders (
   inv_id INTEGER PRIMARY KEY CHECK(inv_id >= ${invoiceFloor} AND inv_id < ${invoiceCeiling}),
@@ -155,7 +137,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261221-v3':'family-test-20261221-v2',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261221-v4':'family-test-20261221-v3',
           live ? 'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления.'
             : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 200 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());

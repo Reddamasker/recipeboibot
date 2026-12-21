@@ -70,6 +70,8 @@ test('one-off family contract is separate from auto-renewal and optional campaig
   const offer = fs.readFileSync('public/offer.html', 'utf8');
   const privacy = fs.readFileSync('public/privacy.html', 'utf8');
   assert.match(offer, /id="family-menu"[\s\S]*200 ₽ за 30 дней для одной семьи[\s\S]*Платёж разовый, без автопродления/);
+  assert.match(offer, /3\.9\.2\.[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов с поиском[^<]+без дополнительной подписки/);
+  assert.doesNotMatch(offer,/Личный доступ и «Семейное меню» приобретаются отдельно/);
   assert.match(offer, /https:\/\/dishfinder\.ru\/family-menu\/terms/);
   assert.match(offer, /id="auto-renew">Автопродление личного доступа/);
   assert.match(offer, /id="refund"[\s\S]*отказаться от услуги в любое время/);

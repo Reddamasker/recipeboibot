@@ -441,7 +441,7 @@
         <div class="um-access">${ico('calendar')}<span>${info}</span></div>
       </div>
       <h2>Аккаунт</h2><div class="um-group">
-        ${state.payment?.available||state.payment?.trial?button('menu-billing','Личная подписка и оплата','book'):''}
+        ${state.payment?.available||state.payment?.trial?button('menu-billing',state.payment?.accessSource==='family'?'Семейный доступ и оплата':'Личная подписка и оплата','book'):''}
         ${button('profile','Настройки аккаунта','user')}
         ${button('menu-feedback','Обратная связь','share')}
       </div><div data-menu-sync role="status" hidden></div></main>`);
