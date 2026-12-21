@@ -216,6 +216,10 @@ async function sendTestOffer(chatId, userId, force = false) {
   if (awaitingFirstRecipe(userId)) { await sendFirstRecipeBenefits(chatId, userId); return; }
   const mock = config.testContour && !billingAvailable();
   const status = mock ? mockPaymentStatus(userId) : getBillingOffer(userId);
+  if (status.accessSource==='family') {
+    if(force) await send(chatId, 'Семейный доступ уже активен. Импорт рецептов, подбор блюд и личная книга рецептов входят в стоимость.');
+    return;
+  }
   if (status.trial?.eligible && (force || status.hasFirstRecipe)) {
     if (!force && !(mock ? claimMockOffer(userId) : recordBillingExposure(userId))) return;
     await send(chatId, '<b>Попробуйте 7 дней бесплатно</b>\n\nСохраняйте свои рецепты, составляйте меню и список покупок.\n\nКнопка сразу откроет семь суток полного доступа. Без карты и списаний. Подписка оформляется отдельно.', { reply_markup: { inline_keyboard: [[{ text: 'Попробовать 7 дней бесплатно', callback_data: 'trial:start' }]] } });
@@ -1447,7 +1451,10 @@ export async function handleMessage(message, updateId = null) {
     if(!user.is_allowed)allowUser(user.id);
     const url=webAppUrl({view:'family-menu',entry:'family'});
     const end=new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
-    await send(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.',
+    const included = getSubscriptionAccess(user.id).source==='family'
+      ? ' В стоимость входят импорт рецептов из соцсетей, подбор блюд по продуктам и личная книга рецептов.'
+      : '';
+    await send(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,
       url ? {reply_markup:{inline_keyboard:[[{text:'Открыть моё меню',web_app:{url}}]]}} : {});
     return;
   }

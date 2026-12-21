@@ -166,6 +166,11 @@ async function exerciseMax(live=false) {
     };
     await deliver(uid,(live?'fl_':'fm_')+token);
     assert.equal((await (await api('me')).json()).familyAccess,true);
+    const offer=await (await api('billing/offer')).json();
+    assert.equal(offer.active,live);
+    assert.equal(offer.accessSource,live?'family':null);
+    assert.equal(offer.trial.eligible,!live);
+    assert.equal((await (await api('billing/offer',uid+4)).json()).active,false);
     const button=outgoing[0].attachments[0].payload.buttons[0][0];
     assert.equal(button.type,'open_app');
     assert.equal(button.web_app,'id500912857935_bot');
@@ -176,6 +181,7 @@ async function exerciseMax(live=false) {
     assert.equal(access.access.payload.state.home.m,250);
     assert.equal(access.prices.stores.length,13);
     const calendar=await (await api('workspace/menu-weeks')).json();
+    assert.equal(Boolean(calendar.catalog),live);
     assert.equal(calendar.scope,access.access.id);
     assert.deepEqual(calendar.access,access.access);
     assert.deepEqual(calendar.prices,access.prices);
@@ -197,7 +203,9 @@ async function exerciseMax(live=false) {
     assert.ok(!requests.some(r=>r.includes(me.id)||r.includes('max:')||r.includes('Fixture')));
     const table=live?'family_live_max_access':'family_max_access';
     db.prepare('DELETE FROM '+table+' WHERE user_id=?').run(me.id);
+    assert.equal((await (await api('billing/offer')).json()).active,false);
     await deliver(uid,'family_menu');
+    assert.equal((await (await api('billing/offer')).json()).active,live);
     assert.equal((await (await api('me')).json()).familyAccess,true);
     assert.equal(deleteUserData(me.id),true);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
@@ -303,7 +311,13 @@ async function exerciseWebsite() {
     assert.equal(calendar.access.id,calendar.scope);
     assert.equal(calendar.access.payload.state.home.m,250);
     assert.equal(calendar.prices.stores.length,13);
-    assert.equal(calendar.catalog,undefined);
+    assert.ok(calendar.catalog.length>0);
+    const paidOffer=await (await api('billing/offer')).json();
+    assert.equal(paidOffer.active,true);
+    assert.equal(paidOffer.accessSource,'family');
+    assert.equal(paidOffer.trial.eligible,false);
+    assert.equal(paidOffer.familyExpiresAt,calendar.access.expiresAt);
+    assert.match(sent.at(-1).text,/импорт рецептов из соцсетей/);
     const edit=body=>localFetch(base+'/api/workspace/menu-weeks',{method:'POST',
       headers:{authorization:'tma '+makeTelegramInitData(user,process.env.TELEGRAM_BOT_TOKEN),'content-type':'application/json'},
       body:JSON.stringify(body)});

@@ -21,7 +21,8 @@ const settings={
 };
 Object.assign(process.env,settings,{DATABASE_PATH:path.join(dir,'live.sqlite')});
 const {db,upsertTelegramUser}=await import('../src/db.js');
-const {startTrial}=await import('../src/subscriptions.js');
+const {startTrial,getSubscriptionAccess,getPersonalAccess,requireUnexpiredTrial}=await import('../src/subscriptions.js');
+const {getBillingOffer,canUseAutomaticImport,recordBillingExposure}=await import('../src/billing.js');
 const {createPaymentOrder,paymentRedirectDocument,processRobokassaResult,processRobokassaResultJws}=await import('../src/billing.js');
 const {familyCheckoutMode,familyWebOrigin,createFamilyCheckout,familyPaymentOrder,familyCheckoutStatus,
   confirmFamilyPreview,claimFamilyCheckout,getFamilyAccess,claimMaxFamilyOrder,getMaxFamilyOrder,
@@ -119,9 +120,44 @@ test('only an exact signed live result unlocks a delayed order and binds one Tel
   assert.equal(status(later(3)).botUrl,'https://t.me/Recipeboibot?start=family_menu');
   assert.equal(getFamilyAccess(alice,later(31)).id,id);
   assert.equal(getFamilyAccess(alice,later(32)),null);
+  assert.equal(getSubscriptionAccess(alice,later(1)).active,false);
+  assert.equal(getSubscriptionAccess(bob,later(3)).active,false);
+  assert.equal(getBillingOffer(alice,later(2)).trial.eligible,false);
+  assert.throws(()=>createPaymentOrder(alice,{},later(2)),/Дополнительная оплата не нужна/);
+  assert.equal(recordBillingExposure(alice,later(2)),false);
+  assert.equal(getBillingOffer(alice,later(2)).familyExpiresAt,later(32).toISOString());
+  assert.equal(getSubscriptionAccess(alice,later(31)).source,'family');
+  assert.equal(canUseAutomaticImport(alice,later(31)),true);
+  assert.doesNotThrow(()=>requireUnexpiredTrial(alice,later(31)));
+  assert.throws(()=>startTrial(alice,later(31)),{status:409});
+  assert.equal(getSubscriptionAccess(alice,later(32)).active,false);
+  assert.throws(()=>requireUnexpiredTrial(alice,later(32)),{status:402});
   for(const table of ['user_subscriptions','payment_recurring','payment_orders']){
     assert.equal(db.prepare('SELECT count(*) n FROM '+table+' WHERE user_id=?').get(alice).n,0);
   }
+});
+
+test('family access covers an expired trial without extending or replacing a personal subscription',()=>{
+  const user=upsertTelegramUser({id:811000084,first_name:'А'}).id;
+  startTrial(user,later(-8));
+  assert.equal(canUseAutomaticImport(user,now),false);
+  const data=input(), {id}=createFamilyCheckout(data,now);
+  processRobokassaResult(notification(read(id).inv_id),now);
+  assert.equal(getSubscriptionAccess(user,now).active,false);
+  const token=familyCheckoutStatus(id,data.checkoutKey,now).botUrl.split('fl_')[1];
+  claimFamilyCheckout(user,token,now);
+  assert.equal(canUseAutomaticImport(user,now),true);
+  assert.equal(getSubscriptionAccess(user,now).source,'family');
+  assert.equal(getPersonalAccess(user,now).active,false);
+  assert.equal(canUseAutomaticImport(user,later(30)),false);
+  const until=later(41).toISOString();
+  db.prepare('INSERT INTO user_subscriptions(user_id,plan,starts_at,expires_at,updated_at) VALUES(?,?,?,?,?)')
+    .run(user,'premium',now.toISOString(),until,now.toISOString());
+  assert.equal(getSubscriptionAccess(user,later(20)).plan,'premium');
+  assert.equal(getSubscriptionAccess(user,later(20)).expiresAt,until);
+  assert.equal(getSubscriptionAccess(user,later(30)).source,'subscription');
+  assert.equal(getFamilyAccess(user,later(30)),null);
+  assert.equal(getSubscriptionAccess(user,later(41)).active,false);
 });
 
 test('live MAX claims need the distinct key and a verified signed bill, including ResultUrl2',()=>{

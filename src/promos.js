@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { getSubscriptionAccess, grantSubscription, monthsAfter } from './subscriptions.js';
+import { getPersonalAccess, grantSubscription, monthsAfter } from './subscriptions.js';
 import { subscriptionPlan, SUBSCRIPTION_PLANS } from './plans.js';
 import { campaignPromoPlans, campaignPromoRedemption, DINNER_PRICE_EXPERIMENT } from './campaign-prices.js';
 
@@ -63,7 +63,7 @@ export function releasePromo(userId, orderId) {
 }
 
 export function extendPromoAccess(userId, at = new Date(), periodMonths = 1) {
-  const access = getSubscriptionAccess(userId, at);
+  const access = getPersonalAccess(userId, at);
   const expiresAt = monthsAfter(access.active ? access.expiresAt : at, periodMonths);
   grantSubscription(userId, access.plan === 'premium' ? 'premium' : 'subscription', expiresAt, at);
   // An existing renewal must not charge before the newly extended period ends.

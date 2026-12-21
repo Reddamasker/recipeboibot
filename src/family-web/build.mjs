@@ -37,11 +37,9 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
-  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):'')+
-    (mode==='test'?'\n'+text('result-extras.test.css'):''))
+  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):''))
     .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
-    .replace('{{included-features}}',mode==='test'?'В один платёж входят меню на четыре недели, списки покупок, импорт рецептов из соцсетей, подбор блюд по продуктам и личная книга рецептов. ':'')
     .replace('{{ads}}',ads?text('consent.html'):'')
     .replace('{{legal}}',online?'<a href="/family-menu/terms">Условия доступа</a><a href="/privacy.html">Конфиденциальность</a>'+
       (ads?text('recording.html')+'<button type="button" class="link" hidden id="family-ads-off">Отключить аналитику страницы</button><span id="family-ads-note" role="status"></span>':''):'')

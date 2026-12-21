@@ -2,7 +2,7 @@ import { db } from './db.js';
 import { analyticsExcludedIds } from './analytics-exclusions.js';
 import { familyBridgeConfigured, familyMaxClient, queryFamilyMax } from './family-max-bridge.js';
 
-// Only a menu button marker lives in MAX. No website order keys or diet data.
+// Only the verified expiry lives in MAX. No website order keys or diet data.
 // Deleting the local account deletes the marker and invalidates its pseudonym.
 if (familyMaxClient()) db.exec(`CREATE TABLE IF NOT EXISTS family_max_access (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

@@ -77,6 +77,7 @@ export function mockPaymentStatus(userId) {
   const trial = getTrialStatus(userId);
   return {
     accessSource: access.source, trial: { ...trial, eligible: !trial.used && !access.active },
+    ...(access.familyExpiresAt ? {familyExpiresAt:access.familyExpiresAt} : {}),
     firstRecipe: getFirstRecipeStatus(userId),pendingFirstRecipe:getPendingFirstRecipe(userId),unlockedFirstRecipe:unlockFirstRecipe(userId),
     active: access.active, expiresAt: access.expiresAt, lastResult: payment?.last_result || null, updatedAt: payment?.updated_at || null,
     hasFirstRecipe: Boolean(firstValue), firstValue, offerShown: Boolean(offer.shown_at),

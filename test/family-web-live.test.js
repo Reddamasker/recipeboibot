@@ -231,7 +231,7 @@ test('a consented click is linked exactly once, stays separate from the menu, an
   const row=db.prepare('SELECT a.*,o.payload_json,o.consent_version AS terms FROM family_web_attribution a JOIN family_order_attribution l USING(visit) JOIN family_web_orders o ON o.id=l.order_id WHERE o.id=?').get(response.data.id);
   assert.equal(row.yclid,click.yclid);
   assert.equal(row.ad_id,click.ad_id);
-  assert.equal(row.terms,'family-live-20261221-v3');
+  assert.equal(row.terms,'family-live-20261221-v4');
   assert.doesNotMatch(row.payload_json+JSON.stringify(response),/yclid|adVisit|campaign_id|1844674407370955161/);
   const revoke={visit,version:accept.version,allow:false};
   assert.equal((await route(url,revoke)).status,200);

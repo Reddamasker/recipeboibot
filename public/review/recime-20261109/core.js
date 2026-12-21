@@ -5618,7 +5618,31 @@ function legacyProviderOfferPage() {
   });
 }
 
+function familyAccessPage(payment) {
+  const until=esc(new Date(payment.familyExpiresAt).toLocaleDateString('ru-RU'));
+  const renewal=payment.recurring?.enabled ? `<section class="offer-plan">
+    <p>Ранее оформленная личная подписка продлевается отдельно за ${paymentMoney(payment.recurring.priceRub)} ₽.${payment.recurring.nextChargeAt?' Следующее списание '+esc(new Date(payment.recurring.nextChargeAt).toLocaleDateString('ru-RU'))+'.':''}</p>
+    <button class="secondary" id="cancel-auto-renew">Отключить автопродление</button></section>` : '';
+  root.innerHTML=`${header()}<main class="offer-page paywall">
+    <button class="back-link paywall-close" id="offer-back">Закрыть</button>
+    <div class="offer-hero"><h1>Семейный доступ активен</h1>
+      <p>До ${until} включены все возможности семейного меню. Платёж разовый, без автопродления.</p></div>
+    <ul class="paywall-benefits"><li>Меню, замены блюд и списки покупок</li><li>Импорт рецептов из соцсетей</li>
+      <li>Подбор блюд по продуктам</li><li>Личная книга рецептов с поиском</li></ul>
+    <button type="button" class="primary accent" id="family-open">Открыть меню</button>${renewal}
+    <p class="offer-support"><a href="/offer.html" target="_blank" rel="noopener">Условия доступа</a></p></main>`;
+  bindCommon();
+  document.querySelector('#offer-back').onclick=()=>{setRoute({});void render();};
+  document.querySelector('#family-open').onclick=()=>{setRoute({view:'meal-plan'});void render();};
+  document.querySelector('#cancel-auto-renew')?.addEventListener('click',async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    try { await api('/api/billing/auto-renew/cancel',{method:'POST',body:'{}'});await refresh();providerOfferPage();toast('Автопродление отключено. Оплаченный доступ сохранён'); }
+    catch(failure){toast(failure.message);button.disabled=false;}
+  });
+}
+
 function providerOfferPage() {
+  if(state.payment?.active && state.payment.accessSource==='family')return familyAccessPage(state.payment);
   if (root.dataset) root.dataset.analyticsStep = 'offer';
   const payment = state.payment;
   const plan = selectedPaymentPlan();
