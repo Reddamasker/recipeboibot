@@ -1028,6 +1028,12 @@ function renderProductAnalytics(data) {
         ['Повторно доставлено событий',f.retries],['Известные потери событий',f.dropped],['Ошибки записи с запуска сервера',f.writeFailures]
       ],'Сбор с '+new Date(f.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+
         ' МСК. Каждый шаг браузера учитывается один раз за анонимный визит. Заказы считаются отдельно по данным сервера. После привязки исключаем внутренние аккаунты. Тестовые платежи не входят в выручку.',true);
+      if(f.botOrders){
+        const b=f.botOrders;
+        table('Семейное меню в ботах'+(f.live?'':' · тест'),['Бот','Заказы','Оплаты','Доступ выдан'],
+          ['telegram','max'].filter(k=>b[k]).map(k=>[k==='max'?'MAX':'Telegram',b[k].created,b[k].paid,b[k].claimed]),
+          'С '+new Date(b.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Только заказы из мини-приложений, без заказов сайта и внутренних аккаунтов. Оплата по подтверждению кассы.',true);
+      }
       if(f.widget){
         const w=f.widget;
         const date=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
@@ -1103,12 +1109,13 @@ function renderProductAnalytics(data) {
     const familyLabels={family_prices:'Загрузить цены магазинов',family_setup:'Открыть настройки семьи',family_plan:'От настроек до готовой недели',family_generate:'Рассчитать меню',family_swap:'Заменить блюдо',family_recipe:'Открыть рецепт',family_budget:'Разобрать бюджет недели',family_instructions:'Открыть шаги приготовления',family_groceries:'Показать покупки',family_check:'Изменить отметку покупки',family_offer:'Посмотреть семейный тариф'};
     if(interactions?.recipesSince)Object.assign(familyLabels,{family_source_mine:'Только мои рецепты',family_source_mix:'Мои и новые блюда',family_source_new:'Только новые блюда',family_lookup:'Открыть цены ингредиента',family_market:'Поиск во ВкусВилле',family_market_empty:'Поиск без результатов'});
     if(interactions?.unifiedSince)Object.assign(familyLabels,{family_profile:'Открыть профиль',family_save:'Сохранить изменения недели и отметки покупок',family_offer:'Посмотреть условия семейного доступа'});
+    if(interactions?.estimateSince)Object.assign(familyLabels,{family_estimate:'Бесплатный расчёт в боте за 4 недели',family_checkout:'Открыть кассу в боте'});
     const familyRows=interactions?.familyMenuSince ? Object.entries(familyLabels).map(([kind,label])=>{
       const r=interactions.kinds[kind];
       return [label,r.started,r.matchedVisible,r.cancelled,r.errors,seconds(r.visibleTiming.p50),seconds(r.visibleTiming.p95)];
     }) : [];
     table('Семейное меню и бюджет',['Действие','Начали','Увидели результат','Отменили','Ошибки','Медиана','95% быстрее'],familyRows,
-      interactions?.familyMenuSince?(interactions.recipesSince?'Личные рецепты и цены ингредиентов с '+new Date(interactions.recipesSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+(interactions.unifiedSince?'Единое меню и профиль с '+new Date(interactions.unifiedSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+'Сбор с '+new Date(interactions.familyMenuSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Время измеряется от начала действия до видимого результата. Просмотр тарифа не подтверждает оплату. Суммы, состав семьи, запасы и исключения не собираются.':'Для этой версии платформы данные семейного меню недоступны.');
+      interactions?.familyMenuSince?(interactions.estimateSince?'Расчёт в боте с '+new Date(interactions.estimateSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Открытие окна кассы не подтверждает оплату. ':'')+(interactions.recipesSince?'Личные рецепты и цены ингредиентов с '+new Date(interactions.recipesSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+(interactions.unifiedSince?'Единое меню и профиль с '+new Date(interactions.unifiedSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. ':'')+'Сбор с '+new Date(interactions.familyMenuSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Время измеряется от начала действия до видимого результата. Просмотр тарифа не подтверждает оплату. Суммы, состав семьи, запасы и исключения не собираются.':'Для этой версии платформы данные семейного меню недоступны.');
     table('Предпросмотр продуктов',['Начали','Видимые показы / с началом','Отменили','Ошибки','Исходы без начала','Замеры','Медиана / 95% быстрее'],
       preview?[[preview.started,preview.visible+' / '+preview.matchedVisible,preview.cancelled,preview.errors,preview.unmatchedOutcomes,preview.visibleTiming.samples,seconds(preview.visibleTiming.p50)+' / '+seconds(preview.visibleTiming.p95)]]:[],
       interactions?'Отдельный сбор с '+new Date(interactions.trackingSince).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК. Один запрос предпросмотра — один случайный ID. Время считается только при начале и реально видимом результате с тем же ID и аккаунтом; повторы исхода не добавляют замер. Скрытый список не является показом. Предпросмотр ничего не сохраняет и не входит в ожидание полного рецепта. Старые данные не восстановлены; фильтры аккаунтов и размещения сохранены.':'Эта версия платформы ещё не передаёт отдельные данные предпросмотра; отсутствие данных не означает ноль.');

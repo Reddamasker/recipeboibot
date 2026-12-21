@@ -98,9 +98,45 @@ export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="ut
 <h1>${live?'Семейное меню':'Тест семейного меню'}</h1>
 <p>${live?'Разовый платёж 200 ₽':'Разовый тестовый платёж 200 ₽'} открывает семейное меню, рецепты, замены блюд и список покупок на 30 дней с подтверждения оплаты для одной семьи в одном аккаунте выбранного мессенджера. ${live?'Автопродления нет.':'Автопродления и реального списания нет.'} Продукты и доставка оплачиваются отдельно в магазине. В стоимость входят импорт рецептов из соцсетей по доступным ссылкам, подбор блюд по продуктам и личная книга рецептов с поиском. Дополнительная подписка для них не нужна.</p>
 <p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
-<p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откроется выбранный мессенджер. Запустите бота в нужном аккаунте. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере. Ссылка действует 15 минут. Получить новую можно в той же вкладке.</p>
+<p>Для переноса меню сохраняются параметры подбора. При заказе в мини-приложении доступ откроется в том же аккаунте. При заказе на сайте после подтверждения оплаты откроется выбранный мессенджер. Запустите бота в нужном аккаунте. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере. Ссылка действует 15 минут. Получить новую можно в той же вкладке.</p>
 ${live?'<p>Услугу оказывает ИП Спасский Никита Алексеевич на условиях <a href="/offer.html">публичной оферты</a>. Если не удалось получить меню или вы хотите отказаться от услуги, напишите на <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a>. Укажите дату и номер платежа из чека. Не отправляйте реквизиты карты или ссылку на меню.</p>':''}
 <p><a href="/privacy.html">Конфиденциальность</a> · <a href="/family-menu/">Вернуться на сайт</a></p></html>`;
+
+// Called only after Mini App authentication or a signed MAX request.
+// Neither the owner, the platform nor the amount comes from the questionnaire.
+export async function createMenuPurchase(owner,data,platform='telegram') {
+  const mode=familyCheckoutMode();
+  if(!['live','test'].includes(mode) || (mode==='live' && !existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-sales.ready'))) ||
+     (platform==='max' && (mode!=='live'||!maxReady())))throw Object.assign(Error('Оплата временно недоступна'),{status:503});
+  if(data?.checkoutMode!==mode || data.offerRub!==familyPriceRub || data.consent!==true || data.comparison!==1)
+    bad('Проверь условия доступа и обнови расчёт.');
+  const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
+  const order=createFamilyCheckout({payload,platform,botOwner:owner,consent:true,checkoutKey:data.checkoutKey,offerRub:familyPriceRub});
+  if(order.status==='claimed')return {active:true};
+  const {familyWidgetFields}=await import('./billing.js');
+  return {fields:familyWidgetFields(order.id)};
+}
+
+// Keep the provider's pinned SDK and the bank form in their own document.
+// It receives only signed payment fields. A callback just triggers a server read.
+export async function menuPaymentFrame(response) {
+  const sdk=(await familyWidgetScript()).toString('utf8');
+  const boot=`const send=state=>parent.postMessage({familyPayment:state},location.origin);
+    function start(event){
+      if(event.source!==parent||event.origin!==location.origin||!event.data?.familyFields)return;
+      event.stopImmediatePropagation();removeEventListener('message',start,true);
+      try {
+        Robokassa.StartPayment(event.data.familyFields,{onComplete:e=>send(e.status)});
+        if(!document.getElementById('robokassa_iframe'))throw Error();
+        send('opened');
+      }catch{send('error');}
+    }
+    addEventListener('message',start,true);send('ready');`;
+  const hashes=[sdk,boot].map(s=>"'sha256-"+createHash('sha256').update(s.replaceAll('\r\n','\n')).digest('base64')+"'").join(' ');
+  response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer',
+    'content-security-policy':`default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; frame-src https://auth.robokassa.ru; form-action https://auth.robokassa.ru; base-uri 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://max.ru https://*.max.ru`});
+  response.end(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оплата</title><body><script>${sdk}</script><script>${boot}</script></body></html>`);
+}
 
 export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const path=url.pathname;

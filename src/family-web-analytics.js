@@ -94,7 +94,7 @@ export function familyWebReport(at=new Date().toISOString()) {
   // account identity is read into the web event store, even after redemption.
   const orders=db.prepare(`SELECT o.created_at,o.paid_at,o.claimed_at,m.order_id IS NOT NULL AS in_max FROM family_web_orders o
     LEFT JOIN family_web_max_orders m ON m.order_id=o.id
-    LEFT JOIN users u ON o.user_id=u.id WHERE o.mode=? AND o.created_at BETWEEN ? AND ?
+    LEFT JOIN users u ON o.user_id=u.id WHERE o.mode=? AND o.created_at BETWEEN ? AND ? AND o.browser_hash NOT LIKE 'bot:%'
     AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
       OR (m.owner_hash IS NOT NULL AND m.internal=0))`)
     .all(mode,trackingSince,at,...analyticsExcludedIds);
@@ -102,7 +102,23 @@ export function familyWebReport(at=new Date().toISOString()) {
   const claimed=paid.filter(o=>o.claimed_at && o.claimed_at>=o.paid_at && o.claimed_at<=at);
   const byPlatform=inMax=>({created:orders.filter(o=>o.in_max===inMax).length,
     paid:paid.filter(o=>o.in_max===inMax).length,claimed:claimed.filter(o=>o.in_max===inMax).length});
-  return {trackingSince,diagnosticsSince,preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
+  const botSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_bot_estimate_since'").get()?.value;
+  let botOrders;
+  if(botSince&&botSince<=at){
+    const rows=db.prepare(`SELECT m.order_id IS NOT NULL AS in_max, o.paid_at, o.claimed_at
+      FROM family_web_orders o LEFT JOIN family_web_max_orders m ON m.order_id=o.id
+      LEFT JOIN users u ON u.id=o.user_id
+      WHERE o.mode=? AND o.browser_hash LIKE 'bot:%' AND o.created_at BETWEEN ? AND ?
+      AND ((${analyticsUserCondition}) OR (m.owner_hash IS NOT NULL AND m.internal=0))`)
+      .all(mode,botSince,at,...analyticsExcludedIds);
+    const count=platform=>{
+      const created=rows.filter(o=>o.in_max===platform);
+      const paid=created.filter(o=>o.paid_at&&o.paid_at<=at);
+      return {created:created.length,paid:paid.length,claimed:paid.filter(o=>o.claimed_at&&o.claimed_at<=at).length};
+    };
+    botOrders={since:botSince,telegram:count(0),...(mode==='live'?{max:count(1)}:{})};
+  }
+  return {trackingSince,diagnosticsSince,...(botOrders?{botOrders}:{}),preview:mode==='preview'?1:0,...(mode==='live'?{live:1}:{}),visits,calculation:timing(calculation),
     created:orders.length,paid:paid.length,claimed:claimed.length,telegram:byPlatform(0),max:byPlatform(1),
     ...(mode==='test'||mode==='live'?{widget:familyWidgetReport(db,at,mode)}:{}),
     confirmation:timing(paid.map(o=>Date.parse(o.paid_at)-Date.parse(o.created_at))),

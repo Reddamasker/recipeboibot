@@ -29,12 +29,14 @@ export function sanitizeFamilyMaxEvent(event) {
   return {...clean,payload:event.payload.startsWith('fl_')?'fl_claim':'fm_claim',...(match?{_familyMaxClaim:sha(match[2])}:{})};
 }
 
-export async function receiveFamilyBridge(input,{claim,access,prices,live=false},now=Date.now()) {
+export async function receiveFamilyBridge(input,{claim,access,prices,checkout,live=false},now=Date.now()) {
   if (!familyBridgeConfigured(live) || !input || typeof input!=='object' || Array.isArray(input)) return null;
   const {op,owner,internal,digest,time,nonce,signature} = input;
-  if (Object.keys(input).length!==7 || !['probe','prices','claim','access'].includes(op) ||
+  const purchase=op==='checkout';
+  if (Object.keys(input).length!==(purchase?8:7) || !['probe','prices','claim','access','checkout'].includes(op) ||
+      (purchase && (!live || !input.order || !checkout || digest!==sha(JSON.stringify(input.order)))) ||
       (op==='probe'||op==='prices'?owner!==''||internal!==false:!hex(owner)) || typeof internal!=='boolean' ||
-      (op==='claim'?!hex(digest):digest!=='') ||
+      (op==='claim'||purchase?!hex(digest):digest!=='') ||
       !Number.isSafeInteger(time) || Math.abs(time-now)>ttl || !hex(nonce) ||
       !same(signature,mac(live,'request',{op,owner,internal,digest,time,nonce}))) return null;
   for (const [id,until] of consumed) if (until<now) consumed.delete(id);
@@ -42,7 +44,9 @@ export async function receiveFamilyBridge(input,{claim,access,prices,live=false}
   consumed.set(nonce,time+ttl);
   let result;
   try {
-    if (op==='prices') {
+    if (purchase) {
+      result=await checkout({id:owner,internal},input.order);
+    } else if (op==='prices') {
       result={prices:await prices()};
     } else if (op==='probe') {
       const feed=await prices();
@@ -54,26 +58,26 @@ export async function receiveFamilyBridge(input,{claim,access,prices,live=false}
       result=op==='claim'?{id:order.id,expiresAt:order.expiresAt}:{access:order,prices:await prices()};
     }
   } catch (error) {
-    result={error:[404,409,410].includes(error.status)?error.status:503};
+    result={error:[400,404,409,410,429].includes(error.status)?error.status:503};
   }
   return {result,signature:mac(live,'response',[signature,result])};
 }
 
-async function exchange(op,owner='',internal=false,digest='',transport=fetch,live=false) {
+async function exchange(op,owner='',internal=false,digest='',transport=fetch,live=false,order) {
   if (!familyMaxClient() || !familyBridgeConfigured(live)) throw fail(404);
   const fields={op,owner,internal,digest,time:Date.now(),nonce:randomBytes(32).toString('hex')};
   const signature=mac(live,'request',fields);
   let result;
   try {
     const response=await transport(endpoint(live),{method:'POST',redirect:'error',signal:AbortSignal.timeout(5500),
-      headers:{'content-type':'application/json'},body:JSON.stringify({...fields,signature})});
+      headers:{'content-type':'application/json'},body:JSON.stringify({...fields,signature,order})});
     if (!response.ok) throw fail();
     const reply=await response.json();
     if (!same(reply?.signature,mac(live,'response',[signature,reply?.result]))) throw fail();
     result=reply.result;
   } catch { throw fail(); }
   if (!result || typeof result!=='object') throw fail();
-  if (result.error) throw fail([404,409,410].includes(result.error)?result.error:503);
+  if (result.error) throw fail([400,404,409,410,429].includes(result.error)?result.error:503);
   return result;
 }
 
@@ -95,6 +99,11 @@ export async function probeFamilyMaxBridge(live=false) {
   const result=await exchange('probe','',false,'',fetch,live);
   if (result.ok!==true || !Number.isInteger(result.stores)) throw fail();
   return {ok:true,prices:result.prices===true,stores:result.stores};
+}
+
+export function purchaseFamilyMax(userId,internal,order,transport=fetch) {
+  if(!/^[0-9a-f-]{36}$/.test(userId)||typeof internal!=='boolean'||!order)throw fail(400);
+  return exchange('checkout',sha('family-live-owner-v1:'+userId),internal,sha(JSON.stringify(order)),transport,true,order);
 }
 
 export async function queryFamilyMax(userId,internal,digest='',transport=fetch,live=false) {

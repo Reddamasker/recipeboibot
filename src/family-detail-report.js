@@ -8,7 +8,7 @@ import {orderAnswers} from './family-details.js';
 import {stores} from './family-price-parser.js';
 
 const key=(kind,value)=>createHash('sha256').update('family-report/'+kind+'/'+value).digest('hex').slice(0,16);
-const visibleOrder=`o.mode='live' AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
+const visibleOrder=`o.mode='live' AND o.browser_hash NOT LIKE 'bot:%' AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
   OR (m.owner_hash IS NOT NULL AND m.internal=0))`;
 const joins=`FROM family_web_orders o LEFT JOIN family_web_max_orders m ON m.order_id=o.id
   LEFT JOIN users u ON u.id=o.user_id LEFT JOIN family_order_editions e ON e.order_id=o.id

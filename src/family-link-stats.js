@@ -151,7 +151,7 @@ export function familyLinkReport(db,params,now=Date.now()) {
       COALESCE(SUM(CASE WHEN o.paid_at BETWEEN o.created_at AND ? THEN o.amount_kopeks END),0) kopecks
     FROM family_web_orders o LEFT JOIN family_order_editions e ON e.order_id=o.id
     LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON u.id=o.user_id
-    WHERE o.mode='live' AND o.created_at BETWEEN ? AND ?
+    WHERE o.mode='live' AND o.created_at BETWEEN ? AND ? AND o.browser_hash NOT LIKE 'bot:%'
     AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
       OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY e.edition`)
     .all(at,at,at,at,start,end,...analyticsExcludedIds);
@@ -197,7 +197,7 @@ export function familyLinkReport(db,params,now=Date.now()) {
       FROM family_order_clients c JOIN family_funnel_grants g ON c.removal_hash=g.removal_hash
       JOIN family_web_orders o ON c.order_id=o.id
       LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON o.user_id=u.id
-      WHERE o.mode='live' AND o.created_at BETWEEN ? AND ?
+      WHERE o.mode='live' AND o.created_at BETWEEN ? AND ? AND o.browser_hash NOT LIKE 'bot:%'
       AND ((o.user_id IS NULL AND o.claimed_at IS NULL) OR (${analyticsUserCondition})
         OR (m.owner_hash IS NOT NULL AND m.internal=0)) GROUP BY g.edition`)
         .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);

@@ -63,21 +63,43 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
   return {main,events,click,advance,input,back,destroy,controls,storage,read};
 }
 
-test('production calendars keep personal entries and groceries, family setup requires access',()=>{
+test('both calendars calculate four weeks inside the app, before a purchase, keeping personal entries intact',async()=>{
+  const {moscowDate}=await import('../src/family-price-parser.js');
+  const prices=JSON.parse(fs.readFileSync(new URL('../src/family-web/moscow-20261218.json',import.meta.url),'utf8'));
+  prices.asOf=new Date().toISOString();
+  for(const s of prices.stores)for(const item of Object.values(s.items))item.age=moscowDate();
   for(const platform of ['telegram','max']){
     const unified={page:'week',canPlan:false,priceRub:200,week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
       day:()=>'<p>Своя запись</p>',extra:()=>'<p>Свои покупки</p>',save(){assert.fail('unpaid generation');}};
-    const a=ui({platform,unified});
+    unified.estimate={};
+    const a=ui({platform,unified,prices});
     assert.match(a.main.innerHTML,/Своя запись/);
     a.click('groceries');
     assert.match(a.main.innerHTML,/Свои покупки/);
     a.click('back');a.click('edit');
+    assert.match(a.main.innerHTML,/Где покупаешь продукты/);
+    assert.doesNotMatch(a.main.innerHTML,/на сайте|data-fm="pay"/);
+    a.advance(1);a.click('subtract',{field:'kids'});a.advance(2);
+    a.click('limit',{i:'4000'});a.advance(3);
+    assert.match(a.main.innerHTML,/Рассчитать бесплатно/);
+    a.advance(1);
+    assert.match(a.main.innerHTML,/За 4 недели/);
     assert.match(a.main.innerHTML,/200 ₽ за 30 дней/);
-    assert.doesNotMatch(a.main.innerHTML,/демонстрация|data-fm="next"/);
-    assert.deepEqual(a.events.slice(-2),[['offer','started'],['offer','visible']]);
+    assert.doesNotMatch(a.main.innerHTML,/на сайте|демонстрация|data-fm="recipe"/);
+    const purchase=unified.estimate.purchase;
+    assert.equal(purchase.quote.length,4);assert.equal(purchase.kids,0);assert.equal(purchase.state.limit,4000);
+    assert.deepEqual(a.events.slice(-2),[['estimate','visible'],['offer','visible']]);
+    a.click('done');assert.match(a.main.innerHTML,/Своя запись/);
+    a.click('edit');assert.match(a.main.innerHTML,/За 4 недели/);
+    a.click('revise');a.advance(3);assert.match(a.main.innerHTML,/value="4000"/);
+    a.click('cancel');assert.match(a.main.innerHTML,/Своя запись/);
     a.destroy();
     const b=ui({platform,unified:{...unified,page:'setup',cameFromProfile:true}});
     b.click('back');assert.deepEqual(b.events.at(-1),['left']);b.destroy();
+    const c=ui({platform,prices:null,unified:{...unified,estimate:{},page:'setup',cameFromProfile:true}});
+    c.advance(7);assert.match(c.main.innerHTML,/Обновить цены/);
+    assert.doesNotMatch(c.main.innerHTML,/data-fm="pay"|Рассчитать на сайте/);
+    assert.deepEqual(c.events.at(-1),['estimate','error']);c.destroy();
   }
 });
 

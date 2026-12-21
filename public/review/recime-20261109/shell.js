@@ -437,6 +437,7 @@
       <h2>Меню на неделю</h2>
       <div class="um-group">
         ${button('menu-edit','Семья и предпочтения','settings')}
+        ${account.testQuote?button('menu-test-quote','Проверить расчёт на 4 недели','calendar'):''}
         <p>Магазины, порции, бюджет, техника, исключения и запасы</p>
         <div class="um-access">${ico('calendar')}<span>${info}</span></div>
       </div>
@@ -488,11 +489,22 @@
     const apiOptions={
       library:{recipes:state.recipes,catalog:c.catalog,metadata:ui.workspace.recipeCards||{},entries,dates:dayList().map(dateKey)},
       image:safeImage,lookup:lookupProduct,canPlan:c.canPlan,priceRub:c.priceRub,
+      estimate:c.estimate,checkout:c.checkout,pay:c.pay,testQuote:c.testQuote,
+      activate:()=>{setRoute({view:'meal-plan'},{replace:true});location.reload();},
+      refresh:async()=>{
+        const draft=c.estimate;
+        await c.load().then(()=>{
+          if(!main.isConnected)return;
+          delete draft.report;
+          ui.weekChosen=false;
+          mountWeek(c.access?'week':c.testQuote?'estimate':'setup');
+        }).catch(()=>toast('Не удалось обновить цены. Попробуй ещё раз.'));
+      },
       context:value=>{ui.weekContext=value;},
       openCard:(detail,week)=>showReferenceCard({...detail.recipe},{catalogId:detail.catalogId,week:{...week,servings:detail.n,i:detail.i,j:detail.j}}),
       opening:!root.querySelector('.um[data-page="'+page+'"]'),page,week:c.week,slot:c.slot,trip:ui.trip,settings:c.settings,value:c.value,save:c.save,
       choose:i=>{ui.week+=i-c.slot;ui.trip=0;mountWeek(ui.menuPage);resetPageScroll();},
-      count:extras.items.length,additional:extras.items.length>0,cameFromProfile:page==='setup'&&ui.fromProfile,
+      count:extras.items.length,additional:extras.items.length>0,cameFromProfile:(page==='setup'||page==='estimate')&&ui.fromProfile,
       share:text=>{ui.familyShare=text;},
       day:date=>MealPlanReference.entriesForDay(entries.filter(row=>row.date===dateKey(date))),
       extra:()=>GroceriesReference.render({...extras,embedded:true,recipesCollapsed:Boolean(ui.groceryCollapsed),sortMode:ui.grocerySort||'aisle'}),
@@ -1389,6 +1401,7 @@
     case 'forward-guide':showForwardGuide();break;
     case 'import':chooseImportSource();break;
     case 'retry-menu':ui.calendar=null;await render();break;
+    case 'menu-test-quote':if(calendar().testQuote){ui.fromProfile=ui.section==='profile';mountWeek('estimate');resetPageScroll();}break;
     case 'menu-edit':ui.fromProfile=ui.section==='profile';setRoute({view:'menu-setup'});await render();resetPageScroll();break;
     case 'menu-billing':openOffer();break;
     case 'menu-feedback':setRoute({view:'feedback'});await render();break;

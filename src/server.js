@@ -4,8 +4,8 @@ import { readFamilyPrices } from './family-prices.js';
 import { familyPriceRub } from './family-order-pricing.js';
 import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder, familyCheckoutMode } from './family-checkout.js';
 import { familyBridgePath, maxMenuPrices, receiveFamilyBridge } from './family-max-bridge.js';
-import { hasMaxFamilyAccess, resolveMaxFamily } from './max-family-access.js';
-import { familySiteRoute } from './family-site.js';
+import { hasMaxFamilyAccess, resolveMaxFamily, startMaxPurchase, pendingMaxPurchase } from './max-family-access.js';
+import { familySiteRoute, createMenuPurchase, menuPaymentFrame } from './family-site.js';
 import { samokatMetadata, samokatPath } from './samokat-client.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
@@ -277,20 +277,37 @@ async function api(request, response, url) {
     try{return json(response,200,await lookupMarket(await bodyJson(request,512)));}
     catch(e){if([400,429,503].includes(e.status))return json(response,e.status,{error:e.message});throw e;}
   }
+  if(url.pathname==='/api/workspace/family-checkout'){
+    const max=config.botPlatform==='max';
+    if(request.method==='GET'){
+      rateLimit('menu-payment-status:'+user.id,30);
+      const active=max ? hasMaxFamilyAccess(user.id)||!!await pendingMaxPurchase(user) : !!getFamilyAccess(user.id);
+      return json(response,200,{active});
+    }
+    if(request.method!=='POST')return json(response,405,{error:'Метод не поддерживается'});
+    rateLimit('menu-payment:'+user.id,8);
+    const order=await bodyJson(request,12000);
+    if(max ? hasMaxFamilyAccess(user.id) : getFamilyAccess(user.id))return json(response,200,{active:true});
+    if(!order||order.consent!==true||order.comparison!==1||order.offerRub!==familyPriceRub||
+        typeof order.checkoutKey!=='string'||!/^[a-f0-9]{64}$/.test(order.checkoutKey))
+      return json(response,400,{error:'Проверь условия доступа.'});
+    return json(response,200,max ? await startMaxPurchase(user,order) : await createMenuPurchase({id:user.id},order));
+  }
   if (url.pathname==='/api/workspace/menu-weeks') {
     if(!['GET','POST'].includes(request.method))return json(response,405,{error:'Метод не поддерживается'});
     const input=request.method==='POST'?await bodyJson(request,24000):null;
     // MAX stores the expiry marker locally. Resolve the actual order and its
     // current scope on the issuing server, including on every edit.
     const max=config.botPlatform==='max';
-    const remote=max && hasMaxFamilyAccess(user.id) ? await resolveMaxFamily(user) : null;
+    const remote=!max ? null : hasMaxFamilyAccess(user.id) ? await resolveMaxFamily(user)
+      : request.method==='GET' ? await pendingMaxPurchase(user).catch(()=>null) : null;
     const access=max ? remote?.access??null : getFamilyAccess(user.id);
     const scope=access?.id||(demoMenu?'demo':'personal');
     const canReadCatalog=scope!=='personal' && getSubscriptionAccess(user.id).active;
     if(request.method==='GET'){
       const prices=max ? (remote?remote.prices:await maxMenuPrices()) : await menuPrices();
       return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),
-        ...(scope==='personal'?{priceRub:familyPriceRub}:{}),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
+        ...(scope==='personal'?{priceRub:familyPriceRub}:scope==='demo'&&familyCheckoutMode()==='test'?{priceRub:familyPriceRub,testQuote:true}:{}),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
     }
     try { return json(response,200,menuWeeks.save(user.id,scope,input,canReadCatalog)); }
     catch(error) {
@@ -844,8 +861,9 @@ async function handleRequest(request, response) {
       if (url.pathname === familyBridgePath) {
         const result=request.method==='POST' && familyMaxAvailable() && !url.search &&
           request.headers['content-type']==='application/json' &&
-          await receiveFamilyBridge(await bodyJson(request,1024),{
+          await receiveFamilyBridge(await bodyJson(request,14000),{
             claim:claimMaxFamilyOrder,access:getMaxFamilyOrder,prices:menuPrices,
+            checkout:(owner,data)=>getMaxFamilyOrder(owner.id,new Date())?{active:true}:createMenuPurchase(owner,data,'max'),
             live:familyCheckoutMode()==='live'
           });
         return result?json(response,200,result):json(response,404,{error:'Не найдено'});
@@ -1181,6 +1199,12 @@ async function handleRequest(request, response) {
         response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
         return response.end(acknowledgement);
       }
+      if(request.method==='GET' && url.pathname==='/payment/family-frame'){
+        rateLimit('menu-frame:'+clientIp(request),20);
+        return await menuPaymentFrame(response);
+      }
+      if(request.method==='GET' && url.pathname==='/payment/family-return')
+        return htmlResponse(response,200,'<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Проверка оплаты</title><p>Вернись в меню бота и нажми «Проверить оплату». Доступ откроется после подтверждения платежа.</p></html>');
       const paymentStart = url.pathname.match(/^\/payment\/start\/([0-9a-f-]{36})$/i);
       if (request.method === 'GET' && paymentStart) {
         const document=paymentRedirectDocument(paymentStart[1]);

@@ -230,3 +230,26 @@ test('legacy orders keep the full receipt, lifetime and payment, including retri
   assert.equal(familyCheckoutStatus(old.id,data.checkoutKey,now).platform,'max');
   assert.equal(createFamilyCheckout(input(),now).priceRub,200);
 });
+
+test('bot order binds the authenticated account only on confirmation and cannot be claimed from the site',()=>{
+  const alice=upsertTelegramUser({id:963812}).id,other=upsertTelegramUser({id:963813}).id;
+  const data={...input(),botOwner:{id:alice}};
+  const {id}=createFamilyCheckout(data,now);
+  assert.equal(createFamilyCheckout(data,now).id,id);
+  assert.notEqual(createFamilyCheckout({...data,botOwner:{id:other}},now).id,id);
+  assert.notEqual(createFamilyCheckout({...data,botOwner:undefined},now).id,id);
+  assert.equal(getFamilyAccess(alice,now),null);
+  assert.equal(getSubscriptionAccess(alice,now).active,false);
+  assert.throws(()=>familyCheckoutStatus(id,data.checkoutKey,now),{status:404});
+  const fields=fieldsFor(id);
+  assert.equal(fields.SuccessUrl2,site+'/payment/family-return');
+  assert.equal(fields.Recurring,undefined);
+  assert.throws(()=>processRobokassaResult(notification(fields.InvId,'349.00'),now));
+  assert.equal(getFamilyAccess(alice,now),null);
+  for(const time of [now,later(1)])assert.equal(processRobokassaResult(notification(fields.InvId),time),'OK'+fields.InvId);
+  assert.equal(getFamilyAccess(alice,later(1)).id,id);
+  assert.equal(getFamilyAccess(other,later(1)),null);
+  assert.equal(getFamilyAccess(alice,later(30)),null);
+  assert.equal(read(id).claim_hash,null);
+  assert.equal(read(id).claimed_at,read(id).paid_at);
+});

@@ -270,3 +270,23 @@ test('actual client observer waits for visible content and retries the same even
   assert.equal(accepted.filter(r => r.event === 'workspace_view').length, 1);
   assert.equal(report([u]).workspace.features.groceries.views, 1);
 });
+
+test('in-app calculations and payment frames use visible, private, deduplicated flows with a separate start date',()=>{
+  const u=user();
+  for(const kind of ['family_estimate','family_checkout']){
+    const flowId=randomUUID();
+    const rows=['started','visible','visible'].map(outcome=>event({event:'workspace_interaction',feature:undefined,action:undefined,
+      flowId,kind,step:'other',outcome,...(outcome==='started'?{}:{durationMs:345})}));
+    const input=batch(...JSON.parse(JSON.stringify(rows)));
+    accept(u.id,input);accept(u.id,input);
+    assert.throws(()=>accept(u.id,batch({...rows[0],id:randomUUID(),home:{m:2}})),{status:400});
+    const summary=report([u]).workspace;
+    assert.ok(validWorkspaceReport(summary)&&summary.interactions.estimateSince);
+    const result=summary.interactions.kinds[kind];
+    assert.equal(result.started,1);assert.equal(result.matchedVisible,1);assert.equal(result.visibleTiming.p50,345);
+    delete summary.interactions.estimateSince;
+    assert.equal(validWorkspaceReport(summary),false);
+    delete summary.interactions.kinds.family_estimate;delete summary.interactions.kinds.family_checkout;
+    assert.equal(validWorkspaceReport(summary),true);
+  }
+});

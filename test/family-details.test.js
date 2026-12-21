@@ -19,7 +19,7 @@ function fixture(t){
   const db=new DatabaseSync(':memory:');
   t.after(()=>db.close());
   db.exec(`CREATE TABLE family_web_events(mode,visit,action,duration_ms,attempt,dropped,created_at);
-    CREATE TABLE family_web_orders(id TEXT PRIMARY KEY,mode,inv_id,amount_kopeks,created_at,paid_at,issued_at,claimed_at,payload_json,user_id);
+    CREATE TABLE family_web_orders(id TEXT PRIMARY KEY,mode,inv_id,amount_kopeks,created_at,paid_at,issued_at,claimed_at,payload_json,user_id,browser_hash);
     CREATE TABLE family_web_max_orders(order_id,owner_hash,internal);
     CREATE TABLE family_web_attribution(visit,campaign_id,ad_id);
     CREATE TABLE family_order_attribution(order_id,visit);
@@ -35,7 +35,7 @@ const read=(db,filter,more='',time=now)=>familyDetailsReport(db,new URLSearchPar
 const addEvent=(db,action,v=visit,date=since)=>db.prepare("INSERT INTO family_web_events VALUES('live',?,?,NULL,1,0,?)").run(v,action,date);
 function order(db){
   const payload={adults:2,kids:1,state:{shops:[1],store:1,limit:8000,style:'quick',devices:['oven'],excluded:['secret'],home:{private:22},counts:Array(7).fill([0,2,3])}};
-  db.prepare("INSERT INTO family_web_orders VALUES(?,'live',1234,34900,?,NULL,NULL,NULL,?,NULL)").run('hidden-order',at,JSON.stringify(payload));
+  db.prepare("INSERT INTO family_web_orders VALUES(?,'live',1234,34900,?,NULL,NULL,NULL,?,NULL,'web')").run('hidden-order',at,JSON.stringify(payload));
   db.prepare("INSERT INTO family_order_editions VALUES('hidden-order','budget',?)").run(at);
 }
 test('pre-quiz filter counts measured visits once, including visits without advertising consent',t=>{
@@ -125,7 +125,7 @@ test('a past day filters visits, answers, links and created orders together and 
   assert.ok(recordFamilyDetails(db,batch(ev(2,1,'close')),time));
   order(db);
   db.prepare('UPDATE family_web_orders SET paid_at=?').run(midnight);
-  db.prepare("INSERT INTO family_web_orders VALUES('later','live',1235,34900,?,NULL,NULL,NULL,'{}',NULL)").run(midnight);
+  db.prepare("INSERT INTO family_web_orders VALUES('later','live',1235,34900,?,NULL,NULL,NULL,'{}',NULL,'web')").run(midnight);
   const f=summary();
   assert.equal(f.site.quiz,1);
   assert.equal(f.site.calculated,1);

@@ -5,6 +5,43 @@
   function monday(date=new Date()){
     return Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()-(date.getDay()+6)%7);
   }
+  function pay(fields,{opened,close}){
+    if(!fields?.SignatureValue||!fields.InvId||fields.Recurring)throw Error('Некорректный счёт');
+    const panel=document.createElement('div');
+    panel.className='um-payment';
+    panel.setAttribute('role','dialog');
+    panel.setAttribute('aria-modal','true');
+    panel.setAttribute('aria-label','Оплата семейного меню');
+    const cancel=document.createElement('button');
+    cancel.type='button';cancel.textContent='Закрыть кассу и проверить оплату';
+    const frame=document.createElement('iframe');
+    frame.title='Оплата в Робокассе';frame.referrerPolicy='no-referrer';
+    frame.src='/payment/family-frame';
+    panel.append(cancel,frame);
+    let timer,finished=false,sent=false;
+    function dispose(){
+      finished=true;clearTimeout(timer);
+      window.removeEventListener('message',message);panel.remove();
+    }
+    function finish(outcome){
+      if(finished)return;
+      dispose();close(outcome);
+    }
+    function message(event){
+      if(event.origin!==location.origin||event.source!==frame.contentWindow)return;
+      const state=event.data?.familyPayment;
+      if(state==='ready'&&!sent){
+        sent=true;frame.contentWindow.postMessage({familyFields:fields},location.origin);
+      }else if(sent&&state==='opened'){
+        clearTimeout(timer);opened(frame);
+      }else if(['close','success','fail','error'].includes(state))finish(state);
+    }
+    cancel.onclick=()=>finish('close');
+    window.addEventListener('message',message);
+    timer=setTimeout(()=>finish('error'),14000);
+    document.body.append(panel);cancel.focus();
+    return ()=>finish('close');
+  }
   function create({api}) {
     const path='/api/workspace/menu-weeks';
     const A=window.FamilyMenuAnalytics;
@@ -93,6 +130,13 @@
       get access(){return loaded?.access;},
       get canPlan(){return loaded?.scope==='demo'||!!loaded?.access;},
       get priceRub(){return loaded?.priceRub;},
+      get testQuote(){return !!loaded?.testQuote;},
+      estimate:{},pay,
+      checkout(order){
+        const init={signal:AbortSignal.timeout(12000),cache:'no-store'};
+        if(order)Object.assign(init,{method:'POST',body:JSON.stringify(order)});
+        return api('/api/workspace/family-checkout',init);
+      },
       get catalog(){return loaded?.catalog||[];},
       get prices(){return prices;},
       get first(){return first;},

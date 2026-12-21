@@ -147,6 +147,35 @@ async function exerciseMax(live=false) {
       assert.equal(before.prices.access,undefined);
       assert.equal(JSON.parse(requests.at(-1)).op,'prices');
       assert.equal(JSON.parse(requests.at(-1)).owner,'');
+      // The app submits a server-verified quote, with no browser credential or
+      // messenger identity in the signed request. Opening the app recovers it.
+      const shopper=uid+20;
+      const planner=FamilySavings(before.prices);
+      const state=planner.engine.fresh(), report=planner.calculate(state),quote=planner.quote(report);
+      const draft={state:{...report.weeks[0].plan,shops:state.shops},quote,comparison:1,adults:2,kids:1,
+        basketCost:quote[0][1],checkoutMode:'live',offerRub:200,consent:true,checkoutKey:'c'.repeat(64)};
+      const checkout='workspace/family-checkout';
+      assert.equal((await edit({...draft,basketCost:1},shopper,checkout)).status,400);
+      assert.equal((await edit({...draft,consent:false},shopper,checkout)).status,400);
+      const {fields}=await (await edit(draft,shopper,checkout)).json();
+      assert.equal(fields.OutSum,'200.00');assert.equal(fields.Recurring,undefined);
+      assert.ok(fields.SuccessUrl2.endsWith('/payment/family-return'));
+      const signed=JSON.parse(requests.at(-1));
+      assert.equal(signed.op,'checkout');assert.ok(signed.owner.length===64);
+      signed.order.offerRub=349;
+      assert.equal((await send(JSON.stringify(signed))).status,404);
+      assert.equal((await (await edit(draft,shopper,checkout)).json()).fields.InvId,fields.InvId);
+      assert.equal((await (await api(checkout,shopper)).json()).active,false);
+      const InvId=fields.InvId,OutSum=fields.OutSum;
+      const SignatureValue=createHash('md5').update([OutSum,InvId,'fixture-two','Shp_contour=production'].join(':')).digest('hex');
+      const callback=()=>localFetch(base+'/api/payments/robokassa/result',{method:'POST',
+        body:new URLSearchParams({InvId,OutSum,Shp_contour:'production',SignatureValue})});
+      assert.equal(await (await callback()).text(),'OK'+InvId);
+      assert.equal(await (await callback()).text(),'OK'+InvId);
+      const purchased=await (await api('workspace/menu-weeks',shopper)).json();
+      assert.equal(purchased.access.payload.bundle.weeks.length,4);
+      assert.equal((await (await api(checkout,shopper)).json()).active,true);
+      assert.equal((await (await api(checkout,uid)).json()).active,false);
     }
     const value={state:FamilyMenuEngine.fresh(),week:Date.UTC(2026,11,21),checked:[],adults:2,kids:1};
     assert.equal((await edit({scope:'personal',value,version:0})).status,403);
@@ -208,7 +237,8 @@ async function exerciseMax(live=false) {
     assert.equal((await (await api('billing/offer')).json()).active,live);
     assert.equal((await (await api('me')).json()).familyAccess,true);
     assert.equal(deleteUserData(me.id),true);
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table+' WHERE user_id=?').get(me.id).n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,live?1:0,'independent in-app buyer keeps access');
     assert.equal((await api('family-menu/access')).status,404);
     await deliver(uid,'family_menu');
     assert.match(outgoing.at(-1).text,/нет активного/);
@@ -341,11 +371,17 @@ async function exerciseWebsite() {
     const report=familyWebReport();
     assert.equal(report.live,1);
     assert.equal(report.max.claimed,1);
+    assert.deepEqual(report.botOrders.max,{created:1,paid:1,claimed:1});
+    assert.equal(report.botOrders.telegram.created,0);
     assert.equal(report.telegram.claimed,1);
   }finally{app.close();db.close();}
 }
 test('live-only MAX and Telegram can redeem and reopen signed orders without sharing account IDs',async()=>{
-  writeFileSync(path.join(dir,'family-menu-prices.json'),JSON.stringify(prices));
+  const {moscowDate}=await import('../src/family-price-parser.js');
+  const feed=structuredClone(prices);feed.asOf=new Date().toISOString();
+  for(const s of feed.stores)for(const item of Object.values(s.items))item.age=moscowDate();
+  writeFileSync(path.join(dir,'family-menu-prices.json'),JSON.stringify(feed));
+  for(const flag of ['family-sales.ready','family-max.ready'])writeFileSync(path.join(dir,flag),'');
   await promisify(execFile)(process.execPath,['--input-type=module','-e',exerciseMax.toString()+'\nawait ('+exerciseWebsite.toString()+')()'],{
     timeout:30000,env:{...process.env,TEST_CONTOUR:'false',TEST_BOT_USERNAME:'',NODE_ENV:'production',
       APP_URL:'https://recipeboibot.89-223-123-75.sslip.io',FAMILY_LIVE_MAX_BRIDGE_KEY:rand(),FAMILY_MAX_BRIDGE_KEY:'',

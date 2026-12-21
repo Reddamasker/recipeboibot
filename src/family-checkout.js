@@ -108,13 +108,15 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub, botOwner} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
   if (platform==='max'&&!familyMaxAvailable()) throw error('Семейное меню в MAX временно недоступно',503);
   if (consent !== true) throw error(live ? 'Подтвердите условия оплаты' : 'Подтвердите условия тестовой оплаты');
-  const hash = browserHash(checkoutKey);
+  // The anonymous site never accepts an owner. A bot request gets a separate
+  // idempotency namespace, inaccessible to browser status and redemption keys.
+  const hash = botOwner ? 'bot:' + sha(JSON.stringify([platform,botOwner.id,browserHash(checkoutKey)])) : browserHash(checkoutKey);
   const data = JSON.stringify(payload);
   if (!payload?.state || !Array.isArray(payload.state.plan) || payload.state.plan.length !== 7 ||
       !Number.isInteger(payload.adults) || !Number.isInteger(payload.kids) ||
@@ -137,12 +139,19 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261221-v4':'family-test-20261221-v3',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,botOwner?'family-bot-'+mode+'-20261221-v1':live?'family-live-20261221-v4':'family-test-20261221-v3',
+          botOwner ? (live?'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления. Доступ в этом аккаунте.':
+            'Тестовая оплата в этом аккаунте. 200 ₽ за 30 дней, без списания и автопродления.') :
           live ? 'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления.'
             : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 200 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
       if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
-      if (live) {
+      if (botOwner) {
+        if(platform==='max')db.prepare('UPDATE family_web_max_orders SET owner_hash=?,internal=? WHERE order_id=?')
+          .run(botOwner.id,botOwner.internal?1:0,id);
+        else db.prepare('UPDATE family_web_orders SET user_id=? WHERE id=?').run(botOwner.id,id);
+      }
+      if (live && !botOwner) {
         try { recordPriceOrder(db,id,priceReceipt,at); }
         catch { console.warn('family_price_metric_failed'); }
         try { recordFamilyBasket(db,id,basketCost,at); }
@@ -178,7 +187,7 @@ export function familyPaymentOrder(id, at = new Date()) {
   const row = db.prepare('SELECT * FROM family_web_orders WHERE id=? AND mode=?').get(id,mode);
   if (!row) return null;
   if (row.paid_at || expired(row, at)) throw error('Ссылка на оплату недоступна', 410);
-  return { id:row.id, inv_id:row.inv_id, amount_kopeks:row.amount_kopeks, kind:'family', is_test:live?0:1, auto_renew:0 };
+  return { ...(row.browser_hash.startsWith('bot:')?{botOrder:true}:{}), id:row.id, inv_id:row.inv_id, amount_kopeks:row.amount_kopeks, kind:'family', is_test:live?0:1, auto_renew:0 };
 }
 
 function markPaid(invId, mode, evidence, at, amount) {
@@ -187,9 +196,10 @@ function markPaid(invId, mode, evidence, at, amount) {
   if (row.amount_kopeks !== amount) throw error('Неверная сумма семейной оплаты');
   if (row.paid_at) return;
   if (!row.payload_json) throw error('Срок заказа истёк', 410);
-  db.prepare(`UPDATE family_web_orders SET paid_at=?,confirmation_hash=?,expires_at=?
+  db.prepare(`UPDATE family_web_orders SET paid_at=?,confirmation_hash=?,expires_at=?,
+      claimed_at=CASE WHEN browser_hash LIKE 'bot:%' THEN ? ELSE claimed_at END
     WHERE inv_id=? AND mode=? AND paid_at IS NULL`)
-    .run(at.toISOString(),evidence,new Date(at.getTime()+30*DAY).toISOString(),invId,mode);
+    .run(at.toISOString(),evidence,new Date(at.getTime()+30*DAY).toISOString(),at.toISOString(),invId,mode);
 }
 
 // Called by billing.js only after its ResultURL password or JWS certificate check.

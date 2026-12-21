@@ -92,6 +92,9 @@
     }
     let page = saved ? 'week' : 'setup', step = 0, day = 0, meal = 0, trip = 0, seed = 0;
     if(unified){page=unified.page;trip=unified.trip??0;}
+    const estimating=unified?.canPlan===false || (unified?.testQuote && page==='estimate');
+    const estimate=unified?.estimate||{};
+    let report, purchase, disposePayment, estimateFlow, checkoutFlow;
     let editing = null, undo = null, error = '', target = null, beforeDetail = 0, busy = false;
     let planFlow = null, swapFlow = null, storageFailed = false, undoTimer;
     const A = window.FamilyMenuAnalytics;
@@ -129,7 +132,7 @@
     }
     const note = '<p class="fm-fine">' + (demo
       ? 'Цены для примера на 18.12.2026 есть только у «Пятёрочки» и «Перекрёстка». Адрес не учитывается.'
-      : !hasPrices ? 'Сейчас цены недоступны. Меню и список покупок можно составить без расчёта стоимости.'
+      : !hasPrices ? 'Сейчас цены недоступны. Для расчёта попробуй обновить цены позже.'
       : (priceScope ? priceScope + '. ' : '') + 'Цена и наличие зависят от адреса. Данные старше семи дней в расчёт не входят.') + '</p>';
     const shortStatus = b => b.status==='stale' ? 'Цены устарели' : b.status==='unavailable' ? 'Нет цен'
       : b.missing ? 'Не все цены' : price(b.cost);
@@ -176,7 +179,7 @@
       if(unified && page==='groceries')return `<header class="fm-header">${button('back',ico('left'),'fm-round','aria-label="К меню"')}<h1>Покупки</h1>
         <button class="fm-round" data-review="shopping-share" aria-label="Поделиться списком" ${!planned&&!unified.count&&emptyWeek?'disabled':''}>${ico('share')}</button>
         <button class="fm-round" data-review="shopping-more" aria-label="Ещё действия">${ico('more')}</button></header>`;
-      const heading = ({swap:'Замена блюда',offer:'Семейный доступ',groceries:'Список покупок',budget:'Бюджет недели'})[page] || (unified?'Настройки меню':'Семейное меню');
+      const heading = ({swap:'Замена блюда',offer:estimating?'Расчёт покупок':'Семейный доступ',groceries:'Список покупок',budget:'Бюджет недели'})[page] || (unified?'Настройки меню':'Семейное меню');
       const back = page === 'week' || page === 'setup' && !step && !editing ? 'К моему меню' : 'Назад';
       const action = page === 'week' ? button('redo',art('refresh'),'fm-round','aria-label="Подобрать другое меню"')
         : page === 'setup' && editing ? button('cancel','Отмена','fm-text') : '<span></span>';
@@ -222,7 +225,8 @@
           <div><small>Пример на троих</small><strong>${showPrice?price(basket.cost)+' за неделю':'Меню и список покупок'}</strong>
           <p>${showPrice?stores[shop]+' · ':''}${O.schedule(example.counts)}</p></div>
         </aside>` +
-        question('Где покупаешь продукты?', 'Выбери один или несколько магазинов. Рассчитаем стоимость там, где известны все цены.') +
+        question('Где покупаешь продукты?', estimating?'Выбери магазины. Бесплатно посчитаем расходы на неделю и на четыре недели.':'Выбери один или несколько магазинов. Рассчитаем стоимость там, где известны все цены.') +
+        (estimating && selection>1?`<label class="um-primary-shop">Основной магазин<select data-primary-shop>${st.shops.map(i=>`<option value="${i}" ${i===st.store?'selected':''}>${esc(stores[i])}</option>`).join('')}</select></label>`:'')+
         `<div class="fm-choose-all"><strong aria-live="polite">Выбрано ${selection} из ${stores.length}</strong>
           ${button('all-shops',selection===stores.length?'Снять выбор':'Выбрать все','fm-text')}</div>
         <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
@@ -269,7 +273,7 @@
         <input type="range" min="500" max="30000" step="100" id="fm-budget-range" aria-label="Выбрать бюджет на неделю" value="${rangeValue}" style="--fm-amount:${(rangeValue-500)/295}%">
         <div class="fm-range-label"><span>500 ₽</span><span>30 000 ₽+</span></div>
         <div class="fm-flex fm-amount-options">${[4000,5900,8000].map(n => button('limit',qty(n,'₽'),'fm-chip',`data-i="${n}" ${selected(st.limit===n)}`)).join('')}</div>
-        ${st.shops.some(i=>availability[i].found)?'':`<aside class="fm-tip">${ico('basket')}<p>По выбранным магазинам нет актуальных цен. Меню и список будут доступны без расчёта стоимости.</p></aside>`}`;
+        ${st.shops.some(i=>availability[i].found)?'':`<aside class="fm-tip">${ico('basket')}<p>По выбранным магазинам нет актуальных цен. Вернись к выбору магазинов и добавь другой магазин.</p></aside>`}`;
     }
     const sourceModes=[['mine','Только мои рецепты'],['mix','Мои рецепты и новые блюда'],['new','Хочу попробовать новое']];
     function setupTaste() {
@@ -277,7 +281,7 @@
         'fm-tile',`data-key="${key}" ${selected(active)}`);
       return question('Какое меню хочется?', 'Выбери, что важнее на этой неделе.') +
         `<div class="fm-setup-grid fm-moods">${styles.map(([key,name])=>tile('style',key,name,(st.style||'any')===key)).join('')}</div>
-        `+(personal?`<h3 class="fm-subtitle">Откуда брать рецепты?</h3>
+        `+(personal&&!estimating?`<h3 class="fm-subtitle">Откуда брать рецепты?</h3>
         <div class="um-modes">${sourceModes.map(([key,title])=>button('source',esc(title)+tick((st.sourceMode||'mix')===key),'fm-option',`data-key="${key}" ${selected((st.sourceMode||'mix')===key)}`)).join('')}</div>
         ${button('allow-incomplete','Брать и блюда без полной цены'+tick(st.allowIncomplete),'fm-option um-partial',selected(!!st.allowIncomplete))}
         <p class="fm-fine">Ручные записи сохранятся. ${st.allowIncomplete?'Если не хватает цен, итоговый бюджет не гарантирован.':'Автоподбор использует блюда с известной ценой. Остальные можно добавить вручную.'}</p>`:'')+
@@ -305,7 +309,7 @@
           return allowed.length?`<details class="fm-details" data-open="pantry-${i}" ${i===0||allowed.some(k=>st.home[k])?'open':''}>
             <summary>${name}${ico('down')}</summary><div class="fm-setup-card fm-pantry">${allowed.map(row).join('')}</div></details>`:'';
         }).join('')+
-        `<aside class="fm-tip">${ico('calendar')}<div><strong>${range(week)} · ${qty(st.limit,'₽')}</strong><p>${portions(sum(st.counts.flat()))}. Вычтем запасы из списка покупок.</p></div></aside>`;
+        `<aside class="fm-tip">${ico('calendar')}<div><strong>${estimating?"Бюджет на неделю":range(week)} · ${qty(st.limit,'₽')}</strong><p>${portions(sum(st.counts.flat()))}. Вычтем запасы из списка покупок.</p></div></aside>`;
     }
     function setup() {
       return `<div class="fm-steps">
@@ -400,6 +404,7 @@
         return `<div class="fm-overview">${button('edit','<span>Бюджет</span><strong>Указать</strong><small>На неделю</small>','fm-money')}
           ${button('groceries',`<span>${num(unified.count,['продукт','продукта','продуктов'])}</span><strong>Покупки</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
           <button data-fm="edit" class="um-start">${ico('magic')}Составить меню на неделю</button>
+          ${unified.testQuote?'<button data-review="menu-test-quote" class="um-start">Рассчитать на 4 недели</button>':''}
           <button data-review="plan-add" class="um-add">${ico('plus')}Добавить блюдо или заметку</button>
           ${daysMarkup(dates)}`;
       }
@@ -558,11 +563,128 @@
         ${atHome.map(r=>`<p>${esc(items[r.k].name)} · ${qty(r.used,items[r.k].unit)}</p>`).join('')}</details>` : ''}
         ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}${unified?.extra()||''}`;
     }
+    function calculate() {
+      if(!estimating||busy)return;
+      estimateFlow??=start('estimate');
+      const now=Date.now();
+      try {
+        estimate.settings=copy({state:st,adults,kids});delete estimate.report;
+        if(!prices?.asOf||!hasPrices)throw Error('Сейчас нет свежих цен. Попробуй обновить цены.');
+        const planner=FamilySavings({...prices,asOf:new Date(now).toISOString()},now);
+        // Keep private calendar entries, notes and product marks out of the order.
+        const {counts,limit,home,excluded,noOven,style,devices,store}=st;
+        const shops=[store,...st.shops.filter(i=>i!==store)];
+        const request={...planner.engine.fresh(),counts,limit,home,excluded,noOven,style,devices,store,shops};
+        report=planner.calculate(copy(request));
+        const quote=planner.quote(report);
+        if(!quote)throw Error('В «'+stores[store]+'» не хватает цен для четырёх недель. Выбери другой основной магазин.');
+        const state={...report.weeks[0].plan,shops};
+        const data={state,adults,kids,comparison:1,quote,basketCost:quote[0][1],offerRub:unified.priceRub,
+          checkoutMode:unified.testQuote?'test':'live'};
+        const same=JSON.stringify(data)===JSON.stringify(estimate.purchase);
+        if(!same){delete estimate.key;delete estimate.pending;}
+        Object.assign(estimate,{settings:copy({state:request,adults,kids}),purchase:data,report});
+        purchase=data;
+      }catch(e){
+        A?.end(estimateFlow,'error');estimateFlow=null;
+        error=e.message||'Не удалось рассчитать стоимость. Проверь магазины и настройки.';
+        page='offer';report=null;purchase=null;draw();return;
+      }
+      showEstimate();
+    }
+    function showEstimate(){
+      page='offer';
+      const offerFlow=start('offer');
+      draw();
+      visible(estimateFlow,main.querySelector('.um-estimate strong'));estimateFlow=null;
+      visible(offerFlow,main.querySelector('.um-terms'));
+    }
+    function estimateView(){
+      if(!report)return question('Не хватает данных для расчёта',esc(error))+
+        button('revise','Изменить настройки','fm-primary')+button('refresh-prices','Обновить цены','fm-text');
+      const {weeks,amount}=report, first=weeks[0].chosen;
+      const total=weeks.reduce((n,w)=>n+w.chosen.cost,0), limit=st.limit*100;
+      const shop=cart=>[cart.id,cart.other].filter(Number.isInteger).map(i=>esc(stores[i])).join(' + ');
+      const difference=n=>n>limit?'Сверх бюджета на '+price(n-limit):n===limit?'Ровно по бюджету':'Останется '+price(limit-n);
+      const cost=unified.priceRub, test=unified.testQuote;
+      return `<div class="um-estimate"><span>Продукты на первую неделю</span><strong>${price(first.cost)}</strong>
+        <p>${shop(first)}</p><p>Бюджет ${qty(st.limit,'₽')} · ${difference(first.cost)}</p></div>
+        <div class="um-weeks">${weeks.map(({chosen},i)=>`<div><span>Неделя ${i+1}<small>${shop(chosen)}</small></span><b>${price(chosen.cost)}${chosen.cost>limit?`<small>+${price(chosen.cost-limit)} к бюджету</small>`:''}</b></div>`).join('')}
+        <div><b>За 4 недели</b><b>${price(total)}</b></div></div>
+        ${amount>0?`<p class="fm-info">За 4 недели можно сэкономить ${price(amount)} по сравнению с покупкой тех же продуктов только в «${esc(stores[st.store])}». Доставка, дорога и доступ в расчёт не входят.</p>`:''}
+        <p class="fm-fine">Москва · ${esc(date)}. Цены и наличие зависят от адреса. Учли указанные запасы. Личные записи в календаре считаются отдельно.</p>${scopeNote()}
+        ${button('revise','Изменить расчёт','fm-text')}
+        <section class="um-terms"><h2 class="fm-title">Меню на 4 недели</h2>
+        <p>Рецепты с порциями, замены блюд и список покупок. В доступ входят импорт рецептов, подбор по продуктам и личная книга.</p>
+        <p>После подтверждения оплаты меню откроется в этом аккаунте ${me.platform==='max'?'MAX':'Telegram'}. Продукты оплачиваются отдельно.</p>
+        <label><input id="fm-consent" type="checkbox" autocomplete="off"><span>${test?'Тестовая оплата в этом аккаунте. 200 ₽ за 30 дней, без списания и автопродления.':
+          'Принимаю <a href="/offer.html#family-menu" target="_blank" rel="noopener noreferrer">условия доступа и публичную оферту</a>. '+cost+' ₽ за 30 дней, без автопродления. Доступ в этом аккаунте.'}</span></label>
+        ${button('done',unified.cameFromProfile?'К профилю':'К меню на неделю','fm-text')}
+        <div data-payment-status role="status"></div>
+        ${button('payment-status','Проверить оплату','fm-text',estimate.pending?'':'hidden')}</section>`;
+    }
+    async function pay(){
+      if(!purchase||busy||disposePayment||page!=='offer')return;
+      const consent=main.querySelector('#fm-consent');
+      if(!consent?.checked){
+        main.querySelector('.um-terms')?.scrollIntoView?.({block:'start'});
+        consent?.focus({preventScroll:true});return alertUser('Подтверди условия доступа.');
+      }
+      const payButton=main.querySelector('[data-fm="pay"]'),status=main.querySelector('[data-payment-status]');
+      busy=true;payButton.disabled=true;consent.disabled=true;
+      status.textContent='Открываем кассу…';
+      checkoutFlow=start('checkout');
+      try{
+        estimate.key??=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
+        estimate.pending=true;
+        const result=await unified.checkout({...purchase,consent:true,checkoutKey:estimate.key});
+        if(!status.isConnected)return;
+        if(result.active){A?.end(checkoutFlow,'cancelled');checkoutFlow=null;return unified.activate();}
+        disposePayment=unified.pay(result.fields,{
+          opened:el=>{visible(checkoutFlow,el);checkoutFlow=null;},
+          close:outcome=>{
+            disposePayment=null;
+            if(!status.isConnected)return;
+            A?.end(checkoutFlow,outcome==='error'?'error':'cancelled');checkoutFlow=null;
+            status.textContent=outcome==='error'?'Касса не открылась. Попробуй ещё раз.':'';
+            if(outcome!=='error')void checkPayment(outcome==='success');
+          }
+        });
+        status.textContent='';
+      }catch(e){
+        A?.end(checkoutFlow,'error');checkoutFlow=null;
+        if(status.isConnected)status.textContent=e.status===400||e.status===409?
+          'Проверь условия и обнови расчёт перед оплатой.':'Касса недоступна. Проверь оплату перед повтором.';
+        if(status.isConnected&&(e.status===400||e.status===409)){
+          const refresh=document.createElement('button');
+          refresh.type='button';refresh.className='fm-text';refresh.textContent='Обновить цены';
+          refresh.dataset.fm='refresh-prices';status.append(refresh);
+        }
+      }finally{
+        busy=false;payButton.disabled=false;consent.disabled=false;
+        if(status.isConnected){
+          main.querySelector('[data-fm="payment-status"]').hidden=false;
+          status.scrollIntoView({block:'center'});
+        }
+      }
+    }
+    async function checkPayment(wait=false){
+      if(busy||page!=='offer')return;
+      const status=main.querySelector('[data-payment-status]');
+      busy=true;status.textContent='Проверяем оплату…';
+      try{
+        for(let i=0;i<(wait?6:1)&&status.isConnected;i++){
+          if(i)await new Promise(resolve=>setTimeout(resolve,2000));
+          if(!status.isConnected)return;
+          const result=await unified.checkout();
+          if(result.active&&status.isConnected)return unified.activate();
+        }
+        status.textContent='Подтверждения пока нет. Если деньги списались, проверь ещё раз через минуту.';
+      }catch{status.textContent='Нет связи. Проверь оплату ещё раз.';}
+      finally{busy=false;}
+    }
     function offer() {
-      if(unified?.canPlan===false)return question('Семейное меню на 30 дней','Выбери магазины, состав семьи и бюджет. На сайте можно бесплатно рассчитать стоимость продуктов.')+
-        '<p class="fm-info">Готовое меню с рецептами, заменами и списком покупок'+(Number.isSafeInteger(unified.priceRub)?' стоит '+unified.priceRub+' ₽ за 30 дней':' доступно на 30 дней')+'. В цену входят импорт рецептов из соцсетей, подбор по продуктам и личная книга рецептов. Платёж разовый.</p>'+
-        button('calculate','Рассчитать на сайте','fm-primary')+
-        '<p class="fm-fine">Если меню уже оплачено, открой ссылку со страницы заказа в выбранном аккаунте. Свои блюда и заметки можно добавлять в календарь без семейного доступа.</p>';
+      if(estimating)return estimateView();
       return cover() + question('200 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
         `<ul class="fm-benefits">${['Меню на каждую неделю для всей семьи','Рецепты с порциями и заменами блюд','Список покупок по отделам магазина','Расчёт стоимости с учётом домашних запасов'].map(s=>`<li>${ico('check')}${s}</li>`).join('')}</ul>
         <p class="fm-info">Сейчас это демонстрация. Подключить подписку и оплатить её пока нельзя.</p>`;
@@ -578,11 +700,13 @@
           nav.map(([name,icon,label])=>button(name,icon+`<span>${label}</span>`,'',name===page?'aria-current="page"':'')).join('')
         }</nav></footer>`;
       }
-      const current = page === 'setup' ? ['next', step===6 ? 'Составить меню' : 'Дальше']
+      const current = page === 'setup' ? ['next', step===6 ? (estimating?'Рассчитать бесплатно':'Составить меню') : 'Дальше']
+        : page==='offer' && estimating && report ? ['pay',(unified.testQuote?'Тестовая оплата':'Меню на 4 недели')+' за '+unified.priceRub+' ₽']
+        : page==='offer' && estimating ? ['done',unified.cameFromProfile?'К профилю':'К меню на неделю']
         : page === 'recipe' ? ['swap','Заменить блюдо']
         : page === 'swap' ? ['confirm','Заменить блюдо']
         : ['back',unified?.cameFromProfile?'К профилю':fromOffer==='groceries' ? 'К покупкам' : fromOffer==='budget' ? 'К бюджету' : 'К меню на неделю'];
-      return `<footer class="fm-footer"><p role="alert" ${error?'':'hidden'}>${esc(error)}</p>
+      return `<footer class="fm-footer"><p role="alert" ${error&&!(page==='offer'&&!report)?'':'hidden'}>${esc(error)}</p>
         ${page==='swap'?`<div class="fm-preview" aria-live="polite">${previewAmounts()}</div>`:''}
         ${button(current[0],current[1],'fm-primary',page==='swap' && target===null ? 'disabled' : '')}</footer>`;
     }
@@ -627,12 +751,17 @@
       el.hidden = !message;
     }
     function beginSetup() {
-      if(unified?.canPlan===false){
-        const flow=start('offer');
-        fromOffer=page==='setup'?'week':page;
-        page='offer';draw();return visible(flow,main.querySelector('.fm-title'));
-      }
-      const flow = start('setup'); planFlow = start('plan');
+      if(estimating){
+        if(!editing){editing=snapshot();returnSettings=page==='setup'||page==='estimate'?'week':page;}
+        if(estimate.settings){
+          ({state:st,adults,kids}=copy(estimate.settings));
+          if(estimate.report){report=estimate.report;purchase=estimate.purchase;return showEstimate();}
+        }else{
+          st=E.fresh();adults=2;kids=1;
+        }
+        estimateFlow=start('estimate');
+      }else planFlow=start('plan');
+      const flow = start('setup');
       pausedDays.clear(); lunchBefore = null;
       const regular = menus.map((_,j)=>Math.max(...st.counts.map(row=>row[j])));
       st.counts.forEach((row,i)=>{ if (!row.some(Boolean)) pausedDays.set(i,regular.slice()); });
@@ -640,7 +769,7 @@
       visible(flow,main.querySelector('.fm-steps'));
     }
     function generate(redo) {
-      if (busy) return;
+      if (busy || estimating) return;
       const flow = start('generate'), source=personal?start('source_'+(st.sourceMode||'mix')):null;
       busy = true;
       try {
@@ -667,12 +796,14 @@
       if (step===6) {
         const bad = [...main.querySelectorAll('[data-stock]')].find(el=>!el.checkValidity());
         if (bad) { const details = bad.closest('details'); if (details) details.open = true; bad.focus(); return alertUser('Введи целое число от 0 до '+bad.max+'.'); }
-        return generate(false);
+        return estimating?calculate():generate(false);
       }
       step++; draw();
     }
     function cancelSetup() {
       closePlan();
+      if(estimateFlow)A?.end(estimateFlow,'cancelled');
+      estimateFlow=null;
       if (!editing) return leave();
       if(unified?.cameFromProfile)return leave();
       apply(editing); editing = null; page = returnSettings; draw();
@@ -691,6 +822,10 @@
         return leave();
       }
       const last = page;
+      if(last==='offer' && estimating){
+        if(disposePayment){disposePayment();disposePayment=null;return;}
+        return cancelSetup();
+      }
       if(last==='offer' && unified?.cameFromProfile)return leave();
       if (last==='swap') closeSwap();
       page = last==='offer' ? fromOffer : last==='swap' ? fromSwap : 'week';
@@ -759,13 +894,16 @@
       if (error) alertUser('');
       const {fm,field,key} = el.dataset, i = Number(el.dataset.i);
       switch(fm) {
-        case 'calculate': {
-          if(page!=='offer'||unified?.canPlan!==false)return;
-          const url='https://dishfinder.ru/family-menu/';
-          const app=window.RecipePlatform?.sdk;
-          if(typeof app?.openLink==='function')return app.openLink(url);
-          return window.open(url,'_blank','noopener,noreferrer');
-        }
+        case 'done':return back();
+        case 'revise':
+          if(!estimating||page!=='offer'||busy)return;
+          estimateFlow=start('estimate');page='setup';step=0;
+          pausedDays.clear();lunchBefore=null;
+          st.counts.forEach((row,i)=>{if(!row.some(Boolean))pausedDays.set(i,[household(),household(),household()]);});
+          return draw();
+        case 'refresh-prices':return unified.refresh();
+        case 'pay':return pay();
+        case 'payment-status':return checkPayment();
         case 'paid-week': case 'restore-week': {
           if(unified && fm==='paid-week'){if(bundle&&valid(i,0,3)&&i!==slot)unified.choose(i);return;}
           if(!bundle||!['week','budget','groceries'].includes(page))return;
@@ -922,6 +1060,9 @@
       }
     }
     function onChange({target:el}) {
+      if(el.matches('select[data-primary-shop]')&&st.shops.includes(Number(el.value))){
+        st.store=Number(el.value);draw(false);return;
+      }
       if (!el.matches('select[data-day]')) return;
       st.counts[Number(el.dataset.day)][Number(el.dataset.meal)]=Number(el.value);
       if (Number(el.value)>0) pausedDays.delete(Number(el.dataset.day));
@@ -942,11 +1083,14 @@
     try { native?.onClick?.(back); native?.show?.(); } catch { /* Older clients keep the inline button. */ }
     if(unified){
       if(!unified.value&&local?.week===week)unified.save(snapshot());
-      if(page==='setup'){editing=planned?snapshot():null;beginSetup();}
+      if(page==='setup'||page==='estimate'){editing=planned?snapshot():null;beginSetup();}
       else if(page==='groceries'&&unified.opening){page='week';openSection('groceries');}
       else draw();
     }else if (saved) draw(); else beginSetup();
     return () => {
+      page='disposed';
+      disposePayment?.();disposePayment=null;
+      if(estimateFlow)A?.end(estimateFlow,'cancelled');if(checkoutFlow)A?.end(checkoutFlow,'cancelled');
       if(personal)clearTimeout(undoTimer);
       closePlan();
       closeSwap();

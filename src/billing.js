@@ -299,6 +299,10 @@ function receiptFor(order) {
 function returnUrls(order) {
   const id = encodeURIComponent(order.id);
   if (order.kind === 'family') {
+    if(order.botOrder){
+      const url=familyWebOrigin()+'/payment/family-return';
+      return {successUrl:url,failUrl:url+'?failed=1'};
+    }
     const successUrl = `${familyWebOrigin()}/family-menu/?return=${id}`;
     return { successUrl, failUrl: successUrl + '&failed=1' };
   }
