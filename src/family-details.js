@@ -25,6 +25,7 @@ const payment=['created','returned','failed_return','no_key','expired','timeout'
 const reasons=['price','menu','shop','app','technical','later','exploring','long','payment','other'];
 const sections=['offer','comparison','questions','footer'];
 const landingCodes=new Set([...sections.flatMap(key=>['seen_'+key,'time_'+key]),
+  'shop_control','shop_picker','shop_choice',
   'depth_25','depth_50','depth_75','depth_95','compare','faq','top','terms','privacy',
   'faq_0','faq_1','faq_2','faq_3','faq_4','faq_5','month','products','stores',
   'sample_ready','sample_error','start_header','start_offer','start_bottom','start_edit',
@@ -61,6 +62,7 @@ export function setupFamilyDetails(db,now=Date.now()){
     CREATE INDEX IF NOT EXISTS family_order_steps_date ON family_order_steps(created_at);`);
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_quiz_steps_since',new Date(now).toISOString());
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_landing_since',new Date(now).toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_hero_shop_since',new Date(now).toISOString());
   const expire=()=>{try{purgeFamilyDetails(db);}catch{console.warn('family_details_cleanup_failed');}};
   expire();
   setInterval(expire,3600000).unref();

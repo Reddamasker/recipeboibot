@@ -70,7 +70,25 @@
   }
   const state={...E.fresh(),store:6,shops:[6,7]};
   let S,plans,edited=false;
-  window.FamilyComparison={controls,changePrimary,render,selection:()=>({initialShop:state.store,nearby:state.shops.slice()})};
+  const hero=$('.hero-shop'),picker=hero?.querySelector('select');
+  function syncPicker(){
+    if(!hero||hero.hidden)return;
+    picker.value=String(state.store);
+    hero.querySelector('.hero-shop-mark').innerHTML=mark(state.store);
+  }
+  function setupHero(withPicker){
+    if(!hero||!picker)return;
+    if(withPicker){
+      for(const i of storeIds)picker.add(new Option(name(i),String(i)));
+      picker.addEventListener('change',()=>{
+        if(picker.value==='')return;
+        adjust(Number(picker.value),true,true);
+      });
+      hero.hidden=false;
+    }
+    $('.hero').dataset.shopTest=withPicker?'shop_picker':'shop_control';
+  }
+  window.FamilyComparison={controls,changePrimary,render,setupHero,selection:()=>({initialShop:state.store,nearby:state.shops.slice()})};
   function show(refresh=false){
     if(refresh)plans=S.planWeeks(state);
     const report=S.compare(plans,state.home,state.shops);
@@ -87,15 +105,25 @@
     $('#ex-month').textContent='≈ '+money(Math.round(report.amount/100)*100);
     $('#sample').hidden=false;
   }
-  function adjust(id,primary){
-    if(!S||!storeIds.includes(id))return;
-    if(primary)changePrimary(state,id);
+  function adjust(id,primary,fromHero=false){
+    if((!S&&!fromHero)||!storeIds.includes(id))return;
+    if(primary){
+      changePrimary(state,id);
+      // The untouched example's second chain was never chosen by this visitor.
+      if(fromHero&&!edited)state.shops=[id];
+    }
     else state.shops=state.shops.includes(id)?state.shops.filter(k=>k!==id):[...state.shops,id];
     edited=true;
+    if(primary)syncPicker();
+    // The form can use this selection while the public example is still loading.
+    try{
+      if(fromHero)window.familyLandingDiagnostic?.('shop_choice');
+      window.familyDetail?.(7,'sample',state.shops.slice());
+    }catch{/* Diagnostics cannot block the comparison. */}
+    if(!S)return;
     try{
       show(primary);
-      $('#shops '+(primary?'[data-primary]':'[data-near="'+id+'"]'))?.focus({preventScroll:true});
-      window.familyDetail?.(7,'sample',state.shops);
+      if(!fromHero)$('#shops '+(primary?'[data-primary]':'[data-near="'+id+'"]'))?.focus({preventScroll:true});
     }catch{unavailable();}
   }
   function unavailable(){
