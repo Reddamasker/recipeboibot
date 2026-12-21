@@ -16,6 +16,9 @@ test('family publisher requires an explicit action and scopes rollback to one si
 test('test and live describe the same package and render it once on a priced result',()=>{
   for(const mode of ['test','live']){
     const {template}=presentation(mode);
+    const hero=template.match(/<section class="hero wrap">[\s\S]*?<\/section>/)?.[0];
+    assert.ok(hero?.includes('Рассчитать своё меню'));
+    assert.doesNotMatch(hero,/Расчёт бесплатный|200 ₽ за 30 дней|Сейчас оплата тестовая|Платёж разовый|\{\{payment-note\}\}/);
     assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
     const page=build({online:true,mode,ads:mode==='live'});
     assert.equal(page.split('Что ещё получаете в боте').length,2);
@@ -31,7 +34,6 @@ test('static presentation round-trips the page without transporting local checko
     const script=original.match(/<script>([\s\S]+?)<\/script>/)[1];
     assert.ok(!template.includes('const familyPageMode='));
     assert.equal(template.includes('id="family-ads"'),mode==='live');
-    assert.equal(template.includes('Сейчас оплата тестовая'),mode==='test');
     let restored=template.replace('{{runtime}}',()=>script);
     for(const [,url] of original.matchAll(/<img\b[^>]*?\bsrc="(\/assets\/[^"]+)"/g)){
       const buffer=readFileSync(new URL('../public'+url,import.meta.url));
