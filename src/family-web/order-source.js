@@ -71,6 +71,9 @@
   if(blocked()&&old.length){void withdraw();return;}
   window.familyFunnelPermission={
     blocked,withdraw,
+    owns(key){
+      try{return !blocked()&&stored().some(r=>r.id===key);}catch{return false;}
+    },
     accept(restored){
       if(blocked()||document.visibilityState!=='visible')return;
       try{

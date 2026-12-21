@@ -29,16 +29,44 @@
   };
   // These acknowledgements are cumulative and may arrive out of order.
   // Retry only our own diagnostic POST, never the counter hit or reachGoal.
-  const signals=new Set();
+  const signals=new Set(),pendingKey='family-delivery-progress-v1';
+  let pending;
+  function clearProgress(){
+    pending=undefined;
+    try{sessionStorage.removeItem(pendingKey);}catch{}
+  }
+  function progress(row){
+    pending=row;
+    deliverFamilySignal('attribution',row.at,attempt=>{
+      if(pending!==row||stopped||!permission.owns(row.key))return;
+      row.attempt=attempt;
+      try{sessionStorage.setItem(pendingKey,JSON.stringify(row));}catch{}
+      const {key,entry,version,edition,signals}=row;
+      return {funnel:{key,entry,version,edition,signals,state:'progress'}};
+    },()=>{if(pending===row)clearProgress();},row.attempt);
+  }
+  // Recover only an unacknowledged first-party report for a still active grant.
+  // This path cannot start the counter or grant permission.
+  try{
+    const row=JSON.parse(sessionStorage.getItem(pendingKey));
+    if(row&&edition&&row.edition===edition&&row.version===familyFunnelVersion&&
+       (window.familyResumeQuiz||performance.getEntriesByType?.('navigation')?.[0]?.type==='reload')&&
+       permission.owns(row.key)&&['nav','hero','example','bottom'].includes(row.entry)&&
+       Number.isSafeInteger(row.at)&&row.at<=Date.now()&&Date.now()-row.at<600000&&
+       Number.isSafeInteger(row.attempt)&&row.attempt>=1&&row.attempt<18&&
+       Array.isArray(row.signals)&&row.signals.length>0&&row.signals.length<=4&&
+       row.signals.every(s=>['tagged','hit','result','goal'].includes(s))){
+      const {at,key,entry,version,signals,attempt}=row;
+      progress({at,key,entry,version,edition,signals,attempt:attempt+1});
+    }else if(row)clearProgress();
+  }catch{clearProgress();}
   function note(state){
     if(!edition||!enabled()||!confirmed||signals.has(state))return;
     if((state==='tagged'||state==='hit')&&!click)return;
     if(state==='hit')signals.add('tagged');
     if(state==='goal')signals.add('result');
     signals.add(state);
-    const count=signals.size;
-    deliverFamilySignal('attribution',Date.now(),()=>enabled()&&signals.size===count?
-      {funnel:{...grant,state:'progress',signals:[...signals]}}:null,()=>{});
+    progress({...grant,at:Date.now(),attempt:1,signals:[...signals]});
   }
   const clean=()=>{
     for(const [button,control] of controls){
@@ -47,6 +75,7 @@
     }
   };
   function stop(){
+    clearProgress();
     stopped=true;clearTimeout(timeout);frame?.remove();frame=null;grant=null;client=null;actions.clear();clean();
   }
   function miss(){

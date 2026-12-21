@@ -8,11 +8,36 @@ import {readFileSync} from 'node:fs';
 import {familyAdsConstants,familyAdsVersion,familyBehaviorVersion,familyCampaign,familyClick} from '../src/family-web/direct.mjs';
 import {setupFamilyAttribution,expireFamilyAttribution,linkFamilyVisit,recordFamilyConsent} from '../src/family-web/attribution.mjs';
 import {build,counterFrame} from '../src/family-web/build.mjs';
-import {familyEdition,familyEditions,familySearchId} from '../src/family-web/direct.mjs';
+import {familyEdition,familyEditions,familySearchId,familyFunnelVersion} from '../src/family-web/direct.mjs';
 
 const origin='https://dishfinder.ru', params={...familyCampaign,campaign_id:'12345',ad_id:'9999999999999999999',yclid:'1234567890123456789012345'};
 const search='?'+new URLSearchParams(params);
 const script=familyAdsConstants()+readFileSync(new URL('../src/family-web/ads.js',import.meta.url),'utf8');
+
+test('reload can deliver a pending diagnostic once without replaying the counter or granting consent',async()=>{
+  const load=name=>readFileSync(new URL('../src/family-web/'+name+'.js',import.meta.url),'utf8');
+  const code=familyAdsConstants()+load('delivery')+load('funnel');
+  const key=randomUUID(),row={key,entry:'hero',version:familyFunnelVersion,edition:'budget',
+    at:Date.now(),attempt:2,signals:['tagged','hit','result','goal']};
+  for(const [changes,owns,reload,want] of [[{},true,true,1],[{},false,true,0],[{},true,false,0],
+    [{at:Date.now()-600001},true,true,0],[{attempt:18},true,true,0],[{signals:['yclid']},true,true,0]]){
+    let saved=JSON.stringify({...row,...changes,untrusted:'extra'});
+    const requests=[],window={addEventListener(){},familyFunnelPermission:{blocked:()=>false,owns:k=>owns&&key===k}};
+    window.self=window.top=window;
+    runInNewContext(code,{URLSearchParams,window,AbortSignal,location:{origin,search:'?'+new URLSearchParams({
+      ...familyCampaign,campaign_id:familySearchId,ad_id:familyEditions.budget,yclid:'123456789'})},
+      familySearchId,familyEditions,familyEdition,document:{addEventListener(){},querySelectorAll:()=>[]},
+      performance:{getEntriesByType:()=>[{type:reload?'reload':'navigate'}]},
+      sessionStorage:{getItem:()=>saved,setItem:(k,v)=>saved=v,removeItem:()=>saved=null},
+      fetch:async(path,o)=>{requests.push([path,JSON.parse(o.body)]);return {ok:true};}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests.length,want);
+    if(want)assert.deepEqual(requests[0],['/api/family-menu/attribution',{funnel:{
+      key,entry:row.entry,edition:row.edition,version:row.version,signals:row.signals,state:'progress'}}]);
+    assert.equal(saved,null);
+    assert.equal(window.familyFunnel.enabled(),false);
+  }
+});
 
 test('only known family links classify the page without reading yclid or inventing an ad',()=>{
   const q=new URLSearchParams({...familyCampaign,campaign_id:familySearchId});
