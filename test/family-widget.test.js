@@ -4,9 +4,9 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {randomUUID} from 'node:crypto';
 
-const script=readFileSync(new URL('../src/family-web/cashbox-sandbox.js',import.meta.url),'utf8');
+const script=readFileSync(new URL('../src/family-web/cashbox.js',import.meta.url),'utf8');
 
-async function attempt({broken=false,hidden=false,internal=false}={}){
+async function attempt({broken=false,hidden=false,internal=false,live=false,changes={},paid=false}={}){
   const events=[],listeners={},frame={isConnected:true,remove(){this.isConnected=false;},getBoundingClientRect:()=>({height:600})};
   const page={clock:0,events,panels:[],listeners,resumed:0};
   const pay={open:true,close(){this.open=false;},querySelectorAll:()=>Array.from({length:10},()=>({isConnected:true}))};
@@ -14,19 +14,38 @@ async function attempt({broken=false,hidden=false,internal=false}={}){
     body:{append(){}},getElementById:()=>frame,createElement:()=>({append(){},remove(){}}),
     addEventListener:(name,fn)=>listeners[name]=fn,removeEventListener:name=>delete listeners[name]};
   page.visible=(visible,at)=>{page.clock=at;document.visibilityState=visible?'visible':'hidden';listeners.visibilitychange?.();};
-  const ctx={location:{origin:'https://recipeboibot-test.89-223-123-75.sslip.io'},document,
+  const ctx={familyPageMode:live?'live':'test',location:{origin:live?'https://dishfinder.ru':'https://recipeboibot-test.89-223-123-75.sslip.io'},document,
     crypto:{randomUUID},AbortSignal,setTimeout,clearTimeout,performance:{now:()=>page.clock},requestAnimationFrame:fn=>fn(),
     getComputedStyle:()=>({visibility:'visible'}),addEventListener:document.addEventListener,removeEventListener:document.removeEventListener,
-    familyTrack:internal?undefined:()=>{},Robokassa:{StartPayment(fields,callbacks){page.complete=callbacks.onComplete;},ClosePaymentForm(){}},
+    familyTrack:internal?undefined:()=>{},Robokassa:{StartPayment(fields,callbacks){frame.isConnected=true;page.complete=callbacks.onComplete;},ClosePaymentForm(){}},
     fetch:async(_,init)=>{events.push(JSON.parse(init.body));return {ok:true};}};
   ctx.window=ctx;
   runInNewContext(script,ctx);
-  await ctx.startTestCashbox({id:randomUUID(),checkoutKey:'a'.repeat(64)},{
-    request:async path=>path.endsWith('status')?{status:'pending'}:{IsTest:'1',Shp_contour:'test',OutSum:'349.00',InvId:'900000000001'},
+  await ctx.startFamilyCashbox({id:randomUUID(),checkoutKey:'a'.repeat(64)},{
+    live,request:async path=>path.endsWith('status')?{status:paid?'paid':'pending'}:{
+      ...(live?{Shp_contour:'production',InvId:'800000000001'}:{IsTest:'1',Shp_contour:'test',InvId:'900000000001'}),
+      OutSum:'349.00',...changes},
     panel:(title,desc,buttons)=>{pay.open=true;page.panels.push({title,buttons});},
     pay,back:['Назад',()=>{}],resume:()=>page.resumed++,track:()=>{},validOrder:()=>true});
   return page;
 }
+
+test('live widget checks the signed order shape and skips the question after server confirmation',async()=>{
+  for(const changes of [{IsTest:'1'},{IsTest:'0'},{InvId:'900000000001'},{Shp_contour:'test'},{OutSum:'1.00'},{Recurring:'true'}]){
+    const invalid=await attempt({live:true,changes});
+    assert.equal(invalid.complete,undefined);
+    assert.equal(invalid.events.at(-1).value,'fields');
+  }
+  const paid=await attempt({live:true,paid:true});
+  await paid.complete({status:'close',paymentStarted:true});
+  assert.equal(paid.resumed,1);
+  assert.deepEqual(paid.events.map(e=>e.action),['launch','window','close']);
+  const retry=await attempt({live:true});
+  await retry.complete({status:'close',paymentStarted:false});
+  await retry.panels.at(-1).buttons.find(([label])=>label==='Вернуться к оплате')[1]();
+  assert.equal(new Set(retry.events.map(e=>e.run)).size,2);
+  assert.equal(retry.events.at(-1).action,'window');
+});
 
 test('test widget excludes hidden time, ignores duplicate callbacks and allows skipping the question',async()=>{
   const a=await attempt();

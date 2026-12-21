@@ -3,14 +3,14 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyTestFamilyOrder} from './family-checkout.js';
+import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
 import {withdrawOrderClicks,recordFunnelGrant} from './family-web/order-clicks.mjs';
 import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
-import {testWidgetScript,recordTestWidget,testWidgetPolicy} from './family-widget.js';
+import {familyWidgetScript,recordFamilyWidget} from './family-widget.js';
 import {db} from './db.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
@@ -68,7 +68,7 @@ function page(html) {
   const bytes=Buffer.from(html);
   return {hash,bytes,gzip:gzipSync(bytes,{level:3})};
 }
-function sendPage(req,res,document,kind='page') {
+function sendPage(req,res,document,kind='page',widget=false) {
   const zipped=/\bgzip\b/.test(req.headers['accept-encoding']||'');
   const bytes=zipped?document.gzip:document.bytes;
   const csp=kind==='public'
@@ -78,8 +78,13 @@ function sendPage(req,res,document,kind='page') {
     : kind==='frame'
     ? `default-src 'none'; script-src ${document.hash} https://mc.yandex.ru; connect-src https://mc.yandex.ru https://mc.yandex.com; img-src https://mc.yandex.ru https://mc.yandex.com; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; script-src ${document.hash}; style-src 'unsafe-inline'; img-src data: 'self'; font-src data: 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`+(kind==='ads'?"; frame-src 'self'":'');
-  const policy=kind==='test-widget'?csp.replace("script-src "+document.hash,"script-src "+document.hash+" "+familyWebOrigin()+"/api/family-menu/widget.js")
-    .replace("form-action 'self'","form-action 'self' https://auth.robokassa.ru")+testWidgetPolicy:csp;
+  let policy=csp;
+  if(widget){
+    policy=csp.replace('; style-src',' '+familyWebOrigin()+'/api/family-menu/widget.js; style-src')
+      .replace("form-action 'self'","form-action 'self' https://auth.robokassa.ru");
+    policy=policy.includes('; frame-src ')?policy.replace(/; frame-src [^;]+/,'$& https://auth.robokassa.ru')
+      :policy+'; frame-src https://auth.robokassa.ru';
+  }
   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-length':bytes.length,
     'vary':'Accept-Encoding',...(zipped?{'content-encoding':'gzip'}:{}),'x-robots-tag':'noindex, nofollow',
     'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
@@ -106,10 +111,11 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const mode=familyCheckoutMode();
   if(!mode)return reply(404,{error:'Не найдено'});
   const origin=new URL(familyWebOrigin());
-  if(api&&api.startsWith('widget')&&mode!=='test')return reply(404,{error:'Не найдено'});
+  if(!measure && mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
+  if(api&&api.startsWith('widget')&&!['live','test'].includes(mode))return reply(404,{error:'Не найдено'});
   if(api==='widget.js'&&req.method==='GET'){
     try {
-      const script=await testWidgetScript();
+      const script=await familyWidgetScript();
       res.writeHead(200,{'content-type':'application/javascript; charset=utf-8','x-content-type-options':'nosniff',
         'cache-control':'private, max-age=3600','cross-origin-resource-policy':'same-origin'});
       res.end(script);
@@ -117,7 +123,6 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
     }catch{return reply(503,{error:'Виджет недоступен'});}
   }
   if(measure && (mode!=='live'||req.headers.host!=='www.dishfinder.ru'))return reply(404,{error:'Не найдено'});
-  if(!measure && mode==='live' && req.headers.host!==origin.host)return reply(404,{error:'Не найдено'});
   const ads=mode==='live'&&config.yandexMetrikaCounterId===familyCounter;
   if(site){
     if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
@@ -127,12 +132,12 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
       sendPage(req,res,frame,measure?'measure':'frame');
     }else if(path.endsWith('/terms')){
       const terms=familyTerms(mode==='live');
-      sendPage(req,res,page(mode==='test'?terms.replace('</h1>','</h1><p>Для проверки тестовой кассы мы до 30 дней храним этапы оплаты по заказу, время в видимом окне, ошибки и выбранную причину закрытия. Ответ добровольный. Реквизиты карты и содержимое полей кассы в этот журнал не попадают.</p>'):terms));
+      sendPage(req,res,page(mode!=='preview'?terms.replace('</h1>','</h1><p>Для проверки работы кассы мы до 30 дней храним этапы оплаты по заказу, время в видимом окне, ошибки и выбранную причину закрытия. Ответ добровольный. Реквизиты карты и содержимое полей кассы в этот журнал не попадают.</p>'):terms));
     }
     else {
       if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads}))};
       const returning=url.searchParams.has('return')||url.searchParams.has('failed');
-      sendPage(req,res,cached.document,mode==='test'?'test-widget':ads?(returning?'ads':'public'):'page');
+      sendPage(req,res,cached.document,ads?(returning?'ads':'public'):'page',mode==='live'||mode==='test');
     }
     return true;
   }
@@ -148,12 +153,12 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const data=await bodyJson(req,api==='checkout'?9400:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
   if(api==='widget'||api==='widget-event'){
-    verifyTestFamilyOrder(data.id,data.checkoutKey);
+    verifyFamilyWidgetOrder(data.id,data.checkoutKey);
     if(api==='widget'){
       if(Object.keys(data).length!==2)return reply(400,{error:'Некорректный запрос'});
-      return reply(200,(await import('./billing.js')).testWidgetFields(data.id));
+      return reply(200,(await import('./billing.js')).familyWidgetFields(data.id));
     }
-    const ok=recordTestWidget(db,data);
+    const ok=recordFamilyWidget(db,data,mode);
     return reply(ok?200:400,{ok});
   }
   if(api==='steps'){

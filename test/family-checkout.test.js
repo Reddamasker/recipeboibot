@@ -57,8 +57,8 @@ test('public quiz → signed payment → private bot start → the selected menu
   assert.match(page.headers.get('content-security-policy'),/script-src 'sha256-/);
   assert.match(page.headers.get('content-security-policy'),/frame-src https:\/\/auth\.robokassa\.ru/);
   assert.match(page.headers.get('content-security-policy'),/form-action 'self' https:\/\/auth\.robokassa\.ru/);
-  const {testWidgetScript}=await import('../src/family-widget.js');
-  await assert.rejects(testWidgetScript(async()=>new Response('unreviewed sdk')),/Widget changed/);
+  const {familyWidgetScript}=await import('../src/family-widget.js');
+  await assert.rejects(familyWidgetScript(async()=>new Response('unreviewed sdk')),/Widget changed/);
   assert.match(await page.text(),/data-start-quiz/);
   const engine=FamilyMenuEngine.withPrices(await (await fetch(base+'/api/family-menu/catalog')).json());
   const state=engine.generate({...engine.fresh(),store:12,shops:[12],limit:8500,home:{m:300},counts:Array.from({length:7},()=>[2,1,2])});

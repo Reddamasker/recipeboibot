@@ -3,6 +3,7 @@ import {config} from './config.js';
 import {analyticsExcludedIds,analyticsUserCondition} from './analytics-exclusions.js';
 import {familyPeriod} from './family-link-stats.js';
 import {familyEditions,familySearchId} from './family-web/direct.mjs';
+import {familyWidgetReport} from './family-widget.js';
 import {orderAnswers} from './family-details.js';
 import {stores} from './family-price-parser.js';
 
@@ -41,7 +42,7 @@ export function familyDetailsReport(db,params,now=Date.now()){
       m.order_id IS NOT NULL is_max,e.edition,a.visit,h.basket,h.handoff_at,h.handoffs ${where}
       ORDER BY o.created_at DESC,o.id LIMIT ? OFFSET ?`).all(...args,pageSize,pageSize*page).map(o=>{
         const values=orderAnswers(o.payload_json);
-        return {...card(o,now),values,store:values && JSON.parse(o.payload_json).state.store};
+        return {...card(o,now),widget:familyWidgetReport(db,at,'live',o.id),values,store:values && JSON.parse(o.payload_json).state.store};
       });
     return {...base,orders,total};
   }
