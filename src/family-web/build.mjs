@@ -38,7 +38,7 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
   const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):''))
-    .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 349 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
+    .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
     .replace('{{ads}}',ads?text('consent.html'):'')
     .replace('{{legal}}',online?'<a href="/family-menu/terms">Условия доступа</a><a href="/privacy.html">Конфиденциальность</a>'+

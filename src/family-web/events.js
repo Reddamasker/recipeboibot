@@ -24,13 +24,13 @@
   // A separate receipt identifies only the first visible price in this visit.
   // Never send the quiz visit, ad click or checkout key with price signals.
   const priceLive=typeof familyPageMode!=='undefined'&&familyPageMode==='live'&&location.origin==='https://dishfinder.ru'&&window.top===window.self;
-  const validPrice=p=>p&&uuid.test(p.receipt)&&['month','week'].includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
+  const validPrice=p=>p&&p.offerRub===200&&uuid.test(p.receipt)&&['month','week'].includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
   let price=priceLive&&resume&&validPrice(prior.price)?prior.price:null;
   if(priceLive)actions.push('price_seen','price_intent');
   const priceAction=a=>a==='price_seen'||a==='price_intent';
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
-  const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)) : []);
+  const sent=new Set(resume && Array.isArray(prior.sent) ? prior.sent.filter(n=>actions.includes(n)&&(!priceAction(n)||price)) : []);
   const queue=new Map();
   let elapsed=0, shown=visible()?performance.now():null, opened=null, dropped=0, resultPending=false;
   if(window.familyResumeQuiz)opened=Math.min(0,window.familyResumeQuiz.at-Date.now());
@@ -44,7 +44,7 @@
     try {
       const response=await fetch('/api/family-menu/events',{method:'POST',keepalive:true,referrerPolicy:'no-referrer',
         credentials:'omit',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(4500),
-        body:JSON.stringify(priceAction(action)?{action,attempt:entry.attempt,edition:entry.edition,receipt:price.receipt,variant:price.variant,scenario:price.scenario}:{visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
+        body:JSON.stringify(priceAction(action)?{action,attempt:entry.attempt,edition:entry.edition,receipt:price.receipt,offerRub:price.offerRub,variant:price.variant,scenario:price.scenario}:{visit,action,duration,attempt:entry.attempt,dropped,edition:entry.edition})});
       if(!response.ok)throw Error('Rejected');
       queue.delete(action);
       sent.add(action);
@@ -74,7 +74,7 @@
     window.familyAssignedPrice=()=>price?.variant;
     window.familyPriceSeen=(variant,scenario)=>{
       if(!visible()||price)return;
-      const next={receipt:crypto.randomUUID(),variant,scenario};
+      const next={receipt:crypto.randomUUID(),offerRub:200,variant,scenario};
       if(!validPrice(next))return;
       price=next;
       track('price_seen');
@@ -114,7 +114,7 @@
     if(e.isTrusted && e.target.closest?.('[data-start-quiz]'))track('quiz');
   },true);
   if(resume && Array.isArray(prior.pending))for(const old of prior.pending.slice(0,actions.length)){
-    if(!old||!actions.includes(old.action)||sent.has(old.action)||queue.has(old.action))continue;
+    if(!old||(priceAction(old.action)&&!price)||!actions.includes(old.action)||sent.has(old.action)||queue.has(old.action))continue;
     const entry={action:old.action,duration:Number.isSafeInteger(old.duration)?old.duration:null,attempt:2,
       edition:['budget','list','campaign'].includes(old.edition)?old.edition:undefined};
     queue.set(entry.action,entry);

@@ -34,7 +34,7 @@
   let assignedPrice;
   function choosePrice(){
     if(assignedPrice)return assignedPrice;
-    const key='family-price-v1',now=Date.now();
+    const key='family-price-v2',now=Date.now();
     const seen=window.familyAssignedPrice?.();
     if(seen)return assignedPrice=seen;
     try{
@@ -333,8 +333,8 @@
       const scenario=state.shops.length===1?'single':report.amount>0?'saving':
         report.weeks.some(w=>w.coverage.some(c=>c.cost===null))?'partial':'flat';
       return `<div class="fq-tariff" data-variant="${variant}" data-scenario="${scenario}">
-        <div>${week?'<strong>87 ₽</strong> за неделю меню':'<strong>349 ₽</strong> за месяц'}</div>
-        <b>${week?'349 ₽ одним платежом за 4 недели меню':'Один платёж за 4 недели меню для всей семьи'}</b>
+        <div>${week?'<strong>50 ₽</strong> за неделю меню':'<strong>200 ₽</strong> за месяц'}</div>
+        <b>${week?'200 ₽ одним платежом за 4 недели меню':'Один платёж за 4 недели меню для всей семьи'}</b>
         <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
     }
     let priceObserver;
@@ -354,7 +354,7 @@
     }
     const destinationNote=()=>live?'После оплаты откроется '+(platform==='max'?'MAX':'Telegram'):
       'Тестовая оплата без списания · '+(platform==='max'?'MAX':'Telegram');
-    const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 349 ₽ за 30 дней, без автопродления.':' на 30 дней за 349 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
+    const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 200 ₽ за 30 дней, без автопродления.':' на 30 дней за 200 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
     function render(reset=true){
       const offset=reset?0:body.scrollTop;
@@ -369,7 +369,7 @@
       try { window.familyAdvertising?.place(step===0?body:null); } catch {}
       const canPay=step===7&&(comparison?!!quote:!E.basket(generated).missing);
       if(step===7&&!canPay)track('unpriced');
-      const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 349 ₽':'Тестовая оплата · 349 ₽'):step===7?'Выбрать другой магазин':'Далее';
+      const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 200 ₽':'Тестовая оплата · 200 ₽'):step===7?'Выбрать другой магазин':'Далее';
       bottom.innerHTML=`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
       priceObserver?.disconnect();
       if(canPay&&comparison&&window.familyPriceSeen){
@@ -471,7 +471,7 @@
         paying=false;
         dialog.removeAttribute('aria-busy');
         for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=false;
-        button.textContent=live?'Вернуться к оплате · 349 ₽':'Повторить тестовую оплату · 349 ₽';
+        button.textContent=live?'Вернуться к оплате · 200 ₽':'Повторить тестовую оплату · 200 ₽';
         error(reason?.message||'Не удалось открыть оплату. Попробуйте ещё раз.');
       }
     }

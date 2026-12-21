@@ -211,7 +211,7 @@ test('swaps affect both baskets, undo restores the week and checks stay scoped b
   const key=a.main.innerHTML.match(/data-fm="check" data-key="([^"]+)"/)[1];
   a.click('check',{key});assert.deepEqual(a.read().checked,[key]);
   a.click('store',{i:'1'});assert.doesNotMatch(a.main.innerHTML,/data-fm="check" data-key="[^"]+" aria-pressed="true"/);
-  a.click('store',{i:'0'});a.click('offer');assert.match(a.main.innerHTML,/349 ₽/);
+  a.click('store',{i:'0'});a.click('offer');assert.match(a.main.innerHTML,/200 ₽/);
   assert.doesNotMatch(a.main.innerHTML,/data-fm="(checkout|pay)"/);
   a.back.fn();assert.equal(a.main.dataset.page,'groceries');a.destroy();
   assert.equal(a.back.visible,false);assert.equal(a.back.fn,null);

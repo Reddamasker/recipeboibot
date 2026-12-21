@@ -1,6 +1,7 @@
 // Anonymous public routes. User-specific reads stay behind Mini App authentication.
 import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
+import {familyPriceRub} from './family-order-pricing.js';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
 import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
@@ -94,7 +95,7 @@ function sendPage(req,res,document,kind='page',widget=false) {
 export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Условия семейного доступа</title><style>body{background:#fcfafc;color:#302537;max-width:640px;margin:6vh auto;padding:22px;font:18px/1.6 system-ui}a,h1{color:#a63e5d}h1{line-height:1.15}</style>
 <h1>${live?'Семейное меню':'Тест семейного меню'}</h1>
-<p>${live?'Разовый платёж 349 ₽':'Разовый тестовый платёж 349 ₽'} открывает семейное меню, рецепты, замены блюд и список покупок на 30 дней с подтверждения оплаты для одной семьи в одном аккаунте выбранного мессенджера. ${live?'Автопродления нет.':'Автопродления и реального списания нет.'} Продукты и доставка оплачиваются отдельно в магазине. Этот доступ не меняет личную подписку в боте.</p>
+<p>${live?'Разовый платёж 200 ₽':'Разовый тестовый платёж 200 ₽'} открывает семейное меню, рецепты, замены блюд и список покупок на 30 дней с подтверждения оплаты для одной семьи в одном аккаунте выбранного мессенджера. ${live?'Автопродления нет.':'Автопродления и реального списания нет.'} Продукты и доставка оплачиваются отдельно в магазине. Этот доступ не меняет личную подписку в боте.</p>
 <p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
 <p>Для переноса меню сохраняются параметры подбора. После подтверждения оплаты откройте ссылку из той же вкладки и запустите бота. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере. Ссылка действует 15 минут. Получить новую можно в той же вкладке.</p>
 ${live?'<p>Услугу оказывает ИП Спасский Никита Алексеевич на условиях <a href="/offer.html">публичной оферты</a>. Если не удалось получить меню или вы хотите отказаться от услуги, напишите на <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a>. Укажите дату и номер платежа из чека. Не отправляйте реквизиты карты или ссылку на меню.</p>':''}
@@ -187,10 +188,11 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(mode==='live' && !existsSync(pathModule.join(pathModule.dirname(config.databasePath),'family-sales.ready')))
     return reply(503,{error:'Продажи временно приостановлены. Ваши настройки сохранены в этой вкладке.'});
   if((mode==='live')!==(data.checkoutMode==='live'))bad('Обновите страницу для проверки условий доступа');
+  if(data.offerRub!==familyPriceRub)bad('Цена изменилась. Обновите страницу для проверки условий доступа.');
   if(data.consent!==true)bad('Подтвердите условия доступа');
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
-  return reply(200,createFamilyCheckout({payload,consent:true,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
+  return reply(200,createFamilyCheckout({payload,consent:true,offerRub:data.offerRub,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
     priceReceipt:mode==='live'&&data.comparison===1?data.priceReceipt:undefined,
     measurement:ads?data.measurement:undefined,adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));
 }

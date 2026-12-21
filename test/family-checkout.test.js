@@ -33,7 +33,7 @@ const digest = value => createHash('md5').update(value).digest('hex');
 const payload = {state:FamilyMenuEngine.fresh(), adults:2, kids:1};
 const getOrder = id => db.prepare('SELECT * FROM family_web_orders WHERE id=?').get(id);
 const input = () => ({payload,consent:true,checkoutKey:key()});
-function callback(InvId, OutSum='349.00', contour='test') {
+function callback(InvId, OutSum='200.00', contour='test') {
   return { InvId, OutSum, ...(contour ? { Shp_contour:contour } : {}),
     SignatureValue: digest([OutSum,InvId,'password-two',...(contour?['Shp_contour='+contour]:[])].join(':')) };
 }
@@ -62,19 +62,19 @@ test('public quiz → signed payment → private bot start → the selected menu
   assert.match(await page.text(),/data-start-quiz/);
   const engine=FamilyMenuEngine.withPrices(await (await fetch(base+'/api/family-menu/catalog')).json());
   const state=engine.generate({...engine.fresh(),store:12,shops:[12],limit:8500,home:{m:300},counts:Array.from({length:7},()=>[2,1,2])});
-  const data={state,adults:2,kids:0,consent:true,basketCost:engine.basket(state).cost,checkoutKey:key()};
+  const data={state,adults:2,kids:0,consent:true,offerRub:200,basketCost:engine.basket(state).cost,checkoutKey:key()};
   assert.equal((await post('checkout',data,'https://other.invalid')).status,403);
   for(const diff of [{basketCost:0},{consent:false},{state:{...state,plan:[]}},{state:{...state,counts:[]}},
     {state:{...state,home:{secret:1}}},{state:{...state,store:0,shops:[0]}}]){
     assert.equal((await post('checkout',{...data,...diff})).status,400);
   }
   const order=await (await post('checkout',data)).json();
-  assert.equal(order.priceRub,349);
+  assert.equal(order.priceRub,200);
   const params={id:order.id,checkoutKey:data.checkoutKey};
   const fields=await (await post('widget',params)).json();
   assert.equal(fields.IsTest,'1');
   assert.equal(fields.Shp_contour,'test');
-  assert.equal(fields.OutSum,'349.00');
+  assert.equal(fields.OutSum,'200.00');
   assert.equal(fields.Recurring,undefined);
   assert.equal(fields.ResultUrl2,origin+'/api/payments/robokassa/result');
   assert.equal(fields.SuccessUrl2,origin+'/family-menu/?return='+order.id);
@@ -144,8 +144,8 @@ test('anonymous checkout reuses the order key without phantom users or personal 
   assert.throws(()=>createFamilyCheckout({...data,payload:{...payload,kids:6}},at),{status:400});
   const order = createFamilyCheckout({...data,priceRub:1,autoRenew:true},at);
   const row = getOrder(order.id);
-  assert.equal(row.amount_kopeks,34900);
-  assert.equal(order.priceRub,349);
+  assert.equal(row.amount_kopeks,20000);
+  assert.equal(order.priceRub,200);
   assert.equal(order.status,'pending');
   assert.equal(order.paymentUrl,origin+'/payment/start/'+order.id);
   assert.equal(row.user_id,null);
@@ -169,14 +169,14 @@ test('one-off test form binds the test callback and the two website return URLs 
   assert.equal(page.includes(data.checkoutKey),false);
   const fields = Object.fromEntries([...page.matchAll(/name="([^"]+)" value="([^"]*)"/g)]
     .map(([,name,value])=>[name,value.replaceAll('&amp;','&')]));
-  assert.equal(fields.OutSum,'349.00');
+  assert.equal(fields.OutSum,'200.00');
   assert.equal(fields.IsTest,'1');
   assert.equal(fields.Shp_contour,'test');
   assert.equal(fields.ResultUrl2,origin+'/api/payments/robokassa/result');
   assert.equal(fields.SuccessUrl2,origin+'/family-menu/?return='+order.id);
   assert.equal(fields.FailUrl2,fields.SuccessUrl2+'&failed=1');
   const receipt = JSON.parse(decodeURIComponent(fields.Receipt)).items[0];
-  assert.equal(receipt.sum,349);
+  assert.equal(receipt.sum,200);
   assert.match(receipt.name,/Семейное меню.*30 дней/);
   assert.equal(fields.SignatureValue,digest([fields.MerchantLogin,fields.OutSum,fields.InvId,fields.Receipt,
     fields.ResultUrl2,fields.SuccessUrl2,'GET',fields.FailUrl2,'GET','password-one','Shp_contour=test'].join(':')));
@@ -188,8 +188,8 @@ test('only signed exact payment unlocks the private browser link, and one Telegr
   const status = (time=at)=>familyCheckoutStatus(order.id,data.checkoutKey,time);
   assert.equal(status().botUrl,undefined);
   assert.equal(status().status,'pending');
-  for(const params of [callback(id,'1.00'),callback(id,'349.00','max'),callback(id,'349.00',''),
-      {...callback(id),SignatureValue:'forged'},callback(id,'349.0001')]) {
+  for(const params of [callback(id,'1.00'),callback(id,'200.00','max'),callback(id,'200.00',''),
+      {...callback(id),SignatureValue:'forged'},callback(id,'200.0001')]) {
     assert.throws(()=>processRobokassaResult(params,at),{status:400});
   }
   assert.equal(status().status,'pending');
@@ -233,7 +233,7 @@ test('ResultUrl2 verifies JWS certificate, store, amount and state before family
   const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
   function event(change={}) {
     const body = encode({alg:'RS256'})+'.'+encode({header:{type:'PaymentStateNotification',version:'1.0.0'},
-      data:{shop:'unit-test-store',invId,incSum:'349.00',state:'OK',...change}});
+      data:{shop:'unit-test-store',invId,incSum:'200.00',state:'OK',...change}});
     return body+'.'+sign('RSA-SHA256',Buffer.from(body),keys.privateKey).toString('base64url');
   }
   assert.throws(()=>processRobokassaResultJws(event(),at),{status:400});

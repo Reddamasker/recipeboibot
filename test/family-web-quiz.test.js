@@ -140,10 +140,10 @@ test('family website requires consent and transfers exactly the generated Lenta 
 test('live offer has one-off terms, no fake payment labels and still needs affirmative consent',async()=>{
   const q=form({live:true,prices:{...prices,maxAvailable:true}});
   q.next(7);
-  assert.match(q.footer.innerHTML,/Оплатить 349 ₽/);
+  assert.match(q.footer.innerHTML,/Оплатить 200 ₽/);
   assert.match(q.footer.innerHTML,/href="\/offer.html"/);
   assert.match(q.footer.innerHTML,/href="\/family-menu\/terms"/);
-  assert.match(q.footer.innerHTML,/349 ₽ за 30 дней, без автопродления/);
+  assert.match(q.footer.innerHTML,/200 ₽ за 30 дней, без автопродления/);
   assert.doesNotMatch(q.footer.innerHTML+q.body.innerHTML,/тестов|без списания/i);
   q.click('platform:max');q.click('pay');
   assert.equal(q.orders.length,0);
@@ -324,9 +324,9 @@ test('the first half of the random byte sees monthly pricing, the second weekly,
     assert.match(q.body.innerHTML,/План закупок/);
     assert.doesNotMatch(q.body.innerHTML,/<details|Экономия за неделю|Возможная экономия|пример из меню/);
     assert.ok(q.footer.innerHTML.includes('data-variant="'+variant+'" data-scenario="single"'));
-    assert.equal(q.footer.innerHTML.includes('87 ₽'),variant==='week');
-    assert.equal(q.footer.innerHTML.includes('349 ₽</strong> за месяц'),variant==='month');
-    assert.match(q.footer.innerHTML,/Оплатить 349 ₽/);
+    assert.equal(q.footer.innerHTML.includes('50 ₽'),variant==='week');
+    assert.equal(q.footer.innerHTML.includes('200 ₽</strong> за месяц'),variant==='month');
+    assert.match(q.footer.innerHTML,/Оплатить 200 ₽/);
     const second=form({prices:data,live:true,nearby:[6,7]},true,{...context,crypto:{getRandomValues:()=>[255-roll]}});
     second.next(7);
     assert.ok(second.footer.innerHTML.includes('data-variant="'+variant+'"'));

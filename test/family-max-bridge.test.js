@@ -34,7 +34,7 @@ function purchase(platform='max') {
   const before=familyCheckoutStatus(id,values.checkoutKey);
   assert.equal(before.status,'pending');
   assert.equal(before.botUrl,undefined);
-  confirmSignedFamilyPayment({invId:get(id).inv_id,amount:34900,signatureHash:rand(),contour:'test'},new Date());
+  confirmSignedFamilyPayment({invId:get(id).inv_id,amount:20000,signatureHash:rand(),contour:'test'},new Date());
   const status=familyCheckoutStatus(id,values.checkoutKey);
   const token=new URL(status.botUrl).searchParams.get('start').slice(3);
   assert.equal(token.length,43);
@@ -192,14 +192,14 @@ test('independent MAX accepts signed paid website access, restores it, excludes 
   assert.equal((await catalog()).maxAvailable,false);
   const engine=globalThis.FamilyMenuEngine.withPrices(await catalog());
   const state=engine.generate({...engine.fresh(),store:6,shops:[6],limit:8000,home:{m:250}});
-  const data={state,adults:2,kids:1,platform:'max',basketCost:engine.basket(state).cost,checkoutKey:rand(),consent:true};
+  const data={state,adults:2,kids:1,platform:'max',offerRub:200,basketCost:engine.basket(state).cost,checkoutKey:rand(),consent:true};
   assert.equal((await post('checkout',data)).status,503);
   writeFileSync(path.join(dir,'family-max.ready'),'');
   assert.equal((await catalog()).maxAvailable,true);
   const order=await (await post('checkout',data)).json();
   assert.equal(order.platform,'max');
   assert.equal(order.status,'pending');
-  const id=order.id,InvId=get(id).inv_id,OutSum='349.00',Shp_contour='test';
+  const id=order.id,InvId=get(id).inv_id,OutSum='200.00',Shp_contour='test';
   const SignatureValue=createHash('md5').update([OutSum,InvId,'fixture-two','Shp_contour=test'].join(':')).digest('hex');
   processRobokassaResult({InvId,OutSum,Shp_contour,SignatureValue});
   const paid=await (await post('status',{id,checkoutKey:data.checkoutKey})).json();
@@ -246,7 +246,7 @@ async function exerciseWebsite() {
     const checkoutKey=randomBytes(32).toString('hex');
     const {id}=createFamilyCheckout({payload:{state,adults:2,kids:1},consent:true,checkoutKey,platform});
     const {inv_id:invId}=db.prepare('SELECT inv_id FROM family_web_orders WHERE id=?').get(id);
-    confirmSignedFamilyPayment({invId,amount:34900,signatureHash:createHash('sha256').update(id).digest('hex'),contour:'production'});
+    confirmSignedFamilyPayment({invId,amount:20000,signatureHash:createHash('sha256').update(id).digest('hex'),contour:'production'});
     const link=new URL(familyCheckoutStatus(id,checkoutKey).botUrl);
     const payload=link.searchParams.get('start');
     assert.match(payload,/^fl_[a-zA-Z0-9_-]{43}$/);
