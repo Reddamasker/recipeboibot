@@ -31,20 +31,64 @@
   const photo=id=>pictures[id]?`<img src="${pictures[id]}" alt="">`:'';
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
-  let assignedPrice;
+  const priceKey='family-price-v2';
+  let assignedPrice,firstReceipt,assignment;
+  function readPrice(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(priceKey));
+      if(saved?.expires>Date.now())return saved;
+    }catch{}
+  }
+  function savePrice(value){
+    try{localStorage.setItem(priceKey,JSON.stringify(value));}catch{}
+  }
   function choosePrice(){
     if(assignedPrice)return assignedPrice;
-    const key='family-price-v2',now=Date.now();
-    const seen=window.familyAssignedPrice?.();
-    if(seen)return assignedPrice=seen;
-    try{
-      const cached=JSON.parse(localStorage.getItem(key));
-      if(cached?.expires>now&&['month','week'].includes(cached.variant))return assignedPrice=cached.variant;
-    }catch{}
-    const roll=globalThis.crypto?.getRandomValues?.(new Uint8Array(1))?.[0]??Math.floor(Math.random()*256);
-    assignedPrice=roll<128?'month':'week';
-    try{localStorage.setItem(key,JSON.stringify({variant:assignedPrice,expires:now+30*86400000}));}catch{}
-    return assignedPrice;
+    const seen=window.familyAssignedPrice?.()||readPrice()?.variant;
+    if(['month','week'].includes(seen))return assignedPrice=seen;
+    // Excluded browsers and previews must not consume production slots.
+    return window.familyPriceSeen?'pending':'month';
+  }
+  async function allocatePrice(visible){
+    if(choosePrice()!=='pending'||!visible())return;
+    // Persist only until acknowledged. A lost response or reload reuses the same slot.
+    const pending=readPrice()?.pending;
+    const receipt=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(pending)?pending:crypto.randomUUID();
+    savePrice({pending:receipt,expires:Date.now()+86400000});
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const response=await fetch('/api/family-menu/price-assignment',{
+          method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt,offerRub:200}),
+          signal:AbortSignal.timeout(1500)
+        });
+        if(response.ok){
+          const {variant}=await response.json();
+          if(!['month','week'].includes(variant))break;
+          assignedPrice=variant;
+          firstReceipt=receipt;
+          savePrice({variant,expires:Date.now()+30*86400000});
+          return;
+        }
+        if(response.status<500)break;
+      }catch{}
+      if(!visible())return;
+    }
+    throw Error('Price assignment unavailable');
+  }
+  function requestPrice(visible){
+    if(!assignment)assignment=(async()=>{
+      try{
+        const locks=globalThis.navigator?.locks;
+        if(locks)await locks.request(priceKey,{signal:AbortSignal.timeout(4000)},()=>allocatePrice(visible));
+        else await allocatePrice(visible);
+      }catch{
+        // Keep checkout available, without counting an unassigned display as A.
+        assignedPrice='fallback';
+        track('price_assignment_error');
+      }
+    })().finally(()=>{assignment=null;});
+    return assignment;
   }
 
   window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,nearby,live=false}={}) {
@@ -339,20 +383,43 @@
       const variant=choosePrice(),week=variant==='week';
       const scenario=state.shops.length===1?'single':report.amount>0?'saving':
         report.weeks.some(w=>w.coverage.some(c=>c.cost===null))?'partial':'flat';
+      if(variant==='pending')return `<div class="fq-tariff" data-variant="pending" aria-busy="true">
+        <div><strong>Стоимость доступа</strong></div><b>Один платёж за 4 недели меню для всей семьи</b>
+        <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
       return `<div class="fq-tariff" data-variant="${variant}" data-scenario="${scenario}">
         <div>${week?'<strong>50 ₽</strong> за неделю меню':'<strong>200 ₽</strong> за месяц'}</div>
         <b>${week?'200 ₽ одним платежом за 4 недели меню':'Один платёж за 4 недели меню для всей семьи'}</b>
         <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
     }
-    let priceObserver;
-    function observePrice(){
+    let priceObserver,loadingPrice=false;
+    function visibleTariff(){
       if(!window.familyPriceSeen||window.familyAssignedPrice?.()||!dialog.open||step!==7||!quote||document.visibilityState!=='visible')return;
       const el=bottom.querySelector('.fq-tariff');
       if(!el||!el.getClientRects().length)return;
       const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
       if(style.visibility!=='visible'||style.opacity==='0'||rect.top>=innerHeight||rect.bottom<=0)return;
       if(Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top)<rect.height/2)return;
-      window.familyPriceSeen(el.dataset.variant,el.dataset.scenario);
+      return el;
+    }
+    function observePrice(){
+      const el=visibleTariff();
+      if(!el||loadingPrice||el.dataset.variant==='fallback')return;
+      if(el.dataset.variant==='pending'){
+        loadingPrice=true;
+        requestPrice(visibleTariff).then(()=>{
+          loadingPrice=false;
+          const current=bottom.querySelector('.fq-tariff');
+          if(!dialog.open||step!==7||current?.dataset.variant!=='pending')return;
+          if(choosePrice()!=='pending'){
+            current.outerHTML=priceBlock();
+            priceObserver?.disconnect();
+            priceObserver?.observe(bottom.querySelector('.fq-tariff'));
+          }
+          requestAnimationFrame(checkPrice);
+        });
+        return;
+      }
+      window.familyPriceSeen(el.dataset.variant,el.dataset.scenario,firstReceipt);
     }
     function checkPrice(){try{observePrice();}catch{}}
     if(window.familyPriceSeen){

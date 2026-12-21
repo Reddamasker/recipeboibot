@@ -834,6 +834,7 @@ async function handleRequest(request, response) {
       // bounded independently so reopens cannot consume the API allowance.
       else if(request.method==='GET' && url.pathname==='/healthz' && url.searchParams.has('mini'))rateLimit('mini-health:'+clientIp(request),90);
       else if(request.method==='POST'&&url.pathname==='/api/family-menu/steps')rateLimit('family-steps:'+clientIp(request),90);
+      else if(request.method==='POST'&&url.pathname==='/api/family-menu/price-assignment')rateLimit('family-price:'+clientIp(request),30);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
       if (url.pathname.startsWith('/family-menu') || url.pathname.startsWith('/api/family-menu/')) {
         if (await familySiteRoute(request,response,url,{json,bodyJson,limit:()=>rateLimit('family-checkout:'+clientIp(request),10)})) return;

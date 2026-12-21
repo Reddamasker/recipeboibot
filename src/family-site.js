@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {familyPriceRub} from './family-order-pricing.js';
+import {assignFamilyPrice} from './family-price-experiment.js';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
 import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
@@ -61,7 +62,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','checkout','status','attribution','steps','widget','widget-event','widget.js']);
+const validMethods=new Set(['catalog','events','price-assignment','checkout','status','attribution','steps','widget','widget-event','widget.js']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -153,6 +154,11 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='checkout')limit();
   const data=await bodyJson(req,api==='checkout'?9400:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='price-assignment'){
+    if(mode!=='live')return reply(404,{error:'Не найдено'});
+    const assignment=assignFamilyPrice(db,data);
+    return assignment?reply(200,assignment):reply(400,{error:'Некорректный запрос'});
+  }
   if(api==='widget'||api==='widget-event'){
     verifyFamilyWidgetOrder(data.id,data.checkoutKey);
     if(api==='widget'){

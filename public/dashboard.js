@@ -488,11 +488,13 @@ function drawShopTest(test,edition){
   }
 }
 function drawPriceTest(test,edition) {
-  const body=$('#fp-rows'),note=$('#fp-coverage');
+  const body=$('#fp-rows'),note=$('#fp-coverage'),allocation=$('#fp-allocation');
   body.replaceChildren();
-  if(!test){note.textContent='За этот период данных теста нет.';return;}
+  allocation.hidden=true;
+  const onlyBlocks=$('#fp-cohort').value==='blocks',a=test?.allocation;
+  if(!test||onlyBlocks&&!a){note.textContent='За этот период данных теста нет.';return;}
   const source=$('#fp-source').value,scenario=$('#fp-case').value;
-  const rows=test.rows.filter(r=>(source==='site'||(r.edition&&(edition==='all'||r.edition===edition)))&&
+  const rows=test.rows.filter(r=>(!onlyBlocks||r.blockAssignment)&&(source==='site'||(r.edition&&(edition==='all'||r.edition===edition)))&&
     (scenario==='all'||r.scenario===scenario));
   const stats=['month','week'].map(v=>{
     const totals={};
@@ -501,8 +503,18 @@ function drawPriceTest(test,edition) {
     return totals;
   });
   const fraction=(n,d)=>d?(n/d).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:2}):'—';
-  const date=new Date(test.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
-  note.textContent='С '+date+' МСК. Вариант случайный 50/50. В обоих случаях 200 ₽ за 30 дней. Выборка по дате первого видимого предложения в визите. Каждый этап учитывается один раз на показ, в том числе при повторных заказах. Итог за 7 суток доступен только для показов с полным сроком наблюдения.';
+  const date=value=>new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+  note.textContent='С '+date(onlyBlocks?a.since:test.since)+' МСК. В обоих случаях 200 ₽ за 30 дней. '+
+    (onlyBlocks?'Только первый показ при новом назначении. ':'Первый видимый показ за визит, включая повторные визиты. ')+
+    'Каждый этап учитывается один раз на показ. Итог за 7 суток доступен после полных семи суток наблюдения.';
+  if(a){
+    allocation.hidden=false;
+    allocation.textContent='С '+date(a.since)+' МСК каждые четыре новых браузера получают два A и два B в случайном порядке. Вариант сохраняется до 30 дней. '+
+      (source==='site'&&scenario==='all'?
+        'За выбранные даты по всему сайту назначено A — '+number(a.month)+', B — '+number(a.week)+'. Ошибок получения варианта — '+number(a.errors)+'. ':
+        'Баланс действует по всему сайту. ')+
+      'Назначение учитывается до показа. В выбранный период может попасть часть блока.';
+  }
   for(const [key,title] of [['seen','Увидели цену'],['intent','Начали оформление'],['ordered','Создали заказ'],['paid','Оплатили к текущему моменту'],['claimed','Получили меню'],['rate','Оплатили из увидевших'],['mature','Прошло 7 суток'],['paid7','Оплатили за 7 суток'],['rate7','Конверсия за 7 суток']]){
     const tr=node('tr'),th=node('th','',title);
     th.scope='row';tr.append(th);
@@ -510,7 +522,7 @@ function drawPriceTest(test,edition) {
     body.append(tr);
   }
 }
-for(const id of ['#fp-source','#fp-case'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
+for(const id of ['#fp-source','#fp-case','#fp-cohort'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
   drawShopTest(f?.shopTest,edition);

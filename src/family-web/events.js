@@ -31,7 +31,7 @@
   const priceLive=typeof familyPageMode!=='undefined'&&familyPageMode==='live'&&location.origin==='https://dishfinder.ru'&&window.top===window.self;
   const validPrice=p=>p&&p.offerRub===200&&uuid.test(p.receipt)&&['month','week'].includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
   let price=priceLive&&resume&&validPrice(prior.price)?prior.price:null;
-  if(priceLive)actions.push('price_seen','price_intent');
+  if(priceLive)actions.push('price_seen','price_intent','price_assignment_error');
   const priceAction=a=>a==='price_seen'||a==='price_intent';
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;
@@ -73,9 +73,9 @@
   }
   if(priceLive){
     window.familyAssignedPrice=()=>price?.variant;
-    window.familyPriceSeen=(variant,scenario)=>{
+    window.familyPriceSeen=(variant,scenario,receipt=crypto.randomUUID())=>{
       if(!visible()||price)return;
-      const next={receipt:crypto.randomUUID(),offerRub:200,variant,scenario};
+      const next={receipt,offerRub:200,variant,scenario};
       if(!validPrice(next))return;
       price=next;
       track('price_seen');

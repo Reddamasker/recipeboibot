@@ -507,3 +507,37 @@ test('delivery is anonymous, cumulative per consent, segmented, revocable and di
   assert.equal(report().delivery.list.retried,d.list.retried);
   assert.equal(report().delivery.all.goal,2);
 });
+
+test('price allocation is live-only, same-origin and independent of a visible offer or a retry',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const api='/api/family-menu/price-assignment',data={receipt:randomUUID(),offerRub:200};
+  const report=()=>familyLinkReport(db,'today',Date.now()+1000).priceTest;
+  assert.equal((await route(api,data,{host:'localhost'})).status,404);
+  assert.equal((await route(api,data,{origin:'https://other.invalid'})).status,403);
+  assert.equal((await route(api,null)).status,405);
+  for(const bad of [{receipt:'bad'},{offerRub:349},{visit:randomUUID()},{variant:'month'}])
+    assert.equal((await route(api,{...data,...bad})).status,400);
+  assert.equal(report().allocation.month+report().allocation.week,0);
+  const replies=await Promise.all(Array.from({length:8},()=>route(api,data)));
+  const {variant}=replies[0].data;
+  assert.ok(['month','week'].includes(variant));
+  assert.ok(replies.every(r=>r.status===200&&r.data.variant===variant));
+  assert.equal(report().allocation[variant],1);
+  assert.ok(!report().rows.some(r=>r.blockAssignment));
+  const signal={...data,variant,action:'price_seen',attempt:1,scenario:'single',edition:'budget'};
+  const events='/api/family-menu/events';
+  assert.equal((await route(events,{...signal,variant:variant==='week'?'month':'week'})).status,400);
+  for(const attempt of [1,2])assert.equal((await route(events,{...signal,attempt})).status,200);
+  await route(events,{...signal,receipt:randomUUID()});
+  const first=report().rows.filter(r=>r.blockAssignment);
+  assert.equal(first.length,1);
+  assert.equal(first[0].seen,1);
+  assert.equal(first[0].edition,'budget');
+  assert.equal(first[0].variant,variant);
+  assert.ok(report().rows.some(r=>!r.blockAssignment&&r.variant===variant));
+  assert.ok(!JSON.stringify(report()).includes(data.receipt));
+  assert.equal(db.prepare('SELECT count(*) n FROM family_price_assignments WHERE receipt=?').get(data.receipt).n,0);
+  const failure={visit:randomUUID(),action:'price_assignment_error',attempt:1,dropped:0,duration:null};
+  for(const attempt of [1,2])assert.equal((await route(events,{...failure,attempt})).status,200);
+  assert.equal(report().allocation.errors,1);
+});

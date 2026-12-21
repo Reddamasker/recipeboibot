@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-delivery-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-price-blocks-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -65,10 +65,12 @@
         <section id="family-price-test" aria-labelledby="fp-title">
           <h3 id="fp-title">A/B-тест цены после анкеты</h3>
           <div class="family-filters">
+            <label>Показы <select id="fp-cohort"><option value="all">Все показы</option><option value="blocks">Первые показы в блоках</option></select></label>
             <label>Источник <select id="fp-source"><option value="site">Весь сайт</option><option value="tagged">Выбранные рекламные ссылки</option></select></label>
             <label>Расчёт <select id="fp-case"><option value="all">Все результаты</option><option value="saving">Есть экономия</option><option value="single">Один магазин</option><option value="flat">Без экономии</option><option value="partial">Неполное сравнение без выгоды</option></select></label>
           </div>
           <p id="fp-coverage" class="panel-note"></p>
+          <p id="fp-allocation" class="panel-note" hidden></p>
           <p class="panel-note">С 21 декабря в оба варианта включены импорт рецептов, подбор блюд и личная книга. В расчёт конверсии входят только оплаты семейного меню.</p>
           <table aria-label="Результаты вариантов цены"><thead><tr><th>Метрика</th><th>A · 200 ₽/мес.</th><th>B · 50 ₽/нед.</th></tr></thead><tbody id="fp-rows"></tbody></table>
         </section>

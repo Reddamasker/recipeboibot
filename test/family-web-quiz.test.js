@@ -314,11 +314,11 @@ test('pantry pieces offset actual recipe grams once, including a legacy gram ent
   assert.equal(line.remaining,line.required-320);
 });
 
-test('the first half of the random byte sees monthly pricing, the second weekly, independent of savings',()=>{
+test('existing monthly and weekly assignments survive the transition to blocks and a change of stores',()=>{
   const data=withExtraPrices(prices,Date.parse(prices.asOf));
-  for(const [roll,variant] of [[0,'month'],[127,'month'],[128,'week'],[255,'week']]){
-    let saved;
-    const context={crypto:{getRandomValues:()=>[roll]},localStorage:{getItem:()=>saved,setItem:(k,v)=>{saved=v;}}};
+  for(const variant of ['month','week']){
+    const saved=JSON.stringify({variant,expires:Date.now()+60000});
+    const context={localStorage:{getItem:k=>k==='family-price-v2'?saved:null}};
     const q=form({prices:data,live:true,nearby:[6]},true,context);
     q.next(7);
     assert.match(q.body.innerHTML,/План закупок/);
@@ -327,7 +327,7 @@ test('the first half of the random byte sees monthly pricing, the second weekly,
     assert.equal(q.footer.innerHTML.includes('50 ₽'),variant==='week');
     assert.equal(q.footer.innerHTML.includes('200 ₽</strong> за месяц'),variant==='month');
     assert.match(q.footer.innerHTML,/Оплатить 200 ₽/);
-    const second=form({prices:data,live:true,nearby:[6,7]},true,{...context,crypto:{getRandomValues:()=>[255-roll]}});
+    const second=form({prices:data,live:true,nearby:[6,7]},true,context);
     second.next(7);
     assert.ok(second.footer.innerHTML.includes('data-variant="'+variant+'"'));
     assert.doesNotMatch(second.body.innerHTML,/<details|Вернитесь|вернитесь|пример из меню/);
