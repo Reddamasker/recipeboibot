@@ -487,7 +487,7 @@
     ui.menuExtras=extras;
     const apiOptions={
       library:{recipes:state.recipes,catalog:c.catalog,metadata:ui.workspace.recipeCards||{},entries,dates:dayList().map(dateKey)},
-      image:safeImage,lookup:lookupProduct,canPlan:c.canPlan,
+      image:safeImage,lookup:lookupProduct,canPlan:c.canPlan,priceRub:c.priceRub,
       context:value=>{ui.weekContext=value;},
       openCard:(detail,week)=>showReferenceCard({...detail.recipe},{catalogId:detail.catalogId,week:{...week,servings:detail.n,i:detail.i,j:detail.j}}),
       opening:!root.querySelector('.um[data-page="'+page+'"]'),page,week:c.week,slot:c.slot,trip:ui.trip,settings:c.settings,value:c.value,save:c.save,

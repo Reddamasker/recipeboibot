@@ -62,7 +62,7 @@ test('week edits are private, versioned and isolated from real access and from p
   await send(null,null,401);
   const personal=platform==='max';
   const scope=personal?'personal':'demo';
-  assert.deepEqual(await send(a),{access:null,scope,prices:null,weeks:[]});
+  assert.deepEqual(await send(a),{access:null,scope,prices:null,weeks:[],...(personal?{priceRub:200}:{})});
   const state=FamilyMenuEngine.fresh(),week=Date.UTC(2026,11,21);
   const value={state,week,checked:['0-1-m-1'],adults:2,kids:1};
   const command={version:0,scope,value};

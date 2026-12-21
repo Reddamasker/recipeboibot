@@ -1,6 +1,7 @@
 import { enqueueImport, changeImport } from './import-queue.js';
 import { productContext } from './product-context.js';
 import { readFamilyPrices } from './family-prices.js';
+import { familyPriceRub } from './family-order-pricing.js';
 import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyOrder, familyCheckoutMode } from './family-checkout.js';
 import { familyBridgePath, maxMenuPrices, receiveFamilyBridge } from './family-max-bridge.js';
 import { hasMaxFamilyAccess, resolveMaxFamily } from './max-family-access.js';
@@ -288,7 +289,8 @@ async function api(request, response, url) {
     const canReadCatalog=scope!=='personal' && getSubscriptionAccess(user.id).active;
     if(request.method==='GET'){
       const prices=max ? (remote?remote.prices:await maxMenuPrices()) : await menuPrices();
-      return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
+      return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),
+        ...(scope==='personal'?{priceRub:familyPriceRub}:{}),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
     }
     try { return json(response,200,menuWeeks.save(user.id,scope,input,canReadCatalog)); }
     catch(error) {

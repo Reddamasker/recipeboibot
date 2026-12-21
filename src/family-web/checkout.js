@@ -6,7 +6,7 @@
   const local=familyPageMode==='preview' && location.hostname==='127.0.0.1' && location.protocol==='http:';
   const sandbox=familyPageMode==='test' && location.origin==='https://recipeboibot-test.89-223-123-75.sslip.io';
   const offline=familyPageMode==='offline' && location.protocol==='file:';
-  const validOrder=(o,id)=>o && o.id===id && uuid.test(id) && o.mode===familyPageMode && o.priceRub===349 &&
+  const validOrder=(o,id)=>o && o.id===id && uuid.test(id) && o.mode===familyPageMode && [200,349].includes(o.priceRub) &&
     (o.platform===undefined||o.platform==='telegram'||o.platform==='max') && (live||local||sandbox);
   const base='/api/family-menu/', prefix='fw-checkout:';
   const track=name=>window.familyTrack?.(name);
@@ -45,7 +45,7 @@
   }
   pay.addEventListener('cancel',e=>{e.preventDefault();close();});
   const back=['Вернуться на сайт',close];
-  const cashbox=params=>startFamilyCashbox(params,{live,request,panel,pay,back,resume,track,validOrder});
+  const cashbox=(params,priceRub)=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder});
   function fail(id) {
     track('status_error');
     track('error');
@@ -93,12 +93,12 @@
         detail('failed_return');
         track('cancel');
         panel('Оплата не завершена','Меню пока не передано в бот. Если деньги списались, проверьте статус. Повторно платить не нужно.',
-          [['Вернуться к оплате',()=>{detail('retry_pay');return local?resume(id,false,true):cashbox(params);}],['Проверить статус',()=>resume(id)],back]);
+          [['Вернуться к оплате · '+result.priceRub+' ₽',()=>{detail('retry_pay');return local?resume(id,false,true):cashbox(params,result.priceRub);}],['Проверить статус',()=>resume(id)],back]);
         detail('ask',pay.querySelector('.inside'));
         return;
       }
       if(result.status==='pending'&&simulate&&local&&result.mode==='preview'){
-        panel('Тестовая оплата','Семейное меню на 30 дней — 349 ₽. Это локальная имитация платежа. Данные карты не нужны, деньги не спишутся.',
+        panel('Тестовая оплата','Семейное меню на 30 дней — '+result.priceRub+' ₽. Это локальная имитация платежа. Данные карты не нужны, деньги не спишутся.',
           [['Подтвердить тестовый платёж',async()=>{
             try{await request('/preview/family-pay',params);if(generation===run)await resume(id);}
             catch{fail(id);}
@@ -145,10 +145,10 @@
           if(live)try{priceReceipt=window.familyPriceReceipt?.();}catch{}
           if(live)try{edition=window.familyLinkEdition?.();orderClick=window.familyOrderSource?.();measurement=window.familyFunnel?.client();}catch{}
           stage='checkout_network';
-          const order=await request(base+'checkout',{...data,basketCost,checkoutKey:key,
+          const order=await request(base+'checkout',{...data,offerRub:200,basketCost,checkoutKey:key,
             ...(live?{checkoutMode:'live',orderClick,edition,measurement,priceReceipt}:{})});
           stage='checkout_invalid';
-          if(!validOrder(order,order?.id)||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
+          if(!validOrder(order,order?.id)||order.priceRub!==200||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
           detail('created');
           stage='storage_error';
           sessionStorage.setItem(prefix+order.id,key);
@@ -157,7 +157,7 @@
           stage='checkout_invalid';
           if((live||sandbox)&&order.status==='pending') {
             if(order.paymentUrl!==location.origin+'/payment/start/'+order.id)throw Error('Неверный адрес кассы');
-            setTimeout(()=>cashbox({id:order.id,checkoutKey:key}),0);
+            setTimeout(()=>cashbox({id:order.id,checkoutKey:key},order.priceRub),0);
             return;
           }
           if(!local&&order.status==='pending')throw Error('Нет кассы');

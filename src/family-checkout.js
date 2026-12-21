@@ -3,6 +3,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { db } from './db.js';
+import {familyPriceKopeks as PRICE, supportedAmounts, migrateFamilyOrderPrices} from './family-order-pricing.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
 import { familyBridgeConfigured, familyMaxBot } from './family-max-bridge.js';
 import { linkOrderClick, linkFunnelClient } from './family-web/order-clicks.mjs';
@@ -19,7 +20,6 @@ const TEST_ORIGIN = 'https://recipeboibot-test.89-223-123-75.sslip.io';
 const TEST_BOT = 'recipeboi_test_bot';
 const LIVE_ORIGIN = 'https://dishfinder.ru';
 const LIVE_BOT = 'Recipeboibot';
-const PRICE = 34900;
 const DAY = 86_400_000;
 const CLAIM_TTL = 15 * 60_000;
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -53,7 +53,7 @@ if (enabled) db.exec(`CREATE TABLE IF NOT EXISTS family_web_orders (
   mode TEXT NOT NULL CHECK(mode IN (${live ? "'live'" : "'test','preview'"})),
   browser_hash TEXT NOT NULL UNIQUE,
   payload_json TEXT,
-  amount_kopeks INTEGER NOT NULL CHECK(amount_kopeks = ${PRICE}),
+  amount_kopeks INTEGER NOT NULL CHECK(amount_kopeks IN (${supportedAmounts})),
   consent_version TEXT NOT NULL,
   consent_text TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS family_web_max_orders (
   internal INTEGER NOT NULL DEFAULT 0 CHECK(internal IN (0,1))
 );
 CREATE INDEX IF NOT EXISTS family_web_max_owner ON family_web_max_orders(owner_hash);`);
+
+if (enabled) migrateFamilyOrderPrices(db);
 
 if (live) {
   setupFamilyAttribution(db);
@@ -124,7 +126,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -138,7 +140,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       !data || Buffer.byteLength(data) > (payload.bundle?.version===1 ? 65536 : 8192)) throw error('Проверьте параметры семейного меню');
   return transaction(() => {
     let order = db.prepare('SELECT * FROM family_web_orders WHERE browser_hash=?').get(hash);
-    if (order && (order.mode !== mode || order.payload_json !== data || expired(order, at) ||
+    if (order && (order.mode !== mode || (offerRub!==undefined && order.amount_kopeks!==offerRub*100) || order.payload_json !== data || expired(order, at) ||
         isMaxOrder(order)!==(platform==='max'))) {
       throw error('Для нового меню начните новый заказ', 409);
     }
@@ -153,9 +155,9 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261218-v2':'family-test-20261218-v1',
-          live ? 'Принимаю условия доступа и публичную оферту. 349 ₽ за 30 дней, без автопродления.'
-            : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 349 ₽, тестовая оплата без списания и автопродления.',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,live?'family-live-20261221-v3':'family-test-20261221-v2',
+          live ? 'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления.'
+            : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 200 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());
       if (platform==='max') db.prepare('INSERT INTO family_web_max_orders(order_id) VALUES(?)').run(id);
       if (live) {
@@ -194,12 +196,13 @@ export function familyPaymentOrder(id, at = new Date()) {
   const row = db.prepare('SELECT * FROM family_web_orders WHERE id=? AND mode=?').get(id,mode);
   if (!row) return null;
   if (row.paid_at || expired(row, at)) throw error('Ссылка на оплату недоступна', 410);
-  return { id:row.id, inv_id:row.inv_id, amount_kopeks:PRICE, kind:'family', is_test:live?0:1, auto_renew:0 };
+  return { id:row.id, inv_id:row.inv_id, amount_kopeks:row.amount_kopeks, kind:'family', is_test:live?0:1, auto_renew:0 };
 }
 
-function markPaid(invId, mode, evidence, at) {
-  const row = db.prepare('SELECT paid_at,payload_json FROM family_web_orders WHERE inv_id=? AND mode=?').get(invId,mode);
+function markPaid(invId, mode, evidence, at, amount) {
+  const row = db.prepare('SELECT paid_at,payload_json,amount_kopeks FROM family_web_orders WHERE inv_id=? AND mode=?').get(invId,mode);
   if (!row) throw error('Заказ не найден');
+  if (row.amount_kopeks !== amount) throw error('Неверная сумма семейной оплаты');
   if (row.paid_at) return;
   if (!row.payload_json) throw error('Срок заказа истёк', 410);
   db.prepare(`UPDATE family_web_orders SET paid_at=?,confirmation_hash=?,expires_at=?
@@ -210,11 +213,11 @@ function markPaid(invId, mode, evidence, at) {
 // Called by billing.js only after its ResultURL password or JWS certificate check.
 export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws}, at = new Date()) {
   const mode=familyCheckoutMode();
-  if ((mode !== 'test' && mode !== 'live') || amount !== PRICE ||
+  if ((mode !== 'test' && mode !== 'live') || !Number.isSafeInteger(amount) ||
       !Number.isSafeInteger(invId) || invId < invoiceFloor || invId >= invoiceCeiling ||
       (jws !== true && contour !== (live ? 'production' : 'test')) ||
       !/^[0-9a-f]{64}$/.test(signatureHash)) throw error('Неверное подтверждение семейной оплаты');
-  transaction(() => markPaid(invId, mode, signatureHash, at));
+  transaction(() => markPaid(invId, mode, signatureHash, at, amount));
   return 'OK'+invId;
 }
 
@@ -223,7 +226,7 @@ export function confirmFamilyPreview(id, checkoutKey, at = new Date()) {
   transaction(() => {
     const row = browserOrder(id, checkoutKey);
     if (expired(row, at)) throw error('Срок заказа истёк', 410);
-    markPaid(row.inv_id, 'preview', 'local-preview', at);
+    markPaid(row.inv_id, 'preview', 'local-preview', at, row.amount_kopeks);
   });
   return familyCheckoutStatus(id,checkoutKey,at);
 }

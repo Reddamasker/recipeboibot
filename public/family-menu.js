@@ -368,7 +368,7 @@
       if(unified)return '';
       if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>';
       return st.shops.length>=2 && chosenBaskets().every(b=>!b.missing && !b.empty && b.required>0)
-        ? button('offer','<span><strong>Семейный доступ</strong><small>349 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
+        ? button('offer','<span><strong>Семейный доступ</strong><small>200 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
     function daysMarkup(dates,shares){
       return dates.map((date,index)=>{
@@ -560,10 +560,10 @@
     }
     function offer() {
       if(unified?.canPlan===false)return question('Семейное меню на 30 дней','Выбери магазины, состав семьи и бюджет. На сайте можно бесплатно рассчитать стоимость продуктов.')+
-        '<p class="fm-info">Готовое меню с рецептами, заменами и списком покупок стоит 349 ₽ за 30 дней. Платёж разовый.</p>'+
+        '<p class="fm-info">Готовое меню с рецептами, заменами и списком покупок'+(Number.isSafeInteger(unified.priceRub)?' стоит '+unified.priceRub+' ₽ за 30 дней':' доступно на 30 дней')+'. Платёж разовый.</p>'+
         button('calculate','Рассчитать на сайте','fm-primary')+
         '<p class="fm-fine">Если меню уже оплачено, открой ссылку со страницы заказа в выбранном аккаунте. Свои блюда и заметки можно добавлять в календарь без семейного доступа.</p>';
-      return cover() + question('349 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
+      return cover() + question('200 ₽ за семью в месяц', 'Предварительные условия. Стоимость продуктов оплачивается отдельно в магазине.') +
         `<ul class="fm-benefits">${['Меню на каждую неделю для всей семьи','Рецепты с порциями и заменами блюд','Список покупок по отделам магазина','Расчёт стоимости с учётом домашних запасов'].map(s=>`<li>${ico('check')}${s}</li>`).join('')}</ul>
         <p class="fm-info">Сейчас это демонстрация. Подключить подписку и оплатить её пока нельзя.</p>`;
     }

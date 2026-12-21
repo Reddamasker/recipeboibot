@@ -92,6 +92,7 @@
       load(){return pending||=read();},
       get access(){return loaded?.access;},
       get canPlan(){return loaded?.scope==='demo'||!!loaded?.access;},
+      get priceRub(){return loaded?.priceRub;},
       get catalog(){return loaded?.catalog||[];},
       get prices(){return prices;},
       get first(){return first;},

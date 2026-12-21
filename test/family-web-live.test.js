@@ -53,7 +53,7 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.match(terms.text,/Ответ добровольный/);
   assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='family_test_widget'").get().n,0);
   const [markup,script]=page.text.split('<script>');
-  assert.ok(markup.includes('349 ₽ за 30 дней'));
+  assert.ok(markup.includes('200 ₽ за 30 дней'));
   assert.ok(!/тестов|без списания|\{\{/i.test(markup));
   const inline=script.split('</script>')[0];
   assert.doesNotThrow(()=>new Script(inline));
@@ -79,9 +79,10 @@ test('anonymous step reports require the public origin and reject extra paramete
 test('live site requires a same-origin checkout, explicit live mode and consent before issuing the local form',async()=>{
   const endpoint='/api/family-menu/checkout',catalog=(await route('/api/family-menu/catalog')).data;
   const engine=FamilyMenuEngine.withPrices(catalog),state=engine.generate(engine.fresh());
-  const order={state,adults:2,kids:1,consent:true,checkoutKey:randomBytes(32).toString('hex'),basketCost:engine.basket(state).cost};
+  const order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutKey:randomBytes(32).toString('hex'),basketCost:engine.basket(state).cost};
   assert.equal((await route(endpoint,order)).status,400);
   order.checkoutMode='live';
+  for(const offerRub of [undefined,349,50,1])assert.equal((await route(endpoint,{...order,offerRub})).status,400);
   assert.equal((await route(endpoint,order,{origin:'https://other.invalid'})).status,403);
   assert.equal((await route(endpoint,{...order,consent:false})).status,400);
   const response=await route(endpoint,order);
@@ -92,14 +93,14 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
     assert.equal((await route('/api/family-menu/status',{id:response.data.id,checkoutKey:order.checkoutKey})).status,200);
   } finally { writeFileSync(path.join(directory,'family-sales.ready'),'isolated'); }
   assert.equal(response.data.mode,'live');
-  assert.equal(response.data.priceRub,349);
+  assert.equal(response.data.priceRub,200);
   assert.equal(response.data.status,'pending');
   assert.equal(response.data.paymentUrl,origin+'/payment/start/'+response.data.id);
   assert.equal((await route(endpoint,order)).data.id,response.data.id);
   const params={id:response.data.id,checkoutKey:order.checkoutKey};
   const widget='/api/family-menu/widget',event=widget+'-event';
   const fields=(await route(widget,params)).data;
-  assert.equal(fields.OutSum,'349.00');
+  assert.equal(fields.OutSum,'200.00');
   assert.equal(fields.Shp_contour,'production');
   assert.match(fields.InvId,/^8\d{11}$/);
   assert.ok(!('IsTest' in fields)&&!('Recurring' in fields)&&!('PaymentMethods' in fields));
@@ -131,16 +132,17 @@ test('live site requires a same-origin checkout, explicit live mode and consent 
 test('only visible family offers enter the split, isolated from the visit, retries and later payments',async()=>{
   const {familyLinkReport}=await import('../src/family-link-stats.js');
   const {purgeFamilyPriceTest}=await import('../src/family-price-experiment.js');
-  const receipt=randomUUID(),signal={receipt,edition:'list',scenario:'single',variant:'week',action:'price_seen',attempt:1};
+  const receipt=randomUUID(),signal={receipt,offerRub:200,edition:'list',scenario:'single',variant:'week',action:'price_seen',attempt:1};
   const post=e=>route('/api/family-menu/events',e);
   for(const extra of [{visit:randomUUID()},{receipt:'bad'},{scenario:'custom'},{variant:'free'},{edition:'bad'},{attempt:0}])
     assert.equal((await post({...signal,...extra})).status,400);
   const time=Date.now();
+  await post({...signal,receipt:randomUUID(),offerRub:undefined});
   const report=(at=time+60000)=>familyLinkReport(db,'run',at).priceTest.rows;
   const catalog=(await route('/api/family-menu/catalog')).data,planner=FamilySavings(catalog);
   const request={...planner.engine.fresh(),store:6,shops:[6]},r=planner.calculate(request);
   const state={...r.weeks[0].plan,shops:[6]},quote=planner.quote(r);
-  const order={state,adults:2,kids:1,consent:true,checkoutMode:'live',comparison:1,quote,
+  const order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',comparison:1,quote,
     priceReceipt:receipt,checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
   const create=async data=>(await route('/api/family-menu/checkout',data)).data.id;
   const id=await create(order);
@@ -151,7 +153,7 @@ test('only visible family offers enter the split, isolated from the visit, retri
   assert.equal((await post(signal)).status,200);
   assert.equal((await post({...signal,attempt:2,variant:'month',scenario:'flat'})).status,200);
   assert.deepEqual({...report()[0]},{edition:'list',scenario:'single',variant:'week',seen:1,intent:1,ordered:1,paid:0,claimed:0,mature:0,paid7:0});
-  assert.equal(db.prepare('SELECT amount_kopeks FROM family_web_orders WHERE id=?').get(id).amount_kopeks,34900);
+  assert.equal(db.prepare('SELECT amount_kopeks FROM family_web_orders WHERE id=?').get(id).amount_kopeks,20000);
   db.prepare('UPDATE family_web_orders SET paid_at=created_at,claimed_at=created_at WHERE id=?').run(id);
   db.prepare('INSERT INTO family_web_max_orders VALUES(?,?,0)').run(id,'anonymous-max-price');
   assert.equal(report()[0].paid,1);
@@ -207,7 +209,7 @@ test('a consented click is linked exactly once, stays separate from the menu, an
     yclid:'111000111000111000111',campaign_id:'123456789',ad_id:'1844674407370955161'};
   const accept={visit,version:'family-ads-20261218-v1',allow:true,click};
   const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
-  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',
     checkoutKey:randomBytes(32).toString('hex'),basketCost:E.basket(state).cost};
   const raw=await route(pay,{...order,adVisit:visit});
   assert.equal(raw.status,200);
@@ -229,7 +231,7 @@ test('a consented click is linked exactly once, stays separate from the menu, an
   const row=db.prepare('SELECT a.*,o.payload_json,o.consent_version AS terms FROM family_web_attribution a JOIN family_order_attribution l USING(visit) JOIN family_web_orders o ON o.id=l.order_id WHERE o.id=?').get(response.data.id);
   assert.equal(row.yclid,click.yclid);
   assert.equal(row.ad_id,click.ad_id);
-  assert.equal(row.terms,'family-live-20261218-v2');
+  assert.equal(row.terms,'family-live-20261221-v3');
   assert.doesNotMatch(row.payload_json+JSON.stringify(response),/yclid|adVisit|campaign_id|1844674407370955161/);
   const revoke={visit,version:accept.version,allow:false};
   assert.equal((await route(url,revoke)).status,200);
@@ -253,7 +255,7 @@ test('anonymous link totals are separate from ad consent and survive retries wit
   await route(post,{...event,visit:randomUUID(),edition:undefined});
   await route(post,{...event,visit:randomUUID(),edition:'campaign'});
   const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
-  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',
     checkoutKey:randomBytes(32).toString('hex'),basketCost:E.basket(state).cost,edition:'budget'};
   const pay='/api/family-menu/checkout',id=(await route(pay,order)).data.id;
   assert.equal((await route(pay,{...order,edition:'list'})).data.id,id);
@@ -271,7 +273,7 @@ test('anonymous link totals are separate from ad consent and survive retries wit
   assert.equal(db.prepare('SELECT COUNT(*) n FROM family_link_days').get().n,7);
   assert.deepEqual(db.prepare('PRAGMA table_info(family_link_days)').all().map(row=>row.name),['day','edition','action','n']);
   db.prepare('UPDATE family_web_orders SET paid_at=created_at WHERE id=?').run(id);
-  assert.equal(read().byEdition.budget.kopecks,34900);
+  assert.equal(read().byEdition.budget.kopecks,20000);
   assert.equal(read().byEdition.budget.paid,1);
   assert.equal(read().byEdition.budget.claimed,0);
   db.prepare('INSERT INTO family_web_max_orders VALUES(?,?,0)').run(id,'anonymous-max');
@@ -310,7 +312,7 @@ test('family campaign report requires owner login, never calls MAX or reports un
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 });
 const source=readFileSync(new URL('../src/family-web/checkout.js',import.meta.url),'utf8');
-const runBrowser=async({platform='telegram',status='paid',mode='live',base=origin,link,missing=false}={})=>{
+const runBrowser=async({priceRub=200,platform='telegram',status='paid',mode='live',base=origin,link,missing=false}={})=>{
   const id=randomUUID(),key=randomBytes(32).toString('hex'),requests=[],links=[],nodes={},actions=[];
   const element=selector=>nodes[selector]??={addEventListener(){},showModal(){this.open=true;},replaceChildren(){actions.length=0;},append(el){actions.push(el);}};
   const expected=platform==='max'?'https://max.ru/id500912857935_bot':'https://t.me/Recipeboibot';
@@ -322,7 +324,7 @@ const runBrowser=async({platform='telegram',status='paid',mode='live',base=origi
     sessionStorage:{getItem:k=>missing?null:k==='fw-checkout:latest'?id:key},
     fetch:async(url,options)=>{
       requests.push([url,options]);
-      return {ok:true,json:async()=>({mode,id,priceRub:349,platform,status,botUrl})};
+      return {ok:true,json:async()=>({mode,id,priceRub,platform,status,botUrl})};
     },setTimeout:fn=>fn()
   };
   runInNewContext(source,ctx);
@@ -331,6 +333,8 @@ const runBrowser=async({platform='telegram',status='paid',mode='live',base=origi
 };
 test('only authenticated live order status can open the selected production bot or restore access',async()=>{
   for(const platform of ['telegram','max']){
+    const legacy=await runBrowser({platform,priceRub:349});
+    assert.deepEqual(legacy.links,[legacy.botUrl]);
     const paid=await runBrowser({platform});
     assert.deepEqual(paid.links,[paid.botUrl]);
     assert.equal(paid.requests[0][0],'/api/family-menu/status');
@@ -341,7 +345,7 @@ test('only authenticated live order status can open the selected production bot 
     await claimed.actions[0].click();
     assert.deepEqual(claimed.links,[claimed.botUrl]);
   }
-  for(const options of [{mode:'test'},{missing:true},{base:'https://other.invalid'},
+  for(const options of [{priceRub:50},{mode:'test'},{missing:true},{base:'https://other.invalid'},
     {link:'https://t.me/recipeboi_test_bot?start=fm_'+'x'.repeat(43)},
     {link:'https://t.me/Recipeboibot?start=fm_'+'x'.repeat(43)},
     {link:'https://max.ru/id500912857935_bot?start=fl_'+'x'.repeat(43)}]){
@@ -358,14 +362,14 @@ test('a live comparison is rebuilt on the server, not trusted from the anonymous
   const report=planner.calculate(config);
   const quote=planner.quote(report);
   const state={...report.weeks[0].plan,shops:[6,7]};
-  const body={state,comparison:1,quote,adults:2,kids:1,consent:true,checkoutMode:'live',checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
+  const body={state,comparison:1,quote,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
   const url='/api/family-menu/checkout';
   const altered=structuredClone(body);altered.quote[2][1]++;
   for(const invalid of [altered,{...body,basketCost:body.basketCost+1},{...body,quote:[]},{...body,consent:false},{...body,state:{...state,shops:[7,6]}}]){
     assert.equal((await route(url,invalid)).status,400);
   }
   const created=await route(url,{...body,bundle:{weeks:['untrusted']}});
-  assert.equal(created.status,200);assert.equal(created.data.priceRub,349);
+  assert.equal(created.status,200);assert.equal(created.data.priceRub,200);
   assert.equal(created.data.status,'pending');
   assert.equal(created.data.paymentUrl,origin+'/payment/start/'+created.data.id);
   assert(!created.data.payload&&!created.data.bundle);
@@ -379,7 +383,7 @@ test('checkout binds a fresh click without a visit, reports only totals and resp
   const {familyLinkReport}=await import('../src/family-link-stats.js');
   const {expireOrderClicks,orderClickBasis}=await import('../src/family-web/order-clicks.mjs');
   const catalog=(await route('/api/family-menu/catalog')).data,E=FamilyMenuEngine.withPrices(catalog);
-  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,checkoutMode:'live',
+  const state=E.generate(E.fresh()),order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',
     checkoutKey:randomBytes(32).toString('hex'),edition:'budget',basketCost:E.basket(state).cost};
   const link={key:randomUUID(),yclid:'999000111000111000111',campaign_id:'717740041',ad_id:'1930174373516323420'};
   const pay='/api/family-menu/checkout',off='/api/family-menu/attribution';
@@ -437,7 +441,7 @@ test('funnel links only a granted browser, deduplicates checkout, and withdrawal
   for(const invalid of [{key:'x'},{state:'paid'},{edition:'not-ad'},{entry:'other'},{client:'123'},{version:'stale'}])
     assert.equal((await post(invalid)).status,400);
   const E=FamilyMenuEngine.withPrices((await route('/api/family-menu/catalog')).data),state=E.generate(E.fresh());
-  const order={state,adults:2,kids:1,consent:true,checkoutMode:'live',edition:'budget',basketCost:E.basket(state).cost};
+  const order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',edition:'budget',basketCost:E.basket(state).cost};
   const measurement={key:grant.key,client:'10023456789012345678'};
   const create=(changes={})=>route(pay,{...order,measurement,checkoutKey:randomBytes(32).toString('hex'),...changes});
   const read=id=>db.prepare('SELECT * FROM family_order_clients WHERE order_id=?').get(id);

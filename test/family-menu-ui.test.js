@@ -65,14 +65,14 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
 
 test('production calendars keep personal entries and groceries, family setup requires access',()=>{
   for(const platform of ['telegram','max']){
-    const unified={page:'week',canPlan:false,week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
+    const unified={page:'week',canPlan:false,priceRub:200,week:Date.UTC(2026,11,21),count:1,drawn(){},share(){},
       day:()=>'<p>Своя запись</p>',extra:()=>'<p>Свои покупки</p>',save(){assert.fail('unpaid generation');}};
     const a=ui({platform,unified});
     assert.match(a.main.innerHTML,/Своя запись/);
     a.click('groceries');
     assert.match(a.main.innerHTML,/Свои покупки/);
     a.click('back');a.click('edit');
-    assert.match(a.main.innerHTML,/349 ₽ за 30 дней/);
+    assert.match(a.main.innerHTML,/200 ₽ за 30 дней/);
     assert.doesNotMatch(a.main.innerHTML,/демонстрация|data-fm="next"/);
     assert.deepEqual(a.events.slice(-2),[['offer','started'],['offer','visible']]);
     a.destroy();
@@ -252,7 +252,7 @@ test('swaps affect both baskets, undo restores the week and checks stay scoped b
   const key=a.main.innerHTML.match(/data-fm="check" data-key="([^"]+)"/)[1];
   a.click('check',{key});assert.deepEqual(a.read().checked,[key]);
   a.click('store',{i:'1'});assert.doesNotMatch(a.main.innerHTML,/data-fm="check" data-key="[^"]+" aria-pressed="true"/);
-  a.click('store',{i:'0'});a.click('offer');assert.match(a.main.innerHTML,/349 ₽/);
+  a.click('store',{i:'0'});a.click('offer');assert.match(a.main.innerHTML,/200 ₽/);
   assert.doesNotMatch(a.main.innerHTML,/data-fm="(checkout|pay)"/);
   a.back.fn();assert.equal(a.main.dataset.page,'groceries');a.destroy();
   assert.equal(a.back.visible,false);assert.equal(a.back.fn,null);

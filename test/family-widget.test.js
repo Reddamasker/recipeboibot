@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 
 const script=readFileSync(new URL('../src/family-web/cashbox.js',import.meta.url),'utf8');
 
-async function attempt({broken=false,hidden=false,internal=false,live=false,changes={},paid=false}={}){
+async function attempt({broken=false,hidden=false,internal=false,priceRub=200,live=false,changes={},paid=false}={}){
   const events=[],listeners={},frame={isConnected:true,remove(){this.isConnected=false;},getBoundingClientRect:()=>({height:600})};
   const page={clock:0,events,panels:[],listeners,resumed:0};
   const pay={open:true,close(){this.open=false;},querySelectorAll:()=>Array.from({length:10},()=>({isConnected:true}))};
@@ -22,9 +22,9 @@ async function attempt({broken=false,hidden=false,internal=false,live=false,chan
   ctx.window=ctx;
   runInNewContext(script,ctx);
   await ctx.startFamilyCashbox({id:randomUUID(),checkoutKey:'a'.repeat(64)},{
-    live,request:async path=>path.endsWith('status')?{status:paid?'paid':'pending'}:{
+    live,priceRub,request:async path=>path.endsWith('status')?{status:paid?'paid':'pending'}:{
       ...(live?{Shp_contour:'production',InvId:'800000000001'}:{IsTest:'1',Shp_contour:'test',InvId:'900000000001'}),
-      OutSum:'349.00',...changes},
+      OutSum:'200.00',...changes},
     panel:(title,desc,buttons)=>{pay.open=true;page.panels.push({title,buttons});},
     pay,back:['Назад',()=>{}],resume:()=>page.resumed++,track:()=>{},validOrder:()=>true});
   return page;
@@ -36,6 +36,9 @@ test('live widget checks the signed order shape and skips the question after ser
     assert.equal(invalid.complete,undefined);
     assert.equal(invalid.events.at(-1).value,'fields');
   }
+  assert.equal((await attempt({live:true,changes:{OutSum:'349.00'}})).complete,undefined);
+  assert.equal((await attempt({live:true,priceRub:349})).complete,undefined);
+  assert.equal(typeof (await attempt({live:true,priceRub:349,changes:{OutSum:'349.00'}})).complete,'function');
   const paid=await attempt({live:true,paid:true});
   await paid.complete({status:'close',paymentStarted:true});
   assert.equal(paid.resumed,1);
