@@ -192,6 +192,7 @@ export function getBillingOffer(userId, at = new Date()) {
     active: access.active,
     accessSource: access.source,
     ...(access.familyExpiresAt ? {familyExpiresAt:access.familyExpiresAt} : {}),
+    ...(access.ownerGrant ? {ownerGrant:true} : {}),
     firstRecipe: getFirstRecipeStatus(userId),
     pendingFirstRecipe:getPendingFirstRecipe(userId),
     unlockedFirstRecipe,

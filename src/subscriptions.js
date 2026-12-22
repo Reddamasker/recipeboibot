@@ -2,6 +2,7 @@ import { db, getRecipe, saveRecipeSuggestion } from './db.js';
 import {selectionRecord,selectionMetadata,stageSelection,unlockSelection,redactRecipeData} from './first-recipe-selection.js';
 import { config } from './config.js';
 import { familyCheckoutMode } from './family-checkout-mode.js';
+import { ownerMenuGrant } from './owner-menu.js';
 import { familyBridgeConfigured, familyMaxClient } from './family-max-bridge.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -245,30 +246,38 @@ export function monthAfter(timestamp) {
 
 // Read the actual grant instead of copying a family purchase into a recurring
 // subscription. MAX persists the expiry only after verifying the signed reply.
-export function familyAccessUntil(userId, at = new Date()) {
+function familyEntitlement(userId, at) {
   if (!userId) return null;
   const now = at.toISOString();
   if (config.botPlatform === 'max') {
     // Test checkouts can preview menus in MAX, never unlock paid imports there.
     if (!familyMaxClient() || !familyBridgeConfigured(true) || !tableExists('family_live_max_access')) return null;
     return db.prepare('SELECT expires_at FROM family_live_max_access WHERE user_id=? AND expires_at>?')
-      .get(userId,now)?.expires_at ?? null;
+      .get(userId,now) ?? null;
   }
   const mode = familyCheckoutMode();
   if (!mode || !tableExists('family_web_orders')) return null;
-  return db.prepare(`SELECT expires_at FROM family_web_orders
+  const paid = db.prepare(`SELECT expires_at FROM family_web_orders
     WHERE user_id=? AND mode=? AND paid_at<=? AND claimed_at<=? AND expires_at>?
       AND payload_json IS NOT NULL ORDER BY expires_at DESC LIMIT 1`)
-    .get(userId,mode,now,now,now)?.expires_at ?? null;
+    .get(userId,mode,now,now,now);
+  if (paid) return paid;
+  const grant = ownerMenuGrant(userId,at);
+  return grant && {expires_at:grant.expires_at,ownerGrant:true};
+}
+
+export function familyAccessUntil(userId, at = new Date()) {
+  return familyEntitlement(userId,at)?.expires_at ?? null;
 }
 
 export function getSubscriptionAccess(userId, at = new Date()) {
   const personal = getPersonalAccess(userId,at);
-  const family = familyAccessUntil(userId,at);
+  const entitlement = familyEntitlement(userId,at);
+  const family = entitlement?.expires_at;
   if (!family || !(Date.parse(family) > at.getTime())) return personal;
   const expiresAt = personal.active && personal.expiresAt > family ? personal.expiresAt : family;
   return {active:true, plan:personal.plan === 'premium' ? 'premium' : 'subscription',
-    expiresAt, source:'family', familyExpiresAt:family};
+    expiresAt, source:'family', familyExpiresAt:family, ...(entitlement.ownerGrant?{ownerGrant:true}:{})};
 }
 
 // A family checkout must never change the base date of a personal renewal.

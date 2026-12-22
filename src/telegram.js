@@ -1451,7 +1451,7 @@ export async function handleMessage(message, updateId = null) {
     if(!user.is_allowed)allowUser(user.id);
     const url=webAppUrl({view:'family-menu',entry:'family'});
     const end=new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
-    const included = getSubscriptionAccess(user.id).source==='family'
+    const included = access.ownerGrant ? ' Доступ владельца без оплаты.' : getSubscriptionAccess(user.id).source==='family'
       ? ' В стоимость входят импорт рецептов из соцсетей, подбор блюд по продуктам и личная книга рецептов.'
       : '';
     await send(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,

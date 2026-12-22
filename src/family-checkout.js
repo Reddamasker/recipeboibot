@@ -4,6 +4,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { db } from './db.js';
 import { live, enabled, TEST_BOT, familyCheckoutMode } from './family-checkout-mode.js';
+import { ownerMenuGrant } from './owner-menu.js';
 export {familyCheckoutMode};
 import {familyPriceKopeks as PRICE, supportedAmounts, migrateFamilyOrderPrices} from './family-order-pricing.js';
 import { MAX_INVOICE_FLOOR } from './payment-routing.js';
@@ -131,8 +132,10 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
     if (!order) {
       // Retain order evidence, but remove obsolete menus and redemption links.
       db.prepare(`UPDATE family_web_orders SET payload_json=NULL,claim_hash=NULL
-        WHERE payload_json IS NOT NULL AND (expires_at<=? OR (paid_at IS NULL AND created_at<=?))`)
-        .run(at.toISOString(), new Date(at.getTime() - 30 * DAY).toISOString());
+        WHERE payload_json IS NOT NULL AND (expires_at<=? OR (paid_at IS NULL AND created_at<=?))
+        ${live ? `AND NOT EXISTS (SELECT 1 FROM owner_menu_grants g WHERE g.order_id=family_web_orders.id
+          AND g.revoked_at IS NULL AND g.expires_at>?)` : ''}`)
+        .run(at.toISOString(), new Date(at.getTime() - 30 * DAY).toISOString(), ...(live?[at.toISOString()]:[]));
       const id = randomUUID();
       let invId;
       do { invId = randomInt(invoiceFloor, invoiceCeiling); }
@@ -187,7 +190,8 @@ export function familyPaymentOrder(id, at = new Date()) {
   if (mode !== 'test' && mode !== 'live') return null;
   const row = db.prepare('SELECT * FROM family_web_orders WHERE id=? AND mode=?').get(id,mode);
   if (!row) return null;
-  if (row.paid_at || expired(row, at)) throw error('Ссылка на оплату недоступна', 410);
+  if (row.paid_at || expired(row, at) || (live && db.prepare('SELECT 1 FROM owner_menu_grants WHERE order_id=?').get(id)))
+    throw error('Ссылка на оплату недоступна', 410);
   return { ...(row.browser_hash.startsWith('bot:')?{botOrder:true}:{}), id:row.id, inv_id:row.inv_id, amount_kopeks:row.amount_kopeks, kind:'family', is_test:live?0:1, auto_renew:0 };
 }
 
@@ -271,7 +275,9 @@ export function getFamilyAccess(userId, at = new Date()) {
     WHERE mode=? AND user_id=? AND claimed_at IS NOT NULL AND paid_at IS NOT NULL
       AND payload_json IS NOT NULL AND expires_at>? ORDER BY paid_at DESC,inv_id DESC LIMIT 1`)
     .get(mode,userId,at.toISOString());
-  return row ? access(row) : null;
+  if (row) return access(row);
+  const grant=ownerMenuGrant(userId,at,true);
+  return grant ? {...access(grant),ownerGrant:true} : null;
 }
 
 // Separate owner records prevent an ID from another database being treated as

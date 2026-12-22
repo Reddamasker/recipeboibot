@@ -19,7 +19,7 @@ const settings={
   ROBOKASSA_PASSWORD2:'fixture-two', ROBOKASSA_HASH_ALGORITHM:'sha256', PAYMENT_TAX:'none',
   ROBOKASSA_RECURRING_ENABLED:'true', FAMILY_MAX_BRIDGE_KEY:key(), FAMILY_LIVE_MAX_BRIDGE_KEY:key()
 };
-Object.assign(process.env,settings,{DATABASE_PATH:path.join(dir,'live.sqlite')});
+Object.assign(process.env,settings,{DATABASE_PATH:path.join(dir,'live.sqlite'),ANALYTICS_OWNER_ID:'715000987'});
 const {db,upsertTelegramUser}=await import('../src/db.js');
 const {startTrial,getSubscriptionAccess,getPersonalAccess,requireUnexpiredTrial}=await import('../src/subscriptions.js');
 const {getBillingOffer,canUseAutomaticImport,recordBillingExposure}=await import('../src/billing.js');
@@ -28,6 +28,7 @@ const {familyCheckoutMode,familyWebOrigin,createFamilyCheckout,familyPaymentOrde
   confirmFamilyPreview,claimFamilyCheckout,getFamilyAccess,claimMaxFamilyOrder,getMaxFamilyOrder,
   LIVE_FAMILY_INVOICE_FLOOR,FAMILY_INVOICE_FLOOR}=await import('../src/family-checkout.js');
 const {MAX_INVOICE_FLOOR}=await import('../src/payment-routing.js');
+const {grantOwnerMenu}=await import('../src/owner-menu.js');
 await import('../public/family-menu-data.js');
 await import('../public/family-menu-engine.js');
 test.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
@@ -252,4 +253,68 @@ test('bot order binds the authenticated account only on confirmation and cannot 
   assert.equal(getFamilyAccess(alice,later(30)),null);
   assert.equal(read(id).claim_hash,null);
   assert.equal(read(id).claimed_at,read(id).paid_at);
+});
+
+test('one private owner profile can open its exact bot menu for 30 days without a sale or renewal',async()=>{
+  const {activatePrivateTestProfile,deactivatePrivateTestProfile,allowUser}=await import('../src/db.js');
+  const {grantSubscription,familyAccessUntil}=await import('../src/subscriptions.js');
+  const {createServer}=await import('../src/server.js');
+  const {makeTelegramInitData}=await import('../src/security.js');
+  const identity={id:Number(process.env.ANALYTICS_OWNER_ID),first_name:'Owner fixture'};
+  const owner=upsertTelegramUser(identity).id;
+  const profile=activatePrivateTestProfile(identity.id).testUserId;
+  const other=upsertTelegramUser({id:963814}).id;
+  allowUser(profile);
+  const start=new Date(Date.now()-10000), created=new Date(+start-3600000);
+  const end=new Date(+start+30*day), beforeExpiry=new Date(+end-1);
+  grantSubscription(profile,'subscription',new Date(+start+day),created);
+  const previous=getPersonalAccess(profile,start);
+  const order=id=>createFamilyCheckout({...input(),botOwner:{id}},created).id;
+  const id=order(profile), snapshot=read(id), another=order(profile);
+  assert.equal(getFamilyAccess(profile,start),null);
+  for(const wrong of [order(other),order(owner),createFamilyCheckout(input(),created).id,createFamilyCheckout(input('max'),created).id])
+    assert.throws(()=>grantOwnerMenu(wrong,start));
+  assert.throws(()=>grantOwnerMenu(id,new Date(+created+day)));
+  assert.equal(grantOwnerMenu(id,start),end.toISOString());
+  assert.equal(grantOwnerMenu(id,new Date(+start+5000)),end.toISOString());
+  assert.equal(getFamilyAccess(profile,new Date(+start-1)),null);
+  assert.equal(getFamilyAccess(profile,start).id,id);
+  assert.equal(getFamilyAccess(other,start),null);
+  assert.equal(getFamilyAccess(owner,start),null);
+  assert.equal(familyAccessUntil(profile,start),end.toISOString());
+  assert.equal(getBillingOffer(profile,start).ownerGrant,true);
+  assert.equal(getPersonalAccess(profile,start).expiresAt,previous.expiresAt);
+  assert.throws(()=>familyPaymentOrder(id,start),{status:410});
+  assert.ok(familyPaymentOrder(another,start));
+  assert.throws(()=>createPaymentOrder(profile,{},start),{status:409});
+  const server=createServer();
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const headers={authorization:'tma '+makeTelegramInitData(identity,settings.TELEGRAM_BOT_TOKEN)};
+    const api=async(path,method='GET')=>{
+      const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,
+        {method,headers,...(method==='POST'?{body:'{}'}:{})});
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    assert.equal((await api('me')).familyAccess,true);
+    const calendar=await api('workspace/menu-weeks');
+    assert.equal(calendar.scope,id);
+    assert.deepEqual(calendar.access.payload,JSON.parse(snapshot.payload_json));
+    assert.ok(calendar.catalog.length);
+    for (const method of ['GET','POST']) assert.deepEqual(await api('workspace/family-checkout',method),{active:true});
+  } finally { await new Promise(resolve=>server.close(resolve)); }
+  assert.deepEqual(read(id),snapshot);
+  for(const table of ['payment_orders','payment_recurring'])
+    assert.equal(db.prepare('SELECT count(*) n FROM '+table+' WHERE user_id=?').get(profile).n,0);
+  createFamilyCheckout(input(),beforeExpiry);
+  assert.equal(getFamilyAccess(profile,beforeExpiry).id,id);
+  assert.equal(getSubscriptionAccess(profile,beforeExpiry).active,true);
+  assert.equal(getFamilyAccess(profile,end),null);
+  assert.equal(getSubscriptionAccess(profile,end).active,false);
+  deactivatePrivateTestProfile(identity.id);
+  assert.equal(getFamilyAccess(profile,start),null);
+  assert.equal(getSubscriptionAccess(profile,start).ownerGrant,undefined);
+  createFamilyCheckout(input(),end);
+  assert.equal(read(id).payload_json,null);
 });

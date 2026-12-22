@@ -5626,7 +5626,7 @@ function familyAccessPage(payment) {
   root.innerHTML=`${header()}<main class="offer-page paywall">
     <button class="back-link paywall-close" id="offer-back">Закрыть</button>
     <div class="offer-hero"><h1>Семейный доступ активен</h1>
-      <p>До ${until} включены все возможности семейного меню. Платёж разовый, без автопродления.</p></div>
+      <p>До ${until} включены все возможности семейного меню. ${payment.ownerGrant?'Доступ владельца без оплаты.':'Платёж разовый, без автопродления.'}</p></div>
     <ul class="paywall-benefits"><li>Меню, замены блюд и списки покупок</li><li>Импорт рецептов из соцсетей</li>
       <li>Подбор блюд по продуктам</li><li>Личная книга рецептов с поиском</li></ul>
     <button type="button" class="primary accent" id="family-open">Открыть меню</button>${renewal}
