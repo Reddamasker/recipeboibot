@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-paywall-ab-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=family-activity-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><link rel="stylesheet" href="/dashboard-family-usage.css?v=1"><script src="/dashboard-family-usage.js?v=1" defer></script><script src="/dashboard.js?v=family-activity-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -45,6 +45,27 @@
         <div id="family-spend" aria-live="polite"></div>
         <p id="family-coverage"></p>
         <table aria-label="Действия на сайте"><thead><tr><th scope="col">Этап</th><th scope="col" id="family-source">С меткой</th><th scope="col">Весь сайт</th></tr></thead><tbody id="family-steps"></tbody></table>
+        <section id="family-usage" aria-labelledby="usage-heading">
+          <div class="family-heading"><h3 id="usage-heading">После оплаты</h3>
+            <div class="family-filters">
+              <select id="usage-source" aria-label="Источник оплаченного заказа">
+                <option value="all">Сайт и боты</option><option value="site">Весь сайт</option>
+                <option value="tagged">Сайт с рекламной меткой</option><option value="bot">Внутри ботов</option>
+              </select>
+              <select id="usage-platform" aria-label="Где получен доступ">
+                <option value="all">Обе платформы</option><option value="telegram">Telegram</option><option value="max">MAX</option>
+              </select>
+            </div>
+          </div>
+          <p class="panel-note" id="usage-status" role="status"></p>
+          <div id="usage-orders"></div>
+          <div id="usage-pages" class="user-journeys-pagination"></div>
+          <details class="methodology"><summary>Как читать активность</summary>
+            <p>Период сверху задаёт даты создания заказов по Москве. Действия в аккаунте считаем от активации до обновления отчёта, следующего доступа или окончания срока. При выборе объявления остаются только заказы сайта с его меткой.</p>
+            <p>Один сеанс объединяет наблюдаемые действия с перерывами менее 30 минут. Служебные сигналы приложение отправляет и без действий. В сеансы они не входят. Показ дня означает, что часть его меню попала на экран. Чтение, приготовление и фактическую покупку продуктов проверить нельзя.</p>
+            <p>Неделя и название доступны с даты начала детализации для обновлённого приложения. Личные рецепты показаны без названий. Отметки, замены на экране и подтверждённые сервером сохранения учитываются отдельно. При закрытии приложения часть событий может не дойти.</p>
+          </details>
+        </section>
         <details class="methodology" id="family-delivery">
           <summary>Передача расчётов в Метрику</summary>
           <p id="family-delivery-note"></p>

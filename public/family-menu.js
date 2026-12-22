@@ -87,7 +87,7 @@
       if(!detail)return;
       const b=currentBasket();
       const value=b.byEntry?b.byEntry[i+'-'+j]:sharesFor(b)?.[i]?.[j];
-      unified.openCard(detail,{day:fullDays[i],meal:menus[j],price:value,store:st.store,shops:st.shops,
+      unified.openCard(detail,{day:fullDays[i],meal:menus[j],price:value,store:st.store,shops:st.shops,menu:contextFor('recipe'),
         swap:()=>{day=i;meal=j;openSwap();}});
     }
     let page = saved ? 'week' : 'setup', step = 0, day = 0, meal = 0, trip = 0, seed = 0;
@@ -98,7 +98,24 @@
     let editing = null, undo = null, error = '', target = null, beforeDetail = 0, busy = false;
     let planFlow = null, swapFlow = null, storageFailed = false, undoTimer;
     const A = window.FamilyMenuAnalytics;
-    const start = name => A?.start(name);
+    const paidWeek=paid&&unified&&valid(slot,0,3)?slot+1:null;
+    const tracker=paidWeek?A?.watch?.(main,paidWeek):null;
+    function contextFor(name,extra={}){
+      if(!paidWeek)return;
+      const fields={week:paidWeek,...extra};
+      if(['recipe','swap','instructions'].includes(name)){
+        const key=day+'-'+meal;
+        const pick=st.picks?.[key];
+        const dish=pick===undefined?st.plan[day]?.[meal]:
+          typeof pick==='string'&&pick.startsWith('seed:')?pick:'private';
+        if(dish==null)return;
+        Object.assign(fields,{day,meal,dish});
+      }
+      return fields;
+    }
+    const start = (name,extra) => {
+      try{return A?.start(name,contextFor(name,extra));}catch{return null;}
+    };
     const visible = (flow, el) => { if (flow && el) A.visible(flow,el); };
     const closePlan = () => { if (planFlow) A.end(planFlow,'cancelled'); planFlow = null; };
     const closeSwap = () => { if (swapFlow) A.end(swapFlow,'cancelled'); swapFlow = null; };
@@ -728,6 +745,7 @@
           unified.context({store:st.store,shops:st.shops,byEntry:b.byEntry||{},planned,picks:st.picks,counts:st.counts});
         }
         unified.drawn(page,trip);
+        tracker?.draw(page,trip);
       }
         if (page==='budget' && st.shops.length>2) {
           const options = main.querySelector('.fm-store-options');
@@ -874,6 +892,7 @@
         const bounds=row?.getBoundingClientRect?.();
         if (bounds && (bounds.top < 0 || bounds.bottom > window.innerHeight-145)) row.scrollIntoView({block:'center'});
       }
+      if(flow&&typeof flow==='object'&&paidWeek)flow.menu=contextFor('swap');
       visible(flow,row);
     }
     function toggleCalendar(open) {
@@ -916,7 +935,7 @@
           apply((!previous&&draftKey&&restore(draftKey))||originalWeek(slot));
           trip=0;weekScroll=0;day=Math.max(0,st.counts.findIndex(row=>row.some(Boolean)));
           undo=previous?{value:previous,label:'Возвращён первоначальный расчёт'}:null;
-          remember();draw();visible(flow,main.querySelector('.fm-month'));return;
+          remember();draw();if(previous)tracker?.action('restore');visible(flow,main.querySelector('.fm-month'));return;
         }
         case 'back': return back();
         case 'cancel': return cancelSetup();
@@ -989,8 +1008,8 @@
           editing=snapshot();return beginSetup();
         case 'redo': return generate(true);
         case 'recipe': {
-          const flow=start('recipe');
           beforeDetail=window.scrollY; day=Number(el.dataset.day??day); meal=i;
+          const flow=start('recipe');
           if(personal){
             linkedRecipe(day,meal);
             return visible(flow,document.querySelector('.overlay .rc-heading'));
@@ -1026,10 +1045,10 @@
           return;
         }
         case 'confirm': return confirmSwap();
-        case 'undo': if (undo) {const y=window.scrollY;apply(undo.value);undo=null;remember();draw();window.scrollTo(0,y);} return;
+        case 'undo': if (undo) {const y=window.scrollY;apply(undo.value);undo=null;remember();draw();tracker?.action('undo');window.scrollTo(0,y);} return;
         case 'trip': trip=i; break;
         case 'check': {
-          const flow=start('check');
+          const flow=start('check',{trip,checked:!checked.has(key)});
           if (checked.has(key)) checked.delete(key); else checked.add(key);
           remember();draw(false);
           return visible(flow,main.querySelector(`[data-fm="check"][data-key="${key}"]`));
@@ -1088,6 +1107,7 @@
       else draw();
     }else if (saved) draw(); else beginSetup();
     return () => {
+      tracker?.stop();
       page='disposed';
       disposePayment?.();disposePayment=null;
       if(estimateFlow)A?.end(estimateFlow,'cancelled');if(checkoutFlow)A?.end(checkoutFlow,'cancelled');

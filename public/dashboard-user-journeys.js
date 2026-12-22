@@ -46,7 +46,9 @@
     el.append(line('Последний наблюдаемый шаг',label(user.lastStep)),node('p','panel-note',time(user.lastStep?.at)));
     if(user.lastError)el.append(line('Последняя зафиксированная ошибка',`${label(user.lastError)} · ${time(user.lastError.at)}${user.lastStep && user.lastError.at<user.lastStep.at?' · После неё есть более поздние действия; она не обязательно причина остановки.':''}`));
     const outcomes=user.outcomes;
-    el.append(line('Результат',`Сейчас сохранено рецептов: ${outcomes.savedRecipes}; попыток импорта: ${outcomes.imports}; неудачных: ${outcomes.failedImports}. Пробный период: ${outcomes.trialAt?time(outcomes.trialAt):'не активирован'}. Оплата: ${outcomes.paidAt?time(outcomes.paidAt):'не подтверждена'}.`));
+    el.append(line('Результат',`Сейчас сохранено рецептов: ${outcomes.savedRecipes}; попыток импорта: ${outcomes.imports}; неудачных: ${outcomes.failedImports}. Пробный период: ${outcomes.trialAt?time(outcomes.trialAt):'не активирован'}. Оплата личной подписки: ${outcomes.paidAt?time(outcomes.paidAt):'не подтверждена'}.`));
+    const family=node('a','report-back','Семейные заказы и действия после оплаты');
+    family.href='/dashboard?campaign=ya-family-menu-202612#family-usage';el.append(family);
     const detail=node('details','user-journey-timeline'),summary=node('summary','',`Хронология · последние ${user.timeline.length} записей`),list=node('ol');
     for(const step of [...user.timeline].reverse()){const item=node('li');item.append(node('time','',time(step.at)),node('span','',label(step)));list.append(item);}
     detail.append(summary,list);el.append(detail);return el;

@@ -48,6 +48,7 @@
   function actionEvent(flow,outcome){
     const detail={feature:flow.feature,action:flow.action,outcome,flowId:flow.id,durationMs:Math.min(86400000,Math.max(0,Math.round(performance.now()-(flow.started??flow.opened))))};
     if(outcome==='started' && flow.chatRef)detail.chatRef=flow.chatRef;
+    if(outcome==='started' && flow.menu)detail.menu=flow.menu;
     if(outcome==='success'){
       showWorkspaceConfirmation(flow);return;
     }
@@ -1119,7 +1120,7 @@
     element.querySelector('[data-source-link]')?.addEventListener('click',event=>{if(tg?.openLink){event.preventDefault();tg.openLink(recipe.sourceUrl);}});
     const own=async()=>{
       active();if(!catalogId)return recipe;
-      const flow=flowFor('collections.saveCatalog');flow.chatRef=chatRef;flow.inlineConfirmation=true;const result=await mutate(flow,{catalogId});
+      const flow=flowFor('collections.saveCatalog');flow.chatRef=chatRef;flow.menu=week?.menu;flow.inlineConfirmation=true;const result=await mutate(flow,{catalogId});
       if(pickIndex)pickEvent('save'+pickIndex,pickFlow);
       active();confirmCard(flow,'Рецепт сохранён');const saved=await api('/api/recipes/'+encodeURIComponent(result.operation.result.recipeId));active();Object.assign(recipe,saved);catalogId=null;
       element.querySelector('[data-rc="saveRecipe"]')?.remove();
@@ -1184,7 +1185,15 @@
         modal.querySelector('[data-more=photo]').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{await change({},'collections.removePhoto');if(modal.isConnected)unmountModal(modal);}catch(error){const notice=modal.querySelector('[data-card-error]');notice.textContent=error.message;notice.hidden=false;}finally{if(button.isConnected)button.disabled=false;}};
       },
       share:async({button})=>{await own();active();const markup=button.innerHTML;try{await shareRecipe(recipe,button);}finally{if(button.isConnected)button.innerHTML=markup;}},
-      cook:()=>{if(catalogId){closeOverlay();RecipeCooking.open(recipe);}else void cookFromDinnerDetail(recipe);},
+      cook:()=>{
+        const tracker=window.FamilyMenuAnalytics;
+        const flow=week?.menu&&tracker?.start('instructions',week.menu);
+        if(catalogId){closeOverlay();RecipeCooking.open(recipe);}else void cookFromDinnerDetail(recipe);
+        if(flow){
+          const step=document.querySelector('.cook-step');
+          if(step)tracker.visible(flow,step);else tracker.end(flow,'cancelled');
+        }
+      },
       photo:async file=>{const photo=await prepareCardPhoto(file),details=await change(photo,'collections.setPhoto');return details.photo?.dataUrl;},
       nutrition:async()=>{await own();const updated=await api('/api/recipes/'+encodeURIComponent(recipe.id));if(!updated.nutrition)throw new Error('Пока не удалось рассчитать КБЖУ. Повтори попытку позже.');controller.setNutrition(updated.nutrition);},
       ask:async()=>{await own();showRecipeQuestion(recipe);}

@@ -6,13 +6,14 @@
   function send(flow, outcome) {
     try {
       const row = { flowId: flow.id, kind: 'family_' + flow.kind, outcome };
+      if (flow.menu) row.menu=flow.menu;
       if (outcome !== 'started') row.durationMs = Math.max(0, Math.min(86400000, Date.now() - flow.time));
       window.RecipeAnalytics?.event('workspace_interaction', 'other', row);
     } catch { /* The planner remains usable if analytics is unavailable. */ }
   }
-  function start(kind) {
+  function start(kind, menu) {
     if (!kinds.has(kind) || !globalThis.crypto?.randomUUID) return null;
-    const flow = {kind, id: crypto.randomUUID(), time: Date.now(), done: false};
+    const flow = {kind, menu, id: crypto.randomUUID(), time: Date.now(), done: false};
     send(flow, 'started');
     return flow;
   }
@@ -36,5 +37,53 @@
   for (const event of ['scroll', 'resize', 'pageshow', 'transitionend', 'animationend', 'visibilitychange']) {
     window.addEventListener(event, check, {capture: true, passive: true});
   }
-  window.FamilyMenuAnalytics = Object.freeze({start, visible, end});
+  // Re-rendering a checkmark must not count as another visit. Only mark an
+  // exposed day once per week view, including scroll and restored tabs.
+  function watch(main,week){
+    let panel,seen=new Set(),pending=null,frame,hiddenAt,closed=false;
+    const emit=(view,fields={})=>{
+      try{window.RecipeAnalytics?.event('menu_observation','other',{menu:{week,view,...fields}});}catch{}
+    };
+    function scan(){
+      frame=null;
+      if(closed||!main.isConnected||document.visibilityState!=='visible')return;
+      const visible=el=>window.RecipeAnalytics?.visible(el);
+      if(!visible(main))return;
+      if(pending){emit(pending.view,pending.fields);pending=null;}
+      if(panel==='week'){
+        if(!seen.has('week')){seen.add('week');emit('week');}
+        for(const group of main.querySelectorAll('.fm-day-group[data-group]')){
+          const day=Number(group.dataset.group);
+          if(!seen.has(day)&&visible(group)){
+            seen.add(day);emit('day',{day});
+          }
+        }
+      }
+    }
+    function schedule(){if(!closed&&!frame)frame=requestAnimationFrame(scan);}
+    function visibility(){
+      if(document.hidden){hiddenAt=Date.now();return;}
+      if(hiddenAt&&Date.now()-hiddenAt>=30000&&panel){
+        pending={view:'resume',fields:{panel}};seen.clear();
+      }
+      hiddenAt=null;schedule();
+    }
+    const events=['scroll','resize','pageshow','transitionend','animationend'];
+    for(const name of events)window.addEventListener(name,schedule,{capture:true,passive:true});
+    document.addEventListener('visibilitychange',visibility);
+    return {
+      draw(page,trip){
+        if(panel!==page){panel=page;seen.clear();pending=null;}
+        if(page==='groceries'&&!seen.has(trip)){seen.clear();seen.add(trip);pending={view:'trip',fields:{trip}};}
+        schedule();
+      },
+      action(view){pending={view};schedule();},
+      stop(){
+        closed=true;
+        for(const name of events)window.removeEventListener(name,schedule,true);
+        document.removeEventListener('visibilitychange',visibility);
+      }
+    };
+  }
+  window.FamilyMenuAnalytics = Object.freeze({start, visible, end, watch});
 })();

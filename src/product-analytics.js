@@ -14,10 +14,11 @@ import { trialReminderReport } from './trial-reminders.js';
 import { trialDigestReport } from './trial-digest-store.js';
 import { catalogJourney, catalogJourneyPublicEvents, recordCatalogJourneyPublic, catalogJourneyReport, validCatalogJourneyReport } from './catalog-journey-analytics.js';
 import { catalogDetailPublicEvents, catalogDetailEventFields } from './catalog-detail-analytics.js';
+import { menuFields } from './menu-activity.js';
 import { workspaceClientEvents, workspaceEventFields, workspaceSavedFields, workspaceReport, validWorkspaceReport } from './workspace-analytics.js';
 
 // No message text, queries, URLs, credentials, or provider payloads belong here.
-export const clientEvents = ['screen_view', 'step_submit', 'plan_selected', 'checkout_clicked', 'provider_opened', 'client_error', 'request_started', 'request_visible', 'request_preview_visible', 'telemetry_health', 'telemetry_receipt', 'filter_action', 'welcome_path', ...(picksEnabled?['pick_action']:[]), ...workspaceClientEvents];
+export const clientEvents = ['screen_view', 'step_submit', 'plan_selected', 'checkout_clicked', 'provider_opened', 'client_error', 'request_started', 'request_visible', 'request_preview_visible', 'telemetry_health', 'telemetry_receipt', 'filter_action', 'welcome_path', ...(picksEnabled?['pick_action']:[]), ...workspaceClientEvents, 'menu_observation'];
 const benefitsEvents = ['benefits_view', 'benefits_close', 'benefits_cta'];
 export const publicEvents = ['catalog_list', 'catalog_search', 'catalog_empty', 'catalog_filter', 'catalog_open', 'catalog_favorite_add', 'catalog_favorite_remove', 'catalog_share', 'catalog_print', ...benefitsEvents, ...catalogJourneyPublicEvents, ...catalogDetailPublicEvents, 'client_error', 'telemetry_health'];
 import { validWelcomeEvent, welcomePathReport, validWelcomePaths } from './welcome-path-analytics.js';
@@ -62,6 +63,7 @@ function menuTrackingSince(key) {
   return db.prepare('SELECT value FROM product_analytics_metadata WHERE key=?').get(key).value;
 }
 const unifiedSince=menuTrackingSince('unified_menu_since');
+menuTrackingSince('menu_activity_since');
 const estimateSince=menuTrackingSince('family_bot_estimate_since');
 const recipesSince=menuTrackingSince('personal_menu_since');
 const familyMenuTrackingSince = () => db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_menu_since'").get().value;
@@ -88,7 +90,7 @@ export function acceptProductEvents(userId, input) {
       || (!steps.includes(row.step) && !welcomeSteps.includes(row.step) && row.step!=='forward_guide' && !(userId && row.event==='screen_view' && goalSteps.includes(row.step))) || (row.flowId != null && !idPattern.test(row.flowId))) return invalid();
     if (benefitsEvents.includes(row.event) && (row.step !== 'catalog' || !idPattern.test(row.flowId || '')
       || row.event !== 'benefits_view' && row.durationMs == null)) return invalid();
-    const detail = { ...catalogDetailEventFields(row), ...workspaceEventFields(row) };
+    const detail = { ...catalogDetailEventFields(row), ...workspaceEventFields(row), ...menuFields(row) };
     if(row.search!==undefined){
       if(!userId||row.step!=='other'||!idPattern.test(row.flowId||'')||
         !(row.event==='step_submit'&&['query','alternative'].includes(row.search)||

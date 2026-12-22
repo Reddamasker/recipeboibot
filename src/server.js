@@ -85,6 +85,7 @@ import { createCatalogHandoff, catalogHandoffPublicKey, verifyCatalogEnvelope, c
 import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from './recipe-engagement.js';
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
 import { lookupMarket, withMenuOffers } from './menu-market.js';
+import { familyUsage, maxUsage } from './family-usage.js';
 import { createMenuWeeks, pricedCatalog } from './menu-weeks.js';
 import { createRecipeWorkspace } from './recipe-workspace.js';
 import { createRecipeCardStore } from './recipe-card.js';
@@ -318,7 +319,11 @@ async function api(request, response, url) {
       return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),
         ...(scope==='personal'?{priceRub:familyPriceRub}:scope==='demo'&&familyCheckoutMode()==='test'?{priceRub:familyPriceRub,testQuote:true}:{}),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
     }
-    try { return json(response,200,menuWeeks.save(user.id,scope,input,canReadCatalog)); }
+    try {
+      const result=menuWeeks.save(user.id,scope,input,canReadCatalog);
+      if(access&&result.version>input.version)recordProduct(user.id,'menu_saved',{step:'other'});
+      return json(response,200,result);
+    }
     catch(error) {
       if([400,403,409].includes(error.status))return json(response,error.status,{error:error.message});
       throw error;
@@ -914,6 +919,11 @@ async function handleRequest(request, response) {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         return json(response, 200, catalogDetailReport(catalogDetailFilters(url.searchParams,'max')));
       }
+      if (url.pathname === '/api/internal/family-usage') {
+        if(request.method!=='POST'||config.botPlatform!=='max'||!maxFunnelAuthorized(request.headers.authorization))
+          return json(response,404,{error:'Не найдено'});
+        return json(response,200,maxUsage(db,await bodyJson(request,4096)));
+      }
       if (url.pathname === '/api/internal/user-ad-journeys') {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response,404,{error:'Не найдено'});
         return json(response,200,userAdJourneyReport(userAdJourneyFilters(url.searchParams,'max')));
@@ -1042,6 +1052,9 @@ async function handleRequest(request, response) {
         }
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
         const familyEnabled=mainSite && familyCheckoutMode()==='live';
+        if(familyEnabled && request.method==='GET' && url.pathname==='/api/dashboard/family-usage'){
+          return json(response,200,await familyUsage(db,url.searchParams));
+        }
         if(familyEnabled && request.method==='GET' && url.pathname==='/api/dashboard/family-details'){
           return json(response,200,familyDetailsReport(db,url.searchParams));
         }

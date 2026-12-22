@@ -27,8 +27,8 @@ const duration = n => count(n) && n <= 86400000;
 const stepFor = feature => feature === 'collections' ? 'collection' : 'other';
 const invalid = () => { throw Object.assign(new Error('Неверное событие рабочего пространства'), { status: 400 }); };
 const clientFields = new Set(['id', 'event', 'step', 'flowId', 'durationMs', 'feature', 'action', 'outcome',
-  'version', 'session', 'ageMs', 'attempts', 'code', 'chatRef']);
-const interactionFields = new Set(['id', 'event', 'step', 'flowId', 'durationMs', 'kind', 'outcome', 'version', 'session', 'ageMs', 'attempts']);
+  'version', 'session', 'ageMs', 'attempts', 'code', 'chatRef', 'menu']);
+const interactionFields = new Set(['id', 'event', 'step', 'flowId', 'durationMs', 'kind', 'outcome', 'version', 'session', 'ageMs', 'attempts', 'menu']);
 
 export function workspaceFeature(action) {
   return workspaceFeatures.find(feature => workspaceActions[feature].includes(action)) || null;

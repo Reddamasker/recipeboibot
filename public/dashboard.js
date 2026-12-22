@@ -21,7 +21,7 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500); }
-function showLogin() { insights.clear(); window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
+function showLogin() { window.FamilyUsageDashboard?.clear(); insights.clear(); window.CampaignJourneyDashboard?.clear(); webLoginDiagnosticsRevision++; window.UserAdJourneysDashboard?.clear(); window.CatalogVisitsDashboard?.clear(); window.LandingHeatmapDashboard?.clear(); $('#web-login-diagnostics').hidden = true; $('#dashboard').hidden = true; $('#dashboard-loading').hidden = true; $('#login').hidden = false; }
 async function renderInterviews(data) {
   const panel=$('#dinner-interviews');
   if (!panel) return;
@@ -117,7 +117,7 @@ function renderPlacement(data) {
   $('#campaign-journey').hidden=Boolean(data.familyOnly);
   $('#family-shortcut').hidden=!family||Boolean(data.familyOnly);
   $('#family-report').hidden=!data.familyOnly;
-  if(!data.familyOnly)insights.clear();
+  if(!data.familyOnly){insights.clear();window.FamilyUsageDashboard?.clear();}
   if(data.familyOnly)window.CampaignJourneyDashboard?.clear();
   else window.CampaignJourneyDashboard?.refresh(data,showLogin);
 }
@@ -559,6 +559,7 @@ function drawPriceTest(family,edition) {
 for(const id of ['#fp-test','#fp-source','#fp-case','#fp-cohort'])$(id).addEventListener('change',()=>drawPriceTest(report?.family,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
+  window.FamilyUsageDashboard?.refresh(f,edition,api,showLogin);
   drawPayControls(f?.payControls,edition);
   drawShopTest(f?.shopTest,edition);
   drawPriceTest(f,edition);
@@ -932,7 +933,7 @@ for (const [selector, endpoint, method, body] of [ ['#campaign-form', 'campaigns
 }
 load(new URL(location.href).searchParams.get('campaign') || undefined);
 setInterval(() => {
-  if(report?.familyOnly && ($('#fi-list details[open]') || familyDates.contains(document.activeElement) ||
+  if(report?.familyOnly && ($('#usage-orders details[open]') || $('#fi-list details[open]') || familyDates.contains(document.activeElement) ||
     (!familyDates.hidden && (report.period!=='custom'||familyFrom.value!==report.family?.from||familyTo.value!==report.family?.to))))return;
   if ((report || mapOnly) && !document.hidden && !$('#dashboard').hidden) void load();
 }, 60000);
