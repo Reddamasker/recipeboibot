@@ -34,10 +34,11 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
   const ingredients=Object.fromEntries(Object.entries(FamilyOptions.assets).map(([k,url])=>[k,online?url:asset('../../public'+url)]));
   const files={
     regular:'../../public/assets/landing-20261109/inter.woff2',bold:'assets/semibold.woff2',
-    display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',
+    display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',marck:'../../public/review/recime-20261109/marck.woff2',
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
-  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):''))
+  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):'')+(live?'\n'+text('paywall.css'):''))
+    .replace('<html lang="ru">',live?'<html lang="ru" data-family-paywall="v1">':'<html lang="ru">')
     .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
     .replace('{{ads}}',ads?text('consent.html'):'')
@@ -49,7 +50,10 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     text('../../public/family-store-marks.js'),text('marks.js'),online?text('../../public/family-savings.js')+'\n'+text('savings.js'):text('page.js'),
     online?text('delivery.js'):'',live?familyEditionScript():'',
     ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\ntry {\n'+text('funnel.js')+'\n} catch {}\n} catch {}':'',
-    live?text('behavior.js')+'\n'+text('details.js'):'',online?text('events.js'):'',text('quiz.js'),
+    live?text('behavior.js')+'\n'+text('details.js'):'',
+    live?'if(document.documentElement?.dataset?.familyPaywall==="v1")window.familyPaywall='+json({
+      shopping:text('assets/paywall-shopping.svg'),calendar:text('assets/paywall-week.svg')
+    })+';':'',online?text('events.js'):'',text('quiz.js'),
     ...((mode==='test'||live)?[text('cashbox.js')]:[]),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');
   return page.replace('{{script}}',()=>ads?"if(window.top===window.self){\n"+scripts+"\n}":scripts);

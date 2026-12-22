@@ -235,6 +235,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,offerRub:data.offerRub,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
+    paywallConsent:mode==='live'&&data.comparison===1&&data.consentVersion==='paywall-v1',
     priceReceipt:mode==='live'&&data.comparison===1?data.priceReceipt:undefined,
     measurement:ads?data.measurement:undefined,adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));
 }

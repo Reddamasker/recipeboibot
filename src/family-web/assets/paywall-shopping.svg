@@ -1,0 +1,47 @@
+<svg class="art" viewBox="0 0 320 198" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<pattern id="grid" width="21" height="21" patternUnits="userSpaceOnUse"><rect width="21" height="21" fill="#a63e5d"/><path d="M5 0V21M0 5H21" stroke="#f7c7d7" stroke-width="9" stroke-opacity=".46"/></pattern>
+<pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".7" fill="#984a00" opacity=".42"/></pattern>
+<pattern id="rule" width="116" height="20" patternUnits="userSpaceOnUse"><path d="M0 18H116" stroke="#d5c7df" stroke-width=".8"/></pattern>
+</defs>
+<ellipse cx="157" cy="181" rx="131" ry="7" fill="#e0d6e8"/>
+<g transform="rotate(-5 127 92)">
+<path d="M48 77L73 68H182L198 85L60 108Z" fill="#5c2036"/>
+<path d="M83 82C88 20 154 18 158 80" stroke="#812d49" stroke-width="8" stroke-linecap="round"/>
+<g transform="rotate(-26 83 92)">
+<path d="M68 100C64 81 62 44 66 28C70 6 94 13 96 30C99 43 94 84 89 101Z" fill="#ed9628"/>
+<path d="M66 79C66 47 64 25 77 19Q90 12 95 27L91 56L87 77Z" fill="#ffbf3e"/>
+<path d="M65 92V40Q65 15 81 14Q96 14 96 33V95Z" fill="url(#dots)"/>
+<path d="M69 40Q74 29 89 25Q84 36 69 40M69 56Q75 45 90 42Q85 51 69 56M70 73Q76 62 90 59Q83 70 70 73" fill="#ffe59e"/>
+</g>
+<path d="M136 90C136 73 165 38 172 37C180 31 200 44 195 52L157 99Z" fill="#fb7834"/>
+<path d="M171 59L177 63M165 69L172 73M169 82L174 85" stroke="#c04521" stroke-width="2.8" stroke-linecap="round"/>
+<path d="M180 45C182 42 167 15 174 13C181 9 183 20 184 29C185 15 193 3 199 8C204 13 195 27 192 32C204 16 214 16 214 22C216 30 191 39 186 47Z" fill="#218350"/>
+<path d="M91 96L77 57C77 39 96 46 99 42C99 27 110 30 116 30C122 10 144 15 144 31C166 27 168 48 155 56C168 63 157 74 148 76L132 96Z" fill="#72ac3e"/>
+<path d="M90 90C89 74 76 63 84 54C90 44 98 57 103 51C106 44 98 39 113 37C122 32 118 26 126 26C139 28 128 40 136 43C146 37 153 47 142 59L114 90Z" fill="#b9d963"/>
+<path d="M107 86Q114 63 124 39M109 79L94 58M116 59L134 51M117 57L111 45" stroke="#488132" stroke-width="2.3" stroke-linecap="round"/>
+<path d="M157 85C152 48 167 48 176 61Q186 40 203 51C218 63 194 76 180 83Z" fill="#005e43"/>
+<path d="M160 88L199 55M178 72L175 64M185 66L196 67" stroke="#7ab775" stroke-width="2" stroke-linecap="round"/>
+<circle cx="135" cy="78" r="22" fill="#df5151"/>
+<path d="M135 61L120 55L130 63L125 69L137 65L146 69L143 63L153 60L139 60L134 48Z" fill="#005b40"/>
+<path d="M47 76L70 85L84 173L62 166Z" fill="#70223f"/>
+<path d="M68 85L203 78L201 165Q201 180 189 180L85 176Q75 175 74 166Z" fill="url(#grid)"/>
+<path d="M68 85L203 78L204 90L68 96Z" fill="#812d49"/>
+<path d="M94 87C96 145 163 151 163 84" stroke="#5c2036" stroke-width="8" stroke-linecap="round"/>
+<path d="M94 85C96 143 163 149 163 82" stroke="#f9eaf0" stroke-width="7" stroke-linecap="round"/>
+</g>
+<g transform="translate(181 58) rotate(7 52 62)">
+<path d="M-5 5L102 0L111 119L9 128Z" fill="#ae95af" opacity=".53"/>
+<path d="M0 0H107V110L94 123H0Z" fill="#fffeff" stroke="#d6c9df" stroke-width="1"/>
+<path d="M94 123L93 109L107 110Z" fill="#dfd2e8"/>
+<path d="M0 27H107V112H0Z" fill="url(#rule)"/>
+<path d="M29 -3L70 -6L72 4L70 8L29 10L32 6L27 3Z" fill="#ddf18a" opacity=".86"/>
+<g font-family="Marck,cursive" fill="#302537"><text x="12" y="33" font-size="21">Купить</text><g font-size="15"><text x="28" y="54">Яблоки</text><text x="28" y="74">Морковь</text><text x="28" y="94">Гречка</text></g></g>
+<g stroke="#812d49" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 49L16 53L24 42M12 69L16 73L24 62"/><rect x="12" y="85" width="9" height="9" rx="1.8" stroke-width="1.2"/></g>
+</g>
+<path d="M43 149C28 134 8 159 25 177C37 190 44 179 50 182C65 187 79 164 69 151C60 139 52 145 43 149Z" fill="#e24b58"/>
+<path d="M44 151C43 141 39 137 36 133" stroke="#683c22" stroke-width="3" stroke-linecap="round"/>
+<path d="M44 147Q45 130 65 133Q59 147 44 147Z" fill="#087551"/>
+<path d="M27 158Q28 154 33 153" stroke="#ffaf7a" stroke-width="3.5" stroke-linecap="round"/>
+<g stroke="#a63e5d" stroke-width="3" stroke-linecap="round"><path d="M33 95L18 91M37 84L29 73M239 42L245 30M250 48L264 44"/></g>
+</svg>

@@ -108,7 +108,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub, botOwner} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub, botOwner, paywallConsent=false} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -139,9 +139,10 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       while (db.prepare('SELECT 1 FROM family_web_orders WHERE inv_id=?').get(invId));
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,botOwner?'family-bot-'+mode+'-20261221-v1':live?'family-live-20261221-v4':'family-test-20261221-v3',
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,botOwner?'family-bot-'+mode+'-20261221-v1':live&&paywallConsent?'family-live-20261222-v5':live?'family-live-20261221-v4':'family-test-20261221-v3',
           botOwner ? (live?'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления. Доступ в этом аккаунте.':
             'Тестовая оплата в этом аккаунте. 200 ₽ за 30 дней, без списания и автопродления.') :
+          live&&paywallConsent?'Принимаю условия доступа и оферту':
           live ? 'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления.'
             : 'Принимаю условия /family-menu/terms. Семейное меню на 30 дней. 200 ₽, тестовая оплата без списания и автопродления.',
           at.toISOString());

@@ -29,9 +29,10 @@
   // A separate receipt identifies only the first visible price in this visit.
   // Never send the quiz visit, ad click or checkout key with price signals.
   const priceLive=typeof familyPageMode!=='undefined'&&familyPageMode==='live'&&location.origin==='https://dishfinder.ru'&&window.top===window.self;
-  const validPrice=p=>p&&p.offerRub===200&&uuid.test(p.receipt)&&['month','week'].includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
+  const arms=window.familyPaywall?['shopping','calendar']:['month','week'];
+  const validPrice=p=>p&&p.offerRub===200&&uuid.test(p.receipt)&&arms.includes(p.variant)&&['saving','single','flat','partial'].includes(p.scenario);
   let price=priceLive&&resume&&validPrice(prior.price)?prior.price:null;
-  if(priceLive)actions.push('price_seen','price_intent','price_assignment_error');
+  if(priceLive)actions.push('price_seen','price_intent',window.familyPaywall?'paywall_assignment_error':'price_assignment_error');
   const priceAction=a=>a==='price_seen'||a==='price_intent';
   // The checkout receives the same coarse label, never the anonymous visit ID.
   if(edition)window.familyLinkEdition=()=>visible()?edition:undefined;

@@ -31,7 +31,8 @@
   const photo=id=>pictures[id]?`<img src="${pictures[id]}" alt="">`:'';
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
-  const priceKey='family-price-v2';
+  const priceKey=window.familyPaywall?'family-paywall-v1':'family-price-v2';
+  const arms=window.familyPaywall?['shopping','calendar']:['month','week'];
   let assignedPrice,firstReceipt,assignment;
   function readPrice(){
     try{
@@ -45,9 +46,9 @@
   function choosePrice(){
     if(assignedPrice)return assignedPrice;
     const seen=window.familyAssignedPrice?.()||readPrice()?.variant;
-    if(['month','week'].includes(seen))return assignedPrice=seen;
+    if(arms.includes(seen))return assignedPrice=seen;
     // Excluded browsers and previews must not consume production slots.
-    return window.familyPriceSeen?'pending':'month';
+    return window.familyPriceSeen?'pending':arms[0];
   }
   async function allocatePrice(visible){
     if(choosePrice()!=='pending'||!visible())return;
@@ -59,12 +60,12 @@
       try{
         const response=await fetch('/api/family-menu/price-assignment',{
           method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt,offerRub:200}),
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt,offerRub:200,...(window.familyPaywall?{experiment:'paywall-v1'}:{})}),
           signal:AbortSignal.timeout(1500)
         });
         if(response.ok){
           const {variant}=await response.json();
-          if(!['month','week'].includes(variant))break;
+          if(!arms.includes(variant))break;
           assignedPrice=variant;
           firstReceipt=receipt;
           savePrice({variant,expires:Date.now()+30*86400000});
@@ -85,7 +86,7 @@
       }catch{
         // Keep checkout available, without counting an unassigned display as A.
         assignedPrice='fallback';
-        track('price_assignment_error');
+        track(window.familyPaywall?'paywall_assignment_error':'price_assignment_error');
       }
     })().finally(()=>{assignment=null;});
     return assignment;
@@ -104,6 +105,7 @@
     const state=E.fresh();
     state.store=Number.isInteger(initialShop)&&E.stores[initialShop]?initialShop:6;
     const comparison=window.FamilyComparison;
+    const wall=live&&comparison&&window.familyPaywall;
     const savings=comparison?FamilySavings(prices,Number.isFinite(timestamp)?timestamp:Date.now()):null;
     let report=null,quote=null;
     state.shops=nearby?.includes(state.store)?nearby.slice():[state.store];
@@ -327,7 +329,38 @@
         <div class="fq-between"><button type="button" class="fq-link" data-fq="change-shops">Изменить магазины</button>
         <button type="button" class="fq-link" data-fq="change-budget">Изменить бюджет</button></div>`;
     }
+    function screen(variant){
+      if(variant==='pending')return title('Готовим расчёт…');
+      const {amount,weeks}=report,cart=weeks[0].chosen;
+      const saving=state.shops.length>1&&amount>0;
+      const base='«'+esc(E.stores[state.store])+'»';
+      const stores=[...new Set(weeks.flatMap(w=>[w.chosen.id,w.chosen.other]).filter(Number.isInteger))];
+      const names=stores.map(i=>'«'+esc(E.stores[i])+'»').join(' и ');
+      const where=stores.length<=2?'в '+(stores.length===1?'сети ':'сетях ')+names:'в выбранных магазинах';
+      const route=[cart.id,cart.other].filter(Number.isInteger).map(i=>esc(E.stores[i])).join(' + ');
+      const count=['','одного','двоих','троих','четверых','пятерых','шестерых'][family()];
+      const calendar=variant==='calendar';
+      const heading='Меню на 4&nbsp;недели'+(calendar?'':' для&nbsp;'+count);
+      const intro=calendar?'Рецепты на&nbsp;'+count+' и&nbsp;списки покупок по&nbsp;магазинам':
+        'Рецепты и готовые списки покупок для&nbsp;каждого магазина.';
+      const value=money(saving?amount:cart.cost);
+      const label=saving?(calendar?'Возможная экономия за&nbsp;4&nbsp;недели':'Можно сэкономить'):'Продукты на неделю';
+      let note;
+      if(saving)note=(calendar?'Если покупать ':'За 4 недели ')+where+' вместо одной сети '+base+
+        '. Без учёта стоимости доступа, дороги и&nbsp;доставки.';
+      else if(!cart.cost)note='На первую неделю хватает ваших запасов.';
+      else {
+        note=route+'. '+(state.shops.length>1&&weeks.some(w=>w.coverage.some(c=>c.cost===null))?
+          'Удалось сравнить не все цены. ':state.shops.length>1?'Второй магазин не даёт экономии. ':'')+
+          (cart.cost<=state.limit*100?'Покупки укладываются в бюджет.':'');
+      }
+      if(cart.cost>state.limit*100)note+=' Покупки на первую неделю дороже бюджета на '+money(cart.cost-state.limit*100)+'.';
+      return `<div data-family-result class="fq-wall">
+        <div class="fq-art">${calendar?wall.calendar:wall.shopping}${title(heading)}<p>${intro}</p></div>
+        <div class="fq-estimate"><strong>${label} <b>${value}</b></strong><p>${note}</p></div></div>`;
+    }
     function result(){
+      if(wall&&quote)return screen(choosePrice());
       if(comparison)return personalResult();
       const b=E.basket(generated), i=generated.store;
       const diff=b.missing?null:generated.limit*100-b.cost;
@@ -370,13 +403,14 @@
     const messenger=(key,name,logo)=>`<button type="button" class="fq-messenger fq-${key}" data-fq="platform:${key}" ${pressed(platform===key)}>
       <img src="/brand/${logo}.svg" width="24" height="24" alt="">${name}${icon('tick')}</button>`;
     const destination=()=>!comparison?'':prices.maxAvailable===true?
-      `<div class="fq-delivery" role="group" aria-labelledby="fq-delivery-title"><span id="fq-delivery-title">Где получить?</span>
+      `<div class="fq-delivery" role="group" aria-labelledby="fq-delivery-title"><span id="fq-delivery-title">${wall?'Где открыть приложение?':'Где получить?'}</span>
         ${messenger('telegram','Telegram','telegram')}${messenger('max','MAX','max-white')}</div>`:
-      '';
+      wall?'<p class="fq-single-channel">Приложение откроется в Telegram</p>':'';
     function priceBlock(){
       const variant=choosePrice(),week=variant==='week';
       const scenario=state.shops.length===1?'single':report.amount>0?'saving':
         report.weeks.some(w=>w.coverage.some(c=>c.cost===null))?'partial':'flat';
+      if(wall)return `<p class="fq-tariff" id="fq-duration" data-variant="${variant}" data-scenario="${scenario}">Доступ на 30 дней</p>`;
       if(variant==='pending')return `<div class="fq-tariff" data-variant="pending" aria-busy="true">
         <div><strong>Стоимость доступа</strong></div><b>Один платёж за 4 недели меню для всей семьи</b>
         <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
@@ -393,6 +427,7 @@
       const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
       if(style.visibility!=='visible'||style.opacity==='0'||rect.top>=innerHeight||rect.bottom<=0)return;
       if(Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top)<rect.height/2)return;
+      if(wall&&el.dataset.variant!=='pending'&&!el.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)))return;
       return el;
     }
     function observePrice(){
@@ -405,6 +440,7 @@
           const current=bottom.querySelector('.fq-tariff');
           if(!dialog.open||step!==7||current?.dataset.variant!=='pending')return;
           if(choosePrice()!=='pending'){
+            if(wall)return render();
             current.outerHTML=priceBlock();
             priceObserver?.disconnect();
             priceObserver?.observe(bottom.querySelector('.fq-tariff'));
@@ -418,17 +454,26 @@
     function checkPrice(){try{observePrice();}catch{}}
     if(window.familyPriceSeen){
       document.addEventListener('visibilitychange',checkPrice);
+      window.addEventListener('resize',checkPrice);
       dialog.addEventListener('scroll',checkPrice,true);
     }
     const destinationNote=()=>live?'После оплаты откроется '+(platform==='max'?'MAX':'Telegram'):
       'Тестовая оплата без списания · '+(platform==='max'?'MAX':'Telegram');
     const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 200 ₽ за 30 дней, без автопродления.':' на 30 дней за 200 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
+    function wallControls(){
+      if(choosePrice()==='pending')return '<p class="fq-tariff" data-variant="pending" role="status">Загружаем варианты оплаты…</p>';
+      return destination()+`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off" aria-describedby="fq-alert"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a> и&nbsp;<a href="/offer.html" target="_blank" rel="noopener noreferrer">оферту</a></span></label>
+        <p id="fq-alert" hidden role="alert"></p>${priceBlock()}
+        <button class="fq-main" type="button" data-fq="pay" aria-describedby="fq-duration" disabled>Оплатить 200 ₽</button>`;
+    }
     function render(reset=true){
       const offset=reset?0:body.scrollTop;
       const open=reset?null:new Set([...body.querySelectorAll('details[open]')].map(el=>el.dataset.section));
       const focus=!reset&&document.activeElement?.dataset?.fq;
       dialog.dataset.step=step<7?sections[step]:'result';
+      const showWall=wall&&step===7&&quote;
+      if(showWall)dialog.dataset.wall=choosePrice();else delete dialog.dataset.wall;
       top.innerHTML=`<div class="fq-heading">${step?`<button type="button" class="fq-round" data-fq="back" aria-label="Назад">${icon('back')}</button>`:'<span></span>'}
         <b>Семейное меню${step===7&&comparison&&quote?`<small>${label(family(),'человек','человека','человек')} · ${portions(generated.counts.flat().reduce((s,n)=>s+n,0))}</small>`:''}</b><button type="button" class="fq-round" data-fq="close" aria-label="Закрыть анкету">${icon('close')}</button></div>
         ${step<7?`<div class="fq-progress" aria-hidden="true">${sections.map((_,i)=>`<i class="${i<=step?'active':''}"></i>`).join('')}</div>
@@ -438,7 +483,7 @@
       const canPay=step===7&&(comparison?!!quote:!E.basket(generated).missing);
       if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 200 ₽':'Тестовая оплата · 200 ₽'):step===7?'Выбрать другой магазин':'Далее';
-      bottom.innerHTML=`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
+      bottom.innerHTML=showWall?wallControls():`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
       priceObserver?.disconnect();
       if(canPay&&comparison&&window.familyPriceSeen){
         requestAnimationFrame(checkPrice);
@@ -460,13 +505,14 @@
         stopPaymentWatch?.();
         stopPaymentWatch=live&&canPay?window.familyWatchPayment?.(dialog,bottom):undefined;
       }catch{}
-      if(step===7&&!calculated){
+      if(step===7&&!calculated&&dialog.dataset.wall!=='pending'){
         calculated=true;
         track('calculated');
       }
     }
     function error(message=''){
       const alert=bottom.querySelector('[role=alert]');
+      if(!alert)return;
       alert.textContent=message;
       alert.hidden=!message;
     }
@@ -536,7 +582,7 @@
       for(const control of dialog.querySelectorAll('button,input,select'))control.disabled=true;
       button.textContent=live?'Открываем оплату…':'Открываем тестовую оплату…';
       try{
-        await onPay({state:generated,adults,kids,consent:true,platform,...(quote?{comparison:1,quote}:{})});
+        await onPay({state:generated,adults,kids,consent:true,platform,...(wall?{consentVersion:'paywall-v1'}:{}),...(quote?{comparison:1,quote}:{})});
         paid=true;
         dialog.close();
       }catch(reason){
@@ -558,6 +604,13 @@
         servings[j]=Math.min(6,Math.max(1,servings[j]+delta));
       }
     }
+    if(wall)bottom.addEventListener('click',e=>{
+      if(!wall||paying||step!==7||e.target!==bottom)return;
+      const rect=bottom.querySelector('[data-fq=pay]:disabled')?.getBoundingClientRect();
+      if(!rect||e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)return;
+      error('Примите условия доступа и оферту.');
+      bottom.querySelector('#fq-consent')?.focus({preventScroll:true});
+    });
     dialog.addEventListener('click',e=>{
       const button=e.target.closest('button[data-fq]');
       if(paying||!button||button.disabled)return;
@@ -594,7 +647,7 @@
         case 'platform':
           if(key!=='telegram'&&!(key==='max'&&prices.maxAvailable===true))return;
           platform=key;
-          if(comparison)bottom.querySelector('.fq-channel').textContent=destinationNote();
+          if(comparison&&!wall)bottom.querySelector('.fq-channel').textContent=destinationNote();
           detail('platform',key);
           for(const el of dialog.querySelectorAll('[data-fq^="platform:"]'))el.setAttribute('aria-pressed',String(el.dataset.fq==='platform:'+platform));
           return;
@@ -655,6 +708,7 @@
       try{stopPaymentWatch?.();}catch{}
       priceObserver?.disconnect();
       if(window.familyPriceSeen)document.removeEventListener('visibilitychange',checkPrice);
+      window.removeEventListener?.('resize',checkPrice);
       if(window.familyDetail)document.removeEventListener('visibilitychange',observe);
       if(!paid)detail('close');
       try { window.familyAdvertising?.place(null); } catch {}

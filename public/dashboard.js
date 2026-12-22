@@ -470,6 +470,8 @@ const insights=(()=>{
 })();
 
 function drawPayControls(data,edition){
+  const arm=$('#pay-controls-arm').value;
+  if(arm!=='all')data=data?.[arm];
   const note=$('#pay-controls-note'),body=$('#pay-controls-rows'),group=data?.[edition];
   body.replaceChildren();
   $('#pay-controls-table').hidden=$('#pay-controls-help').hidden=!group?.ready;
@@ -514,7 +516,12 @@ function drawShopTest(test,edition){
     body.append(tr);
   }
 }
-function drawPriceTest(test,edition) {
+$('#pay-controls-arm').addEventListener('change',()=>drawPayControls(report?.family?.payControls,$('#family-edition').value));
+function drawPriceTest(family,edition) {
+  const wall=$('#fp-test').value==='paywallTest',test=wall?family?.paywallTest:family?.priceTest;
+  const arms=wall?['shopping','calendar']:['month','week'];
+  $('#fp-a').textContent=wall?'A · Покупки':'A · 200 ₽/мес.';
+  $('#fp-b').textContent=wall?'B · Календарь':'B · 50 ₽/нед.';
   const body=$('#fp-rows'),note=$('#fp-coverage'),allocation=$('#fp-allocation');
   body.replaceChildren();
   allocation.hidden=true;
@@ -523,7 +530,7 @@ function drawPriceTest(test,edition) {
   const source=$('#fp-source').value,scenario=$('#fp-case').value;
   const rows=test.rows.filter(r=>(!onlyBlocks||r.blockAssignment)&&(source==='site'||(r.edition&&(edition==='all'||r.edition===edition)))&&
     (scenario==='all'||r.scenario===scenario));
-  const stats=['month','week'].map(v=>{
+  const stats=arms.map(v=>{
     const totals={};
     for(const k of ['seen','intent','ordered','paid','claimed','mature','paid7'])
       totals[k]=rows.filter(r=>r.variant===v).reduce((n,r)=>n+r[k],0);
@@ -538,23 +545,23 @@ function drawPriceTest(test,edition) {
     allocation.hidden=false;
     allocation.textContent='С '+date(a.since)+' МСК каждые четыре новых браузера получают два A и два B в случайном порядке. Вариант сохраняется до 30 дней. '+
       (source==='site'&&scenario==='all'?
-        'За выбранные даты по всему сайту назначено A — '+number(a.month)+', B — '+number(a.week)+'. Ошибок получения варианта — '+number(a.errors)+'. ':
+        'За выбранные даты по всему сайту назначено A — '+number(a[arms[0]])+', B — '+number(a[arms[1]])+'. Ошибок получения варианта — '+number(a.errors)+'. ':
         'Баланс действует по всему сайту. ')+
       'Назначение учитывается до показа. В выбранный период может попасть часть блока.';
   }
   for(const [key,title] of [['seen','Увидели цену'],['intent','Начали оформление'],['ordered','Создали заказ'],['paid','Оплатили к текущему моменту'],['claimed','Получили меню'],['rate','Оплатили из увидевших'],['mature','Прошло 7 суток'],['paid7','Оплатили за 7 суток'],['rate7','Конверсия за 7 суток']]){
-    const tr=node('tr'),th=node('th','',title);
+    const tr=node('tr'),th=node('th','',wall&&key==='seen'?'Увидели экран оплаты':title);
     th.scope='row';tr.append(th);
     for(const t of stats)tr.append(node('td','',key==='rate'?fraction(t.paid,t.seen):key==='rate7'?fraction(t.paid7,t.mature):key==='paid7'&&!t.mature?'—':number(t[key])));
     body.append(tr);
   }
 }
-for(const id of ['#fp-source','#fp-case','#fp-cohort'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
+for(const id of ['#fp-test','#fp-source','#fp-case','#fp-cohort'])$(id).addEventListener('change',()=>drawPriceTest(report?.family,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
   drawPayControls(f?.payControls,edition);
   drawShopTest(f?.shopTest,edition);
-  drawPriceTest(f?.priceTest,edition);
+  drawPriceTest(f,edition);
   const body=$('#family-steps'),spend=$('#family-spend');
   body.replaceChildren();
   spend.replaceChildren();

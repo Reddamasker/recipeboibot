@@ -15,7 +15,7 @@ const source=readFileSync(new URL('../src/family-web/quiz.js',import.meta.url),'
 // No external requests, payment SDK, contact, browser identity or bot token.
 function form(options={},comparison=false,extras={}){
   const events=[],orders=[],listeners={},nodes={};
-  const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},insertAdjacentHTML(_,html){this.links=html;},querySelector:get,querySelectorAll:()=>[]};
+  const get=selector=>nodes[selector]??={value:'',style:{setProperty(){}},dataset:{},focus(){},addEventListener(){},insertAdjacentHTML(_,html){this.links=html;},querySelector:get,querySelectorAll:()=>[]};
   const dialog={
     dataset:{},querySelector:get,querySelectorAll:()=>[],setAttribute(){},removeAttribute(){},
     addEventListener(name,fn){listeners[name]=fn;},showModal(){this.open=true;},
@@ -331,6 +331,34 @@ test('existing monthly and weekly assignments survive the transition to blocks a
     second.next(7);
     assert.ok(second.footer.innerHTML.includes('data-variant="'+variant+'"'));
     assert.doesNotMatch(second.body.innerHTML,/<details|Вернитесь|вернитесь|пример из меню/);
+  }
+});
+test('both live paywalls use the actual household and quote, ignore old price framing and require consent',async()=>{
+  const data={...withExtraPrices(prices,Date.parse(prices.asOf)),maxAvailable:true};
+  for(const arm of ['shopping','calendar']){
+    const context={familyPaywall:{shopping:'BASKET',calendar:'WEEK'},localStorage:{getItem:k=>
+      JSON.stringify({variant:k==='family-paywall-v1'?arm:'week',expires:Date.now()+60000})}};
+    const q=form({prices:data,initialCount:2,live:true,nearby:[6]},true,context);
+    q.next(7);
+    assert.equal(q.dialog.dataset.wall,arm);
+    assert.ok(q.body.innerHTML.includes(context.familyPaywall[arm]));
+    assert.match(q.body.innerHTML,/двоих/);
+    assert.match(q.body.innerHTML,/Продукты на неделю/);
+    assert.doesNotMatch(q.body.innerHTML,/777,05|троих|Можно сэкономить|Возможная экономия|пример из меню/);
+    assert.match(q.footer.innerHTML,/Где открыть приложение\?/);
+    assert.match(q.footer.innerHTML,/Доступ на 30 дней/);
+    assert.match(q.footer.innerHTML,/disabled>Оплатить 200 ₽/);
+    assert.doesNotMatch(q.footer.innerHTML,/автопродлен|платёж|50 ₽|checked/);
+    q.click('pay');
+    assert.equal(q.orders.length,0);
+    q.click('platform:max');q.consent.checked=true;q.click('pay');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(q.orders[0].platform,'max');
+    assert.equal(q.orders[0].consentVersion,'paywall-v1');
+    const one=form({prices:{...data,maxAvailable:false},initialCount:1,live:true,nearby:[6]},true,context);
+    one.next(7);
+    assert.match(one.body.innerHTML,/одного/);
+    assert.doesNotMatch(one.footer.innerHTML,/platform:max/);
   }
 });
 test('equally priced stores and over-budget menus show truthful totals and never a false saving',()=>{

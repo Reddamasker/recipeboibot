@@ -135,12 +135,15 @@ function payControlsReport(db,start,end,at){
   if(!since||since>end)return null;
   const empty=()=>({ready:0,termsSeen:0,paySeen:0,blocked:0,accepted:0,submitted:0,acceptedAfter:0,submittedAfter:0});
   const result={since,all:empty(),budget:empty(),list:empty()};
+  const wallSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_paywall_v1_since'").get()?.value;
+  if(wallSince&&wallSince<=end)for(const arm of ['shopping','calendar'])result[arm]={since:wallSince,all:empty(),budget:empty(),list:empty()};
   const rows=db.prepare(`WITH ready AS (
     SELECT visit,MIN(seq) first_seq,MIN(created_at) first_at FROM family_quiz_steps
     WHERE step=7 AND kind='pay_ready' AND created_at BETWEEN ? AND ? GROUP BY visit
     HAVING MIN(created_at) BETWEEN ? AND ?
   )
-  SELECT a.ad_id ad, MAX(s.kind='terms_seen') termsSeen, MAX(s.kind='pay_seen') paySeen,
+  SELECT a.ad_id ad,MAX(CASE WHEN s.seq=r.first_seq THEN s.answer END) screen,
+    MAX(s.kind='terms_seen') termsSeen, MAX(s.kind='pay_seen') paySeen,
     MIN(CASE WHEN s.kind='pay_blocked' THEN s.seq END) blockedAt,
     MAX(CASE WHEN s.kind='terms_on' THEN s.seq END) acceptedAt,
     MAX(CASE WHEN s.kind='submit' THEN s.seq END) submittedAt
@@ -153,7 +156,10 @@ function payControlsReport(db,start,end,at){
   GROUP BY r.visit`).iterate(since,at,start,end,at,familySearchId,...analyticsExcludedIds);
   for(const row of rows){
     const edition=Object.keys(familyEditions).find(k=>familyEditions[k]===row.ad);
-    for(const entry of edition?[result.all,result[edition]]:[result.all]){
+    const arm=row.screen==='"shopping"'?result.shopping:row.screen==='"calendar"'?result.calendar:null;
+    const entries=edition?[result.all,result[edition]]:[result.all];
+    if(arm)entries.push(arm.all,...(edition?[arm[edition]]:[]));
+    for(const entry of entries){
       entry.ready++;
       entry.termsSeen+=row.termsSeen;
       entry.paySeen+=row.paySeen;
@@ -245,5 +251,6 @@ export function familyLinkReport(db,params,now=Date.now()) {
   }
   return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,delivery:deliveryReport(db,start,end,from,to),
     payControls:payControlsReport(db,start,end,at),
-    shopTest:familyShopReport(db,start,end,at),priceTest:familyPriceReport(db,start,end,at)};
+    shopTest:familyShopReport(db,start,end,at),priceTest:familyPriceReport(db,start,end,at),
+    paywallTest:familyPriceReport(db,start,end,at,true)};
 }

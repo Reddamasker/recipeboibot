@@ -101,7 +101,8 @@ function startFamilyDetails(visit,visible,alreadyStarted=false) {
     const sendOnce=kind=>{
       if(recorded.has(kind))return;
       recorded.add(kind);
-      push(7,kind,null);
+      const arm=dialog.dataset?.wall;
+      push(7,kind,kind==='pay_ready'&&['shopping','calendar'].includes(arm)?arm:null);
     };
     function shown(el){
       if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')return false;

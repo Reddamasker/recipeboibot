@@ -95,7 +95,7 @@ test('store split uses a visible hero, deduplicates choices and follows each vis
 });
 test('checkout controls count measured visits once, by first render, consented ad and later action',t=>{
   const db=fixture(t),start=Date.parse('2026-12-19T20:59:50Z');
-  const signal=(seq,kind)=>({...ev(seq,7,kind,kind==='submit'?'telegram':null),ms:0});
+  const signal=(seq,kind)=>({...ev(seq,7,kind,kind==='submit'?'telegram':kind==='pay_ready'&&seq===1?'shopping':null),ms:0});
   const add=(id,seq,kinds,ts=start)=>{
     const data={...batch(...kinds.map((k,i)=>signal(seq+i,k))),visit:id};
     assert.ok(recordFamilyDetails(db,data,ts));
@@ -118,6 +118,9 @@ test('checkout controls count measured visits once, by first render, consented a
   assert.deepEqual(data.all,{ready:3,termsSeen:1,paySeen:2,blocked:2,accepted:2,submitted:1,acceptedAfter:1,submittedAfter:1});
   assert.equal(data.budget.ready,1);assert.equal(data.list.ready,0);
   assert.equal(data.budget.submittedAfter,1);
+  assert.deepEqual(data.shopping.all,data.all);
+  assert.equal(data.shopping.budget.blocked,1);
+  assert.equal(data.calendar.all.ready,0);
   assert.ok(!JSON.stringify(data).includes(visit));
   db.exec("UPDATE family_web_orders SET user_id=NULL,claimed_at='2026-12-19';INSERT INTO family_web_max_orders VALUES('hidden-order','hash',1)");
   assert.equal(query().all.ready,3);

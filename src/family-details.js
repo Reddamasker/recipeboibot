@@ -42,7 +42,8 @@ function validEvent(e) {
   if(kind==='block')return [0,2,3,4,5,6].includes(step)&&value===null;
   if(kind==='platform'||kind==='submit')return step===7&&['telegram','max'].includes(value);
   if(kind==='terms_on'||kind==='terms_off')return step===7&&value===null;
-  if(['pay_ready','terms_seen','pay_seen','pay_blocked'].includes(kind))return step===7&&value===null&&e.ms===0;
+  if(kind==='pay_ready')return step===7&&[null,'shopping','calendar'].includes(value)&&e.ms===0;
+  if(['terms_seen','pay_seen','pay_blocked'].includes(kind))return step===7&&value===null&&e.ms===0;
   return (kind==='change'||kind==='done'&&step<7||kind==='result'&&step===7)&&validStep[step](value);
 }
 export function purgeFamilyDetails(db,now=Date.now()){

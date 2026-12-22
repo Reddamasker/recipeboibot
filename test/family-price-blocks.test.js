@@ -75,3 +75,26 @@ test('the browser retries the same receipt, honours old assignments and leaves c
   storage.set('family-price-v2',JSON.stringify({variant:'month',expires:1}));
   assert.equal(browser().choosePrice(),'pending');
 });
+
+test('a live screen ignores old price assignments and keeps the new arm on reload without persisting the receipt',async()=>{
+  const js=readFileSync(new URL('../src/family-web/quiz.js',import.meta.url),'utf8');
+  const part=js.slice(js.indexOf('const priceKey='),js.indexOf('window.startFamilyQuiz ='));
+  const saved=new Map([['family-price-v2',JSON.stringify({variant:'week',expires:Date.now()+60000})]]);
+  const posts=[];
+  const ctx=()=>({window:{familyPaywall:{},familyPriceSeen(){}},crypto:{randomUUID},AbortSignal,track:()=>{},
+    localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
+    fetch:async(_,options)=>{
+      posts.push(JSON.parse(options.body));
+      return {ok:true,json:async()=>({variant:'calendar'})};
+    }});
+  const tab=()=>runInNewContext(part+'\n;({choosePrice,requestPrice})',ctx());
+  const first=tab();
+  await first.requestPrice(()=>false);
+  assert.equal(posts.length,0);
+  assert.equal(first.choosePrice(),'pending');
+  await first.requestPrice(()=>true);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].experiment,'paywall-v1');
+  assert.equal(tab().choosePrice(),'calendar');
+  assert.ok(!saved.get('family-paywall-v1').includes(posts[0].receipt));
+});

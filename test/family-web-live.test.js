@@ -541,3 +541,47 @@ test('price allocation is live-only, same-origin and independent of a visible of
   for(const attempt of [1,2])assert.equal((await route(events,{...failure,attempt})).status,200);
   assert.equal(report().allocation.errors,1);
 });
+
+test('paywall v1 uses independent balanced blocks and reports one mature payment with the exact consent shown',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const report=(at=Date.now()+1000)=>familyLinkReport(db,'run',at);
+  const api='/api/family-menu/price-assignment',events='/api/family-menu/events';
+  const legacy=report().priceTest,seen=legacy.rows.reduce((n,r)=>n+r.seen,0);
+  const assignments=[];
+  for(let i=0;i<4;i++){
+    const data={receipt:randomUUID(),experiment:'paywall-v1',offerRub:200};
+    const result=await route(api,data);
+    assert.equal(result.status,200);
+    assert.deepEqual((await route(api,data)).data,result.data);
+    assert.equal((await route(api,{receipt:data.receipt,offerRub:200})).status,400);
+    assignments.push({receipt:data.receipt,variant:result.data.variant});
+  }
+  assert.deepEqual(assignments.map(x=>x.variant).sort(),['calendar','calendar','shopping','shopping']);
+  const {receipt,variant}=assignments[0];
+  const signal={receipt,variant,offerRub:200,edition:'list',scenario:'single',action:'price_seen',attempt:1};
+  assert.equal(report().paywallTest.rows.length,0);
+  for(const wrong of ['month',variant==='calendar'?'shopping':'calendar'])
+    assert.equal((await route(events,{...signal,variant:wrong})).status,400);
+  for(const action of ['price_seen','price_seen','price_intent'])assert.equal((await route(events,{...signal,action})).status,200);
+  assert.equal((await route(events,{...signal,receipt:randomUUID(),offerRub:undefined})).status,400);
+  const planner=FamilySavings((await route('/api/family-menu/catalog')).data);
+  const result=planner.calculate({...planner.engine.fresh(),store:6,shops:[6]}),quote=planner.quote(result);
+  const order={state:{...result.weeks[0].plan,shops:[6]},adults:2,kids:1,consent:true,consentVersion:'paywall-v1',
+    offerRub:200,checkoutMode:'live',comparison:1,quote,priceReceipt:receipt,
+    checkoutKey:randomBytes(32).toString('hex'),basketCost:quote[0][1]};
+  const {id}=(await route('/api/family-menu/checkout',order)).data;
+  assert.ok(id);
+  assert.equal((await route('/api/family-menu/checkout',order)).data.id,id);
+  assert.deepEqual({...db.prepare('SELECT amount_kopeks,consent_version,consent_text FROM family_web_orders WHERE id=?').get(id)},
+    {amount_kopeks:20000,consent_version:'family-live-20261222-v5',consent_text:'Принимаю условия доступа и оферту'});
+  const wall=report().paywallTest;
+  assert.equal(wall.allocation.shopping,2);
+  assert.equal(wall.allocation.calendar,2);
+  assert.deepEqual({...wall.rows[0]},{variant,edition:'list',scenario:'single',blockAssignment:true,seen:1,intent:1,ordered:1,paid:0,claimed:0,mature:0,paid7:0});
+  db.prepare('UPDATE family_web_orders SET paid_at=created_at WHERE id=?').run(id);
+  assert.equal(report().paywallTest.rows[0].paid,1);
+  assert.equal(report().paywallTest.rows[0].mature,0);
+  assert.equal(report(Date.now()+8*86400000).paywallTest.rows[0].paid7,1);
+  assert.equal(report().priceTest.rows.reduce((n,r)=>n+r.seen,0),seen);
+  assert.ok(!JSON.stringify(wall).includes(receipt));
+});
