@@ -38,6 +38,17 @@ function callback(InvId, OutSum='200.00', contour='test') {
     SignatureValue: digest([OutSum,InvId,'password-two',...(contour?['Shp_contour='+contour]:[])].join(':')) };
 }
 
+test('shopping screen keeps the test invoice and the consent shown, including after a retry',()=>{
+  const data={...input(),paywallConsent:true,offerRub:200};
+  const order=createFamilyCheckout(data,at);
+  assert.equal(order.mode,'test');
+  assert.equal(order.priceRub,200);
+  assert.equal(getOrder(order.id).consent_version,'family-test-20261222-v4');
+  assert.equal(getOrder(order.id).consent_text,'Принимаю условия доступа и оферту');
+  assert.equal(createFamilyCheckout(data,at).id,order.id);
+  assert.equal(getOrder(order.id).paid_at,null);
+});
+
 test('public quiz → signed payment → private bot start → the selected menu without repeating setup',async t=>{
   const {createServer}=await import('../src/server.js');
   const {handleMessage}=await import('../src/telegram.js');

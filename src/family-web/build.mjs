@@ -24,6 +24,7 @@ export function counterFrame(){
 export function build({online=false,mode=online?'test':'offline',ads=false}={}) {
   if(online?!['test','preview','live'].includes(mode):mode!=='offline')throw Error('Unknown family checkout environment');
   const live=mode==='live';
+  const paywall=live||mode==='test';
   ads=ads && live;
   const snapshot=withExtraPrices(JSON.parse(text('moscow-20261218.json')),Date.parse('2026-12-18T12:00:00Z'));
   const engine=FamilyMenuEngine.withPrices(snapshot,Date.parse(snapshot.asOf));
@@ -37,8 +38,8 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     display:'assets/display.woff2',logo:'../../public/assets/landing-20261109/lobster.woff2',marck:'../../public/review/recime-20261109/marck.woff2',
     avatar:'../../public/assets/recipe-bot-avatar-v3.webp'
   };
-  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+((mode==='test'||live)?'\n'+text('cashbox.css'):'')+(live?'\n'+text('paywall.css'):''))
-    .replace('<html lang="ru">',live?'<html lang="ru" data-family-paywall="v1">':'<html lang="ru">')
+  const page=text(online?'savings.html':'index.html').replace('{{style}}',()=>text(online?'savings.css':'page.css')+'\n'+text('quiz.css')+(paywall?'\n'+text('cashbox.css')+'\n'+text('paywall.css'):''))
+    .replace('<html lang="ru">',paywall?'<html lang="ru" data-family-paywall="v1">':'<html lang="ru">')
     .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
     .replace('{{ads}}',ads?text('consent.html'):'')
@@ -51,8 +52,8 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     online?text('delivery.js'):'',live?familyEditionScript():'',
     ads?'try {\n'+familyAdsConstants()+'try {\n'+text('order-source.js')+'\n} catch {}\n'+text('public-meter.js')+'\n'+text('ads.js')+'\ntry {\n'+text('funnel.js')+'\n} catch {}\n} catch {}':'',
     live?text('behavior.js')+'\n'+text('details.js'):'',
-    live?'if(document.documentElement?.dataset?.familyPaywall==="v1")window.familyPaywall='+json({
-      shopping:text('assets/paywall-shopping.svg'),calendar:text('assets/paywall-week.svg')
+    paywall?'if(document.documentElement?.dataset?.familyPaywall==="v1")window.familyPaywall='+json({
+      shopping:text('assets/paywall-shopping.svg'),calendar:live?text('assets/paywall-week.svg'):undefined
     })+';':'',online?text('events.js'):'',text('quiz.js'),
     ...((mode==='test'||live)?[text('cashbox.js')]:[]),text('checkout.js')].join('\n');
   if(/<\/script/i.test(scripts))throw Error('Unsafe inline script');

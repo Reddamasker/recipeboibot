@@ -333,6 +333,32 @@ test('existing monthly and weekly assignments survive the transition to blocks a
     assert.doesNotMatch(second.body.innerHTML,/<details|Вернитесь|вернитесь|пример из меню/);
   }
 });
+test('test site always shows Shopping, keeps sandbox wording and ignores any stored A/B choice',async()=>{
+  const data={...withExtraPrices(prices,Date.parse(prices.asOf)),maxAvailable:true};
+  let reads=0;
+  const q=form({prices:data,initialCount:4,nearby:[6,7]},true,{
+    familyPageMode:'test',familyPaywall:{shopping:'BASKET'},
+    localStorage:{getItem(){reads++;return JSON.stringify({variant:'calendar',expires:Date.now()+60000});}}
+  });
+  q.next(7);
+  assert.equal(q.dialog.dataset.wall,'shopping');
+  assert.equal(reads,0);
+  assert.match(q.body.innerHTML,/BASKET.*четверых/s);
+  assert.match(q.footer.innerHTML,/Где открыть приложение\?/);
+  assert.match(q.footer.innerHTML,/Доступ на 30 дней · Без списания/);
+  assert.match(q.footer.innerHTML,/disabled>Тестовая оплата · 200 ₽/);
+  assert.doesNotMatch(q.footer.innerHTML,/автопродлен|>Оплатить|checked/);
+  assert.equal(q.events.filter(x=>x==='calculated').length,1);
+  q.click('pay');
+  assert.equal(q.orders.length,0);
+  q.click('platform:max');q.consent.checked=true;q.click('pay');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(q.orders[0].platform,'max');
+  assert.equal(q.orders[0].consentVersion,'paywall-v1');
+  assert.equal(q.orders[0].comparison,1);
+  assert.ok(!q.events.some(x=>x.startsWith('price_')));
+});
+
 test('both live paywalls use the actual household and quote, ignore old price framing and require consent',async()=>{
   const data={...withExtraPrices(prices,Date.parse(prices.asOf)),maxAvailable:true};
   for(const arm of ['shopping','calendar']){

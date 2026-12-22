@@ -33,6 +33,17 @@ test('test and live describe the same package and render it once on a priced res
   }
 });
 
+test('test ships only the shopping illustration, live retains both, local preview stays independent',()=>{
+  for(const mode of ['test','live','preview']){
+    const page=build({online:true,mode,ads:true});
+    const art=page.match(/window\.familyPaywall=(\{[^\n]+\});/)?.[1];
+    assert.equal(page.includes('data-family-paywall="v1"'),mode!=='preview');
+    assert.equal(page.includes('.fq-art svg'),mode!=='preview');
+    if(mode==='preview')assert.equal(art,undefined);
+    else assert.deepEqual(Object.keys(JSON.parse(art)),mode==='test'?['shopping']:['shopping','calendar']);
+  }
+});
+
 test('static presentation round-trips the page without transporting local checkout JS',()=>{
   for (const mode of ['test','live']) {
     const {template,assets}=presentation(mode);

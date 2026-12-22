@@ -32,6 +32,7 @@
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
   const priceKey=window.familyPaywall?'family-paywall-v1':'family-price-v2';
+  const shoppingTest=typeof familyPageMode!=='undefined'&&familyPageMode==='test'&&!!window.familyPaywall;
   const arms=window.familyPaywall?['shopping','calendar']:['month','week'];
   let assignedPrice,firstReceipt,assignment;
   function readPrice(){
@@ -44,6 +45,8 @@
     try{localStorage.setItem(priceKey,JSON.stringify(value));}catch{}
   }
   function choosePrice(){
+    // Test checkout uses a fixed screen, independent of production assignments and storage.
+    if(shoppingTest)return 'shopping';
     if(assignedPrice)return assignedPrice;
     const seen=window.familyAssignedPrice?.()||readPrice()?.variant;
     if(arms.includes(seen))return assignedPrice=seen;
@@ -105,7 +108,7 @@
     const state=E.fresh();
     state.store=Number.isInteger(initialShop)&&E.stores[initialShop]?initialShop:6;
     const comparison=window.FamilyComparison;
-    const wall=live&&comparison&&window.familyPaywall;
+    const wall=(live||shoppingTest)&&comparison&&window.familyPaywall;
     const savings=comparison?FamilySavings(prices,Number.isFinite(timestamp)?timestamp:Date.now()):null;
     let report=null,quote=null;
     state.shops=nearby?.includes(state.store)?nearby.slice():[state.store];
@@ -410,7 +413,7 @@
       const variant=choosePrice(),week=variant==='week';
       const scenario=state.shops.length===1?'single':report.amount>0?'saving':
         report.weeks.some(w=>w.coverage.some(c=>c.cost===null))?'partial':'flat';
-      if(wall)return `<p class="fq-tariff" id="fq-duration" data-variant="${variant}" data-scenario="${scenario}">Доступ на 30 дней</p>`;
+      if(wall)return `<p class="fq-tariff" id="fq-duration" data-variant="${variant}" data-scenario="${scenario}">Доступ на 30 дней${shoppingTest?' · Без списания':''}</p>`;
       if(variant==='pending')return `<div class="fq-tariff" data-variant="pending" aria-busy="true">
         <div><strong>Стоимость доступа</strong></div><b>Один платёж за 4 недели меню для всей семьи</b>
         <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
@@ -461,11 +464,11 @@
       'Тестовая оплата без списания · '+(platform==='max'?'MAX':'Telegram');
     const consentBox=()=>`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a>${live?' и <a href="/offer.html" target="_blank" rel="noopener noreferrer">публичную оферту</a>. 200 ₽ за 30 дней, без автопродления.':' на 30 дней за 200 ₽. Тестовая оплата без списания и автопродления.'}</span></label>`;
     const views=[shops,people,timetable,budget,tastes,exclusions,pantry,result];
-    function wallControls(){
+    function wallControls(action){
       if(choosePrice()==='pending')return '<p class="fq-tariff" data-variant="pending" role="status">Загружаем варианты оплаты…</p>';
       return destination()+`<label class="fq-consent"><input type="checkbox" id="fq-consent" autocomplete="off" aria-describedby="fq-alert"><span>Принимаю <a href="/family-menu/terms" target="_blank" rel="noopener noreferrer">условия доступа</a> и&nbsp;<a href="/offer.html" target="_blank" rel="noopener noreferrer">оферту</a></span></label>
         <p id="fq-alert" hidden role="alert"></p>${priceBlock()}
-        <button class="fq-main" type="button" data-fq="pay" aria-describedby="fq-duration" disabled>Оплатить 200 ₽</button>`;
+        <button class="fq-main" type="button" data-fq="pay" aria-describedby="fq-duration" disabled>${action}</button>`;
     }
     function render(reset=true){
       const offset=reset?0:body.scrollTop;
@@ -483,7 +486,7 @@
       const canPay=step===7&&(comparison?!!quote:!E.basket(generated).missing);
       if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 200 ₽':'Тестовая оплата · 200 ₽'):step===7?'Выбрать другой магазин':'Далее';
-      bottom.innerHTML=showWall?wallControls():`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
+      bottom.innerHTML=showWall?wallControls(action):`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
       priceObserver?.disconnect();
       if(canPay&&comparison&&window.familyPriceSeen){
         requestAnimationFrame(checkPrice);
