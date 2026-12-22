@@ -93,6 +93,44 @@ test('store split uses a visible hero, deduplicates choices and follows each vis
   db.exec("DELETE FROM product_analytics_metadata WHERE key='family_hero_shop_since'");
   assert.equal(readAt(600000),null);
 });
+test('checkout controls count measured visits once, by first render, consented ad and later action',t=>{
+  const db=fixture(t),start=Date.parse('2026-12-19T20:59:50Z');
+  const signal=(seq,kind)=>({...ev(seq,7,kind,kind==='submit'?'telegram':null),ms:0});
+  const add=(id,seq,kinds,ts=start)=>{
+    const data={...batch(...kinds.map((k,i)=>signal(seq+i,k))),visit:id};
+    assert.ok(recordFamilyDetails(db,data,ts));
+    assert.ok(recordFamilyDetails(db,{...data,attempt:2},ts+10));
+  };
+  const query=()=>familyLinkReport(db,new URLSearchParams('period=custom&from=2026-12-19&to=2026-12-19'),start+60000).payControls;
+  assert.equal(query().all.ready,0);
+  add(visit,1,['pay_ready','pay_seen','terms_seen','pay_blocked','pay_blocked']);
+  add(visit,6,['pay_ready','terms_on','submit'],start+20000);
+  db.prepare('INSERT INTO family_web_attribution VALUES(?,?,?)').run(visit,'717740041',familyEditions.budget);
+  add(randomUUID(),1,['terms_on','submit']); // Older clients have no exposure measurement.
+  add(randomUUID(),1,['pay_ready','pay_seen','terms_on','terms_off','pay_blocked']);
+  add(randomUUID(),1,['pay_ready']);
+  const internal=randomUUID();
+  add(internal,1,['pay_ready','pay_seen','pay_blocked']);
+  order(db);
+  db.prepare("INSERT INTO family_order_attribution VALUES('hidden-order',?)").run(internal);
+  db.exec("INSERT INTO users VALUES(1,'private-test:check');UPDATE family_web_orders SET user_id=1");
+  const data=query();
+  assert.deepEqual(data.all,{ready:3,termsSeen:1,paySeen:2,blocked:2,accepted:2,submitted:1,acceptedAfter:1,submittedAfter:1});
+  assert.equal(data.budget.ready,1);assert.equal(data.list.ready,0);
+  assert.equal(data.budget.submittedAfter,1);
+  assert.ok(!JSON.stringify(data).includes(visit));
+  db.exec("UPDATE family_web_orders SET user_id=NULL,claimed_at='2026-12-19';INSERT INTO family_web_max_orders VALUES('hidden-order','hash',1)");
+  assert.equal(query().all.ready,3);
+  db.exec('UPDATE family_web_max_orders SET internal=0');
+  assert.equal(query().all.ready,4);
+  assert.equal(familyLinkReport(db,'today',start+60000).payControls.all.ready,0);
+  for(const entry of [{...signal(22,'pay_seen'),step:6},{...signal(23,'pay_blocked'),value:'private'},
+    {...signal(24,'terms_seen'),ms:1},signal(25,'payment_tap')])assert.equal(recordFamilyDetails(db,batch(entry),now),false);
+  db.exec("DELETE FROM product_analytics_metadata WHERE key='family_pay_controls_since'");
+  assert.equal(query(),null);
+  setupFamilyDetails(db,start+30000);
+  assert.equal(query(),null);
+});
 test('family dates are inclusive Moscow days within the rolling window and never before launch',()=>{
   const time=Date.parse('2027-01-19T21:00:00Z');
   const range=query=>familyPeriod(new URLSearchParams(query),time);
@@ -227,6 +265,20 @@ test('order cards have only approved fields, no inferred joins, return without p
 });
 const xml=(result,state)=>'<OperationStateResponse><Result><Code>'+result+'</Code></Result>'+
   (state?'<State><Code>'+state+'</Code></State>':'')+'</OperationStateResponse>';
+test('payment status reads only direct codes, ignoring text CDATA and unrelated payment method codes',()=>{
+  const result='<Result><Code>0</Code><Description><![CDATA[OK]]></Description></Result>';
+  const state='<State><Code>10</Code><Description><![CDATA[отмена <State><Code>100</Code></State>]]></Description></State>';
+  const info='<Info><PaymentMethod><Code>100</Code><Description><![CDATA[A & B]]></Description></PaymentMethod></Info>';
+  const wrap=body=>'<?xml version="1.0" encoding="utf-8"?>\n<OperationStateResponse xmlns="http://merchant.roboxchange.com/WebService/">'+body+'</OperationStateResponse>';
+  assert.equal(parseFamilyStatus(wrap(result+state+info)),'cancelled');
+  assert.equal(parseFamilyStatus(wrap(result+state.replace('>10<','>100<')+info)),'success');
+  assert.equal(parseFamilyStatus(wrap(result.replace('>0<','>3<'))),'missing');
+  for(const body of [result+state+state,result+result+state,result+info,result+state.replace(']]>',']>'),
+    result+state.replace('</Code>','</Code><Code>100</Code>'),result+state.replace('>10<','>101<'),
+    result+state.replace('>10<','><![CDATA[100]]><'),result+state.replace(/<\/State>$/,'</X>'),
+    result+'<!DOCTYPE fake>'+state,result+'<!ENTITY fake "100">'+state,result+'<Info>'+state+'</Info>',
+    result+state+'<Broken>',result+state+'<!--<Code>100</Code>-->'])assert.equal(parseFamilyStatus(wrap(body)),null,body);
+});
 test('payment inspection only reads a visible live order, never confirms it and handles missing operations separately',async t=>{
   const db=fixture(t);order(db);
   let calls=0;
@@ -278,6 +330,43 @@ test('detail queue freezes when hidden, retries the same sequence, never stores 
   ctx.document.visibilityState='hidden';handlers.visibilitychange();
   assert.equal(values.at(-1).events.at(-1).ms,600);
   assert.doesNotMatch(JSON.stringify([...storage]),/7899|4567|quick|stove/);
+});
+
+test('checkout visibility respects occlusion, hidden tabs and native disabled taps without tracking a drag',()=>{
+  const fired=[],handlers={},win={addEventListener(){}},doc={visibilityState:'visible',addEventListener(){},getElementById:()=>null};
+  win.self=win.top=win;
+  const element=top=>({isConnected:true,contains(node){return node===this;},getClientRects:()=>[1],
+    getBoundingClientRect:()=>({left:0,width:100,right:100,top,bottom:top+30,height:30})});
+  const pay=element(60),box=element(0);pay.disabled=true;box.checked=false;
+  const bottom={querySelector:q=>q==='#fq-consent'?box:pay,addEventListener:(k,fn)=>handlers[k]=fn};
+  const dialog={open:true,hasAttribute:()=>false,addEventListener(){}};
+  let measure;
+  const ctx={location:{origin:'https://dishfinder.ru'},window:win,document:doc,performance:{now:()=>1},
+    innerWidth:320,innerHeight:200,AbortController,getComputedStyle:()=>({opacity:'1',visibility:'visible'}),
+    requestAnimationFrame:fn=>{measure=fn;},cancelAnimationFrame(){},setTimeout(){},clearTimeout(){},
+    deliverFamilySignal:(path,at,make,finish)=>{fired.push(...make(1).events);finish(true);}};
+  runInNewContext(readFileSync('src/family-web/details.js','utf8'),ctx);
+  ctx.startFamilyDetails(visit,()=>doc.visibilityState==='visible');
+  win.familyDetail(7,'open');
+  const stop=win.familyWatchPayment(dialog,bottom);
+  const tap={isPrimary:true,isTrusted:true,button:0,pointerId:1,clientX:50,clientY:75};
+  const attempt=props=>{handlers.pointerdown(tap);handlers.pointerup({...tap,...props});};
+  doc.elementFromPoint=()=>null;
+  doc.visibilityState='hidden';measure();attempt({});
+  doc.visibilityState='visible';measure();attempt({});
+  doc.elementFromPoint=(_,y)=>y<30?box:bottom;
+  measure();measure();
+  attempt({clientX:75});attempt({button:2});attempt({isTrusted:false});
+  handlers.pointerdown(tap);handlers.pointercancel();handlers.pointerup(tap);
+  pay.disabled=false;box.checked=true;attempt({});
+  win.familyDetail(7,'terms_on');
+  assert.deepEqual(fired.map(x=>x.kind),['open','pay_ready','terms_seen','pay_seen','terms_on']);
+  pay.disabled=true;box.checked=false;attempt({});attempt({});
+  stop();
+  assert.equal(fired.filter(x=>x.kind==='pay_blocked').length,1);
+  assert.equal(fired.at(-1).value,null);
+  assert.equal(fired.at(-1).ms,0);
+  assert.ok(!JSON.stringify(fired).includes('clientX'));
 });
 
 test('comparison actions keep sample interactions separate from personal results and limit fields',t=>{

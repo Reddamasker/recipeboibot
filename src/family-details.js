@@ -42,6 +42,7 @@ function validEvent(e) {
   if(kind==='block')return [0,2,3,4,5,6].includes(step)&&value===null;
   if(kind==='platform'||kind==='submit')return step===7&&['telegram','max'].includes(value);
   if(kind==='terms_on'||kind==='terms_off')return step===7&&value===null;
+  if(['pay_ready','terms_seen','pay_seen','pay_blocked'].includes(kind))return step===7&&value===null&&e.ms===0;
   return (kind==='change'||kind==='done'&&step<7||kind==='result'&&step===7)&&validStep[step](value);
 }
 export function purgeFamilyDetails(db,now=Date.now()){
@@ -63,6 +64,7 @@ export function setupFamilyDetails(db,now=Date.now()){
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_quiz_steps_since',new Date(now).toISOString());
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_landing_since',new Date(now).toISOString());
   db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_hero_shop_since',new Date(now).toISOString());
+  db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)').run('family_pay_controls_since',new Date(now).toISOString());
   const expire=()=>{try{purgeFamilyDetails(db);}catch{console.warn('family_details_cleanup_failed');}};
   expire();
   setInterval(expire,3600000).unref();

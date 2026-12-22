@@ -128,6 +128,47 @@ export function familyShopReport(db,start,end,at){
   return result;
 }
 
+// A checkout-capable render marks support for these measurements. Older
+// clients and results with no payable offer do not belong in the denominator.
+function payControlsReport(db,start,end,at){
+  const since=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_pay_controls_since'").get()?.value;
+  if(!since||since>end)return null;
+  const empty=()=>({ready:0,termsSeen:0,paySeen:0,blocked:0,accepted:0,submitted:0,acceptedAfter:0,submittedAfter:0});
+  const result={since,all:empty(),budget:empty(),list:empty()};
+  const rows=db.prepare(`WITH ready AS (
+    SELECT visit,MIN(seq) first_seq,MIN(created_at) first_at FROM family_quiz_steps
+    WHERE step=7 AND kind='pay_ready' AND created_at BETWEEN ? AND ? GROUP BY visit
+    HAVING MIN(created_at) BETWEEN ? AND ?
+  )
+  SELECT a.ad_id ad, MAX(s.kind='terms_seen') termsSeen, MAX(s.kind='pay_seen') paySeen,
+    MIN(CASE WHEN s.kind='pay_blocked' THEN s.seq END) blockedAt,
+    MAX(CASE WHEN s.kind='terms_on' THEN s.seq END) acceptedAt,
+    MAX(CASE WHEN s.kind='submit' THEN s.seq END) submittedAt
+  FROM ready r JOIN family_quiz_steps s ON s.visit=r.visit AND s.step=7 AND s.seq>=r.first_seq AND s.created_at<=?
+  LEFT JOIN family_web_attribution a ON a.visit=r.visit AND a.campaign_id=?
+  WHERE NOT EXISTS (SELECT 1 FROM family_order_attribution link JOIN family_web_orders o ON o.id=link.order_id
+    LEFT JOIN family_web_max_orders m ON m.order_id=o.id LEFT JOIN users u ON u.id=o.user_id
+    WHERE link.visit=r.visit AND o.mode='live' AND NOT COALESCE((o.user_id IS NULL AND o.claimed_at IS NULL)
+      OR (${analyticsUserCondition}) OR (m.owner_hash IS NOT NULL AND m.internal=0),0))
+  GROUP BY r.visit`).iterate(since,at,start,end,at,familySearchId,...analyticsExcludedIds);
+  for(const row of rows){
+    const edition=Object.keys(familyEditions).find(k=>familyEditions[k]===row.ad);
+    for(const entry of edition?[result.all,result[edition]]:[result.all]){
+      entry.ready++;
+      entry.termsSeen+=row.termsSeen;
+      entry.paySeen+=row.paySeen;
+      if(row.acceptedAt!=null)entry.accepted++;
+      if(row.submittedAt!=null)entry.submitted++;
+      if(row.blockedAt!=null){
+        entry.blocked++;
+        if(row.acceptedAt>row.blockedAt)entry.acceptedAfter++;
+        if(row.submittedAt>row.blockedAt)entry.submittedAfter++;
+      }
+    }
+  }
+  return result;
+}
+
 export function familyLinkReport(db,params,now=Date.now()) {
   const {from,to,min,max,start,end}=familyPeriod(params,now);
   const at=new Date(now).toISOString();
@@ -203,5 +244,6 @@ export function familyLinkReport(db,params,now=Date.now()) {
         .all(at,start,end,...analyticsExcludedIds))add(r,['clients','paid']);
   }
   return {from,to,min,max,at,since,site,tagged,byEdition,orderClicks,funnel,delivery:deliveryReport(db,start,end,from,to),
+    payControls:payControlsReport(db,start,end,at),
     shopTest:familyShopReport(db,start,end,at),priceTest:familyPriceReport(db,start,end,at)};
 }

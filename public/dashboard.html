@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-price-blocks-1" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Воронка — Твои рецепты</title><link rel="stylesheet" href="/dashboard.css?v=family-landing-2"><link rel="stylesheet" href="/dashboard-heatmap.css?v=map-direct-2"><script src="/dashboard-heatmap.js?v=map-direct-2" defer></script><script src="/dashboard-catalog-visits.js?v=unified-recipe-1" defer></script><script src="/dashboard-user-journeys.js?v=smart-week-1" defer></script><link rel="stylesheet" href="/dashboard-offers.css?v=menu-3"><script src="/dashboard-offers.js?v=entry-1" defer></script><script src="/dashboard-campaign-journey.js?v=entry-1" defer></script><script src="/dashboard.js?v=family-pay-controls-1" defer></script></head>
 <body class="campaign-dashboard">
   <section id="dashboard-loading" class="login" role="status">
     <div class="login-card">
@@ -57,6 +57,15 @@
           <p>«Весь сайт» включает и визиты с меткой, и остальные визиты на странице семейного меню. Столбцы нельзя складывать. Каждый шаг считаем один раз за визит в день первого выполнения. Заказы считаем отдельно по дате создания, оплату подтверждает касса. Суммы до комиссий и возвратов.</p>
           <p>Считаем группы переходов. Конкретный клик связываем с заказом и передаём в Метрику только с согласия посетителя.</p>
         </details>
+        <section id="family-pay-controls" aria-labelledby="pay-controls-title">
+          <h3 id="pay-controls-title">От расчёта к оплате</h3>
+          <p id="pay-controls-note" class="panel-note"></p>
+          <table aria-label="Условия и кнопка оплаты" hidden id="pay-controls-table">
+            <thead><tr><th>Действие</th><th>Визиты</th><th>Доля</th></tr></thead>
+            <tbody id="pay-controls-rows"></tbody>
+          </table>
+          <p id="pay-controls-help" class="panel-note" hidden>Показ засчитывается, когда центр элемента виден в открытой вкладке. Нажатие на неактивную кнопку не создаёт заказ. Повторы в визите считаем один раз. В двух последних строках доля рассчитана от визитов с такой попыткой, выше — от визитов с формой оплаты.</p>
+        </section>
         <section id="family-shop-test" aria-labelledby="shop-title">
           <h3 id="shop-title">Выбор магазина на первом экране</h3>
           <p id="shop-coverage" class="panel-note"></p>

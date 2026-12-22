@@ -20,6 +20,8 @@
 #family-quiz .fq-bottom{background:var(--fq-bg);padding:10px var(--fq-pad) 22px;box-shadow:0 -6px 16px #39244706;position:relative}
 #family-quiz .fq-main{width:100%;min-height:58px;justify-content:center;line-height:1.2;font-size:17px;font-weight:700;letter-spacing:-.018em;border-radius:18px;color:white;background:linear-gradient(105deg,#943951,var(--berry) 60%,#b14d69);box-shadow:0 8px 18px #92274a23;padding:14px 10px}
 #family-quiz .fq-main:disabled{opacity:.55;box-shadow:none}
+/* A native disabled control can swallow pointer events. Hit-test on its non-interactive parent. */
+#family-quiz .fq-main[data-fq=pay]:disabled{pointer-events:none}
 #family-quiz .fq-main svg,#family-quiz summary svg{width:17px;height:17px}
 #family-quiz [role=alert]{padding:0 0 10px;color:#962947;font-weight:600;font-size:14px}
 #family-quiz .fq-sub{font-size:15px;letter-spacing:-.012em;margin:8px 0 18px}

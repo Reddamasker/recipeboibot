@@ -185,6 +185,8 @@ const insights=(()=>{
     checkout_network:'Ошибка соединения при оформлении',checkout_unavailable:'Касса или выдача временно недоступна',
     checkout_limit:'Слишком много попыток',checkout_invalid:'Сайт не смог открыть переход к кассе',
     checkout_timeout:'Истекло время запроса заказа',retry_pay:'Повторили переход к оплате',resume:'Вернулись к заказу',
+    pay_ready:'Доступна форма оформления',terms_seen:'Галочка условий попала на экран',
+    pay_seen:'Кнопка «Оплатить» попала на экран',pay_blocked:'Попытались нажать «Оплатить» до принятия условий',
     terms_on:'Приняли условия',terms_off:'Сняли отметку об условиях'};
   const blocked=['Магазин не выбран','','Нет дней или приёмов пищи','Некорректная сумма','Не выбрана техника','Не хватает подходящих блюд','Проверьте количество запасов'];
   const provider={missing:'Операция пока не найдена. Касса могла открыться до подтверждения реквизитов. Причина неизвестна.',
@@ -341,7 +343,7 @@ const insights=(()=>{
       }
       if(k==='close')text='Закрыли на шаге «'+steps[i]+'»';
       if(k==='reason'){reason=choices[v];text='Ответ посетителя · '+reason;}
-      if(!['reason','pause','sample','breakdown'].includes(k)){stage=k;latestStep=i;}
+      if(!['reason','pause','sample','breakdown','pay_ready','terms_seen','pay_seen'].includes(k)){stage=k;latestStep=i;}
       if(e.at>lastStepAt)lastStepAt=e.at;
       if(text)timeline.push({at:lastStepAt,text});
     }
@@ -358,6 +360,7 @@ const insights=(()=>{
     else if(stage==='failed_return')final='Возврат без оплаты';
     else if(stage==='paid_screen'||events.has('redirect'))final='Переход к получению меню';
     else if(stage==='block')final=blocked[latestStep];
+    else if(stage==='pay_blocked')final='Нажали «Оплатить» до принятия условий';
     else if(stage==='submit')final='Нажали «Оплатить»';
     else if(stage==='result'||['platform','terms_on','terms_off'].includes(stage))final='Расчёт получен';
     else if(latestStep!=null&&latestStep<7&&stage!=='open'&&stage!=='change'&&stage!=='done')final=latest;
@@ -466,6 +469,30 @@ const insights=(()=>{
   return {refresh,clear};
 })();
 
+function drawPayControls(data,edition){
+  const note=$('#pay-controls-note'),body=$('#pay-controls-rows'),group=data?.[edition];
+  body.replaceChildren();
+  $('#pay-controls-table').hidden=$('#pay-controls-help').hidden=!group?.ready;
+  if(!group){
+    note.textContent='За этот период данных о видимости условий и кнопки нет.';
+    return;
+  }
+  const scope=edition==='all'?'Весь сайт, включая визиты без метки.':'Только визиты с подтверждённой привязкой к выбранному объявлению.';
+  const start=new Date(data.since).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+  note.textContent=`Сбор с ${start} МСК. ${scope} Даты по первому появлению формы в визите. Дальнейшие действия учтены на момент отчёта.`+
+    (group.ready?'':' За выбранные даты визитов с замером нет.');
+  for(const [key,label,base=group.ready] of [
+    ['ready','Результат с формой оплаты'],['termsSeen','Галочка условий попала на экран'],
+    ['paySeen','Кнопка «Оплатить» попала на экран'],['accepted','Приняли условия'],
+    ['submitted','Начали оформление'],['blocked','Нажали неактивную кнопку до принятия условий'],
+    ['acceptedAfter','После попытки приняли условия',group.blocked],
+    ['submittedAfter','После попытки начали оформление',group.blocked]
+  ]){
+    const tr=node('tr'),th=node('th','',label);th.scope='row';
+    const pct=base?(group[key]/base).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:1}):'—';
+    tr.append(th,node('td','',number(group[key])),node('td','',pct));body.append(tr);
+  }
+}
 function drawShopTest(test,edition){
   const body=$('#shop-rows'),note=$('#shop-coverage');
   body.replaceChildren();
@@ -525,6 +552,7 @@ function drawPriceTest(test,edition) {
 for(const id of ['#fp-source','#fp-case','#fp-cohort'])$(id).addEventListener('change',()=>drawPriceTest(report?.family?.priceTest,$('#family-edition').value));
 function drawFamilyReport(data) {
   const f=data.family, edition=$('#family-edition').value;
+  drawPayControls(f?.payControls,edition);
   drawShopTest(f?.shopTest,edition);
   drawPriceTest(f?.priceTest,edition);
   const body=$('#family-steps'),spend=$('#family-spend');

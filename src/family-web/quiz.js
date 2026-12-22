@@ -385,7 +385,7 @@
         <b>${week?'200 ₽ одним платежом за 4 недели меню':'Один платёж за 4 недели меню для всей семьи'}</b>
         <p>Рецепты, замена блюд и списки покупок по магазинам с учётом запасов дома.</p></div>`;
     }
-    let priceObserver,loadingPrice=false;
+    let priceObserver,loadingPrice=false,stopPaymentWatch;
     function visibleTariff(){
       if(!window.familyPriceSeen||window.familyAssignedPrice?.()||!dialog.open||step!==7||!quote||document.visibilityState!=='visible')return;
       const el=bottom.querySelector('.fq-tariff');
@@ -456,6 +456,10 @@
       else if(focus) [...dialog.querySelectorAll('[data-fq]')].find(el=>el.dataset.fq===focus)?.focus({preventScroll:true});
       body.scrollTop=offset;
       if(window.familyDetail){observe();requestAnimationFrame(observe);}
+      try{
+        stopPaymentWatch?.();
+        stopPaymentWatch=live&&canPay?window.familyWatchPayment?.(dialog,bottom):undefined;
+      }catch{}
       if(step===7&&!calculated){
         calculated=true;
         track('calculated');
@@ -648,6 +652,7 @@
     });
     dialog.addEventListener('cancel',e=>{if(paying)e.preventDefault();});
     dialog.addEventListener('close',()=>{
+      try{stopPaymentWatch?.();}catch{}
       priceObserver?.disconnect();
       if(window.familyPriceSeen)document.removeEventListener('visibilitychange',checkPrice);
       if(window.familyDetail)document.removeEventListener('visibilitychange',observe);
