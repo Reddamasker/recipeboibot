@@ -71,7 +71,17 @@ export function markFulfillmentIssue(db,userId,kind,now=Date.now()){
     return true;
   },false);
 }
-export const markFulfillmentComplaint=(db,userId,now)=>markFulfillmentIssue(db,userId,'complaint',now);
+export function markFulfillmentComplaint(db,userId,now=Date.now(),orderKey){
+  // Unbound complaints can precede the first scan. Once a ticket is tied to
+  // a purchase, never fall back to another currently active order of this user.
+  if(orderKey==null)return markFulfillmentIssue(db,userId,'complaint',now);
+  if(!userId||!/^[a-f0-9]{16}$/.test(orderKey))return false;
+  return safely(()=>{
+    const at=stamp(now);
+    return !!db.prepare(`UPDATE family_delivery_orders SET complaint_at=coalesce(complaint_at,?)
+      WHERE key=? AND user_id=? AND claimed_at<=? AND expires_at>?`).run(at,orderKey,userId,at,at).changes;
+  },false);
+}
 
 // The site caller has already authenticated this UUID with the separate
 // checkout key. No unverified user-supplied ticket code is accepted here.

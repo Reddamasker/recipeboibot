@@ -347,3 +347,58 @@ test('owner refusal cannot poison the customer update, backoff remains durable a
   finally { gate.resolve(); await legacy; }
   assert.equal(saved.delivered,true);
 });
+
+test('an old support reply cannot mark a renewed subscription, including a ticket predating its first scan',async t=>{
+  const {syncLocalFulfillment}=await import('../src/family-fulfillment.js');
+  const at=n=>now+n*minute, iso=n=>new Date(at(n)).toISOString();
+  t.mock.timers.enable({apis:['Date'],now:at(0)});
+  setupFulfillment(db,false);
+  const known=customer(), deferred=customer(), beforeScan=customer();
+  const order=(person,key,from,to)=>db.prepare(`INSERT INTO family_delivery_orders
+    (key,user_id,platform,source,paid_at,claimed_at,expires_at) VALUES(?,?,'telegram','site',?,?,?)`)
+    .run(key,person.user.id,iso(from),iso(from),iso(to));
+  const complaint=key=>db.prepare('SELECT complaint_at AS stamp FROM family_delivery_orders WHERE key=?').get(key).stamp;
+  const bound=id=>JSON.parse(db.prepare('SELECT purchase_json FROM support_cases WHERE id=?').get(id).purchase_json || 'null')?.key;
+  const answer=async ticket=>{
+    const preview=prepare(ticket.caseId,{purchaseFor:supportPurchase});
+    assert.equal((await sendReply(preview,{purchaseFor:supportPurchase,send:async()=>123})).status,'sent');
+  };
+  order(known,'aa00000000000001',-5,10);
+  // No complaint on A yet. The initial question pre-dated the failure.
+  const ticket=await known.submit({category:'other',message:'Вопрос по меню'});
+  assert.equal(bound(ticket.caseId),'aa00000000000001');
+  await answer(ticket);
+  const waiting=await deferred.submit();
+  const delayed=await beforeScan.submit();
+  await answer(waiting);
+  assert.equal(bound(waiting.caseId),undefined);
+  t.mock.timers.tick(minute);
+  await beforeScan.submit({caseId:delayed.caseId,category:'other',message:'Дополнение'});
+  order(deferred,'aa00000000000002',-5,10);
+  order(beforeScan,'aa00000000000003',-5,10);
+  syncLocalFulfillment(db,iso(1));
+  assert.equal(complaint('aa00000000000002'),iso(0));
+  assert.equal(complaint('aa00000000000003'),iso(0));
+  assert.equal(supportCard(db,waiting.caseId,{purchaseFor:supportPurchase}).purchase.key,'aa00000000000002');
+  t.mock.timers.tick(12*minute);
+  order(known,'bb00000000000001',11,80);
+  order(deferred,'bb00000000000002',11,80);
+  assert.equal(supportCard(db,waiting.caseId,{purchaseFor:supportPurchase}).purchase,null);
+  for(const [person,old] of [[known,ticket],[deferred,waiting]]){
+    const again=await person.submit({caseId:old.caseId,category:'menu_unavailable'});
+    assert.equal(again.caseId,old.caseId);
+    assert.equal(supportCard(db,old.caseId,{purchaseFor:supportPurchase}).purchase,null);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM family_delivery_issues WHERE kind='complaint' AND user_id=?").get(person.user.id).n,0);
+  }
+  syncLocalFulfillment(db,iso(13));
+  assert.equal(bound(ticket.caseId),'aa00000000000001');
+  assert.equal(complaint('aa00000000000001'),null);
+  assert.equal(complaint('aa00000000000002'),iso(0));
+  assert.equal(complaint('bb00000000000001'),null);
+  assert.equal(complaint('bb00000000000002'),null);
+  // A new complaint about the newly paid order still works independently.
+  const fresh=await known.submit();
+  assert.notEqual(fresh.caseId,ticket.caseId);
+  assert.equal(bound(fresh.caseId),'bb00000000000001');
+  assert.equal(complaint('bb00000000000001'),iso(13));
+});

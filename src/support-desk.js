@@ -150,9 +150,10 @@ export function registerSupportRequest(db, { userId, sender, input, platform, no
     }
     // Never reassign a complaint about a previous purchase to a new order.
     const original = JSON.parse(current?.purchase_json || 'null');
-    if (original?.key && original.key !== purchase?.key) {
+    const newerOrder = current && !site && !original?.key && Date.parse(purchase?.claimedAt) > current.created_at;
+    if (newerOrder || (original?.key && original.key !== purchase?.key)) {
       if (purchase && !input.caseId) current = null;
-      else purchase = { key:original.key, state:'unavailable' };
+      else purchase = original?.key ? { key:original.key, state:'unavailable' } : null;
     }
     // Preserve the key even when the second tap used a different update ID.
     // Replaying it after a reply must not reopen an already handled case.
@@ -187,7 +188,11 @@ export function registerSupportRequest(db, { userId, sender, input, platform, no
         sender.username || null,message,surface === 'app' ? 'app' : platform,new Date(now).toISOString());
     db.prepare(`INSERT INTO support_incoming(id,case_id,request_hash,message_id,site_text,created_at)
       VALUES(?,?,?,?,?,?)`).run(id,caseId,request,site ? null : id,site ? message : null,now);
-    return { row: supportIncoming(db,id), repeated: !!legacy };
+    // The verified key is internal. Do not copy it to the caller's receipt or
+    // notification. Before the first scan, keep the initial complaint's time.
+    return { row:supportIncoming(db,id), repeated:!!legacy, complaintKey:purchase?.key,
+      complaintAt:!purchase && isAccess(current?.category) ? current.created_at : now,
+      skipComplaint:!!(newerOrder && current) };
   });
 }
 
@@ -247,7 +252,9 @@ export function supportCard(db, id, { now = Date.now(), purchaseFor, network = n
   if (!row) throw inactive();
   const original = JSON.parse(row.purchase_json || 'null');
   const current = purchaseFor ? purchaseFacts(purchaseFor(row)) : original;
-  const purchase = original && original.key !== current?.key ? null : current;
+  const mismatched = original ? original.key !== current?.key :
+    row.platform !== 'site' && Date.parse(current?.claimedAt) > row.created_at;
+  const purchase = mismatched ? null : current;
   const similar = db.prepare(`SELECT COUNT(*) AS n FROM support_cases WHERE platform=? AND category=?
     AND id<>? AND updated_at>=? AND state='open'`).get(row.platform,row.category,row.id,now-30*minute).n;
   const messages = db.prepare(`SELECT i.created_at AS received,COALESCE(f.message,i.site_text) AS message,

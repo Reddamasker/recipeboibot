@@ -79,10 +79,11 @@ export async function submitFeedback(userId, sender, input, send) {
   // A site case is possible only from the verified order handler, never from app form fields.
   const platform = userId === null && input.source === 'site' ? 'site' : config.botPlatform;
   const purchase = supportPurchase({ user_id:userId, platform },platform === 'site' ? input.orderRef : undefined);
-  const { row, repeated } = registerSupportRequest(db, { userId, sender, input, platform, purchase, drafts:draftsEnabled() });
+  const { row, repeated, complaintKey, complaintAt, skipComplaint } = registerSupportRequest(db,
+    { userId, sender, input, platform, purchase, drafts:draftsEnabled() });
   if (!repeated && row.category !== 'other') {
     if (platform === 'site') markFulfillmentSiteComplaint(db,input.orderRef);
-    else markFulfillmentComplaint(db,userId);
+    else if (!skipComplaint) markFulfillmentComplaint(db,userId,complaintAt,complaintKey);
   }
   const receipt = { id:row.id, caseId:row.caseId, number:row.caseNumber, repeated };
   if (input.deferDelivery === true && (input.source === 'chat' || platform === 'site')) {
