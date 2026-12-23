@@ -1,4 +1,5 @@
-// Read-only live check. No identity data, synthetic user events or bot messages.
+// The optional anonymous /api/me probe records an auth_error(boot). Keep it
+// out of routine reachability checks. No user identity or bot messages.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { get as httpGet } from 'node:http';
@@ -8,6 +9,8 @@ const origin = 'https://max.dishfinder.ru';
 const addresses = { moscow: '195.58.34.184', spb: '89.223.123.75' };
 const node = process.argv[2] ?? 'dns';
 assert.ok(node === 'dns' || Object.hasOwn(addresses, node), 'Expected dns, moscow or spb');
+const checkAuth = process.argv[3] === '--check-auth';
+assert.ok(process.argv.length <= (checkAuth ? 4 : 3), 'Unexpected argument');
 
 // Pin only the socket destination. Keep the actual Host, SNI and certificate checks.
 async function request(path, status, base = origin) {
@@ -49,10 +52,11 @@ for (const path of [route, '/app']) {
   assert.ok(entry.bytes.equals(root.bytes), 'Entry document changed at ' + path);
 }
 await request('/healthz', 200);
-for (const path of ['/api/me', '/api/workspace/menu-weeks', '/api/family-menu/access', '/api/library']) {
+const protectedPaths = checkAuth ? ['/api/me', '/api/workspace/menu-weeks', '/api/family-menu/access', '/api/library'] : [];
+for (const path of protectedPaths) {
   const response = await request(path, 401);
   assert.match(response.headers.get('content-type') || '', /application\/json/);
 }
 
 console.log(JSON.stringify({ origin, node, bytes: root.bytes.length, sha256: createHash('sha256').update(root.bytes).digest('hex'),
-  entryRoutes: 3, protectedEndpoints: 4, elapsedMs: Date.now() - start }));
+  entryRoutes: 3, protectedEndpoints: protectedPaths.length, elapsedMs: Date.now() - start }));
