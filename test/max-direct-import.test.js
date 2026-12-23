@@ -11,8 +11,8 @@ test.after(()=>{db.close();for(const s of ['','-wal','-shm'])fs.rmSync(file+s,{f
 test('normal scheduler import includes MAX independently, keeps VAT and exports the correct native link',async()=>{
  assert.equal(directImportSettings('ya-max-dinner-202610').campaignId,'715109276');
  const seen=[];await syncDirectCampaigns('all',{transport:async(url,init)=>{
-  const id=JSON.parse(init.body).params.SelectionCriteria.Filter[0].Values[0];seen.push(id);
-  return new Response('CampaignId\tImpressions\tClicks\tCost\n'+id+'\t0\t0\t0.00\n');
+  const ids=JSON.parse(init.body).params.SelectionCriteria.Filter[0].Values;seen.push(...ids);
+  return new Response('CampaignId\tImpressions\tClicks\tCost\n'+ids.map(id=>id+'\t0\t0\t0.00\n').join(''));
  }});
  assert.deepEqual(seen.sort(),['715053149','715109276']);
  const report=dashboardFunnelReport('ya-max-dinner-202610');

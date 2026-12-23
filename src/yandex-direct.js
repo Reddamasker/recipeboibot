@@ -59,7 +59,8 @@ function aggregateDirectStats(rows) {
     impressions, clicks, costRub, cpcRub: clicks ? Number((costRub / clicks).toFixed(2)) : null,
     syncedAt: times[0] || null, attemptedAt: rows.map(row => row.attemptedAt).filter(Boolean).sort().at(-1) || null,
     status: errors.length ? 'error' : rows.some(row => row.status === 'waiting') ? 'waiting' : 'ready',
-    error: errors.length ? 'Часть кампаний не обновилась. Последние доступные данные сохранены.' : null,
+    error: errors.length === rows.length && errors.length && errors.every(row => row.error === errors[0].error)
+      ? errors[0].error : errors.length ? 'Часть кампаний не обновилась. Последние доступные данные сохранены.' : null,
     includesVat: true, reachAvailable: false };
 }
 export function dashboardFunnelReport(slug = 'all') {
@@ -121,92 +122,150 @@ function configuredDirectSettings() {
 }
 export async function syncDirectCampaigns(slug = 'all', options = {}) {
   if (slug !== 'all') return syncDirectStats({ ...options, settings: directImportSettings(slug) });
-  const results = await Promise.allSettled(configuredDirectSettings().map(settings => syncDirectStats({ ...options, settings })));
+  const results = await Promise.allSettled(syncTargets(configuredDirectSettings(), options));
   const failed = results.find(result => result.status === 'rejected');
   if (failed) throw failed.reason;
   return { campaigns: results.map(result => result.value) };
 }
 export function directReportRequest(campaignId, at = new Date()) {
-  if (!/^[1-9]\d{0,15}$/.test(String(campaignId))) throw new Error('Неверный ID кампании Директа');
-  const params = { SelectionCriteria: { Filter: [{ Field: 'CampaignId', Operator: 'EQUALS', Values: [String(campaignId)] }] },
+  const ids = [...new Set([campaignId].flat().map(String))];
+  if (!ids.length || ids.some(id => !/^[1-9]\d{0,15}$/.test(id))) throw new Error('Неверный ID кампании Директа');
+  const params = { SelectionCriteria: { Filter: [{ Field: 'CampaignId', Operator: ids.length > 1 ? 'IN' : 'EQUALS', Values: ids }] },
     FieldNames: fields, ReportType: 'CAMPAIGN_PERFORMANCE_REPORT', DateRangeType: 'ALL_TIME',
     Format: 'TSV', IncludeVAT: 'YES' };
   // Each import gets a new report; retries within that import keep the same request.
   params.ReportName = `recipes-${createHash('sha256').update(JSON.stringify(params) + at.toISOString()).digest('hex').slice(0, 24)}`;
   return { params };
 }
+
+class ReportError extends Error {}
+const emptyTotals = () => ({ impressions: 0, clicks: 0, costKopeks: 0 });
 export function parseDirectReport(text, campaignId) {
+  return parseCampaignRows(text, [String(campaignId)]).get(String(campaignId)) ?? emptyTotals();
+}
+function parseCampaignRows(text, ids) {
   const lines = String(text).replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-  if (lines.shift() !== fields.join('\t')) throw new Error('Неверный заголовок отчёта Директа');
-  let result = { impressions: 0, clicks: 0, costKopeks: 0 }, rows = 0;
+  if (lines.shift() !== fields.join('\t')) throw new ReportError('Неверный заголовок отчёта Директа');
+  const rows = new Map();
   for (const line of lines.filter(Boolean)) {
     const values = line.split('\t');
-    if (values.length !== 4 || values[0] !== String(campaignId) || ++rows > 1) throw new Error('Неверная кампания или структура отчёта Директа');
+    const id = values[0];
+    if (values.length !== 4 || !ids.includes(id) || rows.has(id)) throw new ReportError('Неверная кампания или структура отчёта Директа');
     const [impressions, clicks] = values.slice(1, 3).map(value => /^\d+$/.test(value) ? Number(value) : NaN);
-    if (!/^\d+(?:\.\d{1,2})?$/.test(values[3])) throw new Error('Неверная сумма отчёта Директа');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(values[3])) throw new ReportError('Неверная сумма отчёта Директа');
     const costKopeks = Math.round(Number(values[3]) * 100);
-    if (![impressions, clicks, costKopeks].every(value => Number.isSafeInteger(value) && value >= 0)) throw new Error('Неверные числа отчёта Директа');
-    result = { impressions, clicks, costKopeks };
+    if (![impressions, clicks, costKopeks].every(value => Number.isSafeInteger(value) && value >= 0)) throw new ReportError('Неверные числа отчёта Директа');
+    rows.set(id, { impressions, clicks, costKopeks });
   }
-  return result;
+  return rows;
 }
 
 const running = new Map();
 let timer = null;
-export function syncDirectStats({ settings = directImportSettings(), transport = fetch, at = new Date(), wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
-  const key = `${settings.slug}:${settings.campaignId}`;
-  if (running.has(key)) return running.get(key);
-  const result = importReport(settings, transport, at, wait).finally(() => running.delete(key));
-  running.set(key, result);
-  return result;
+export function syncDirectStats({ settings = directImportSettings(), ...options } = {}) {
+  return syncTargets([settings], options)[0];
 }
-async function importReport(settings, transport, at, wait) {
-  const { token, login, campaignId, slug } = settings;
-  if (!token) throw new Error('Доступ к API Директа ещё не подключён');
-  const request = directReportRequest(campaignId, at);
-  createCampaign(slug, settings.name || slug);
-  const timestamp = at.toISOString();
-  db.prepare(`INSERT INTO acquisition_direct_stats(slug,campaign_id,attempted_at,status) VALUES(?,?,?,'waiting')
-    ON CONFLICT(slug) DO UPDATE SET campaign_id=excluded.campaign_id,attempted_at=excluded.attempted_at,status='waiting',error=NULL`).run(slug, String(campaignId), timestamp);
-  try {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const response = await transport(DIRECT_REPORT_URL, { method: 'POST', signal: AbortSignal.timeout(20000),
-        headers: { Authorization: `Bearer ${token}`, ...(login ? { 'Client-Login': login } : {}), 'Content-Type': 'application/json; charset=utf-8',
-          'Accept-Language': 'ru', processingMode: 'auto', returnMoneyInMicros: 'false', skipReportHeader: 'true', skipColumnHeader: 'false', skipReportSummary: 'true' },
-        body: JSON.stringify(request) });
-      if ([201, 202].includes(response.status)) {
-        if (attempt === 3) return { ...directImportStatus(slug), pending: true };
-        const seconds = Number(response.headers.get('retryIn'));
-        await wait(Math.min(30000, Math.max(1000, Number.isFinite(seconds) ? seconds * 1000 : 5000)));
-        continue;
-      }
-      // Never persist or log API response bodies: they may contain account data or credentials.
-      if (response.status !== 200) {
-        let code;
-        try { code = (await response.json()).error?.error_code; } catch {}
-        if (String(code) === '58') throw new Error('Заявка API ожидает одобрения Яндекса. Импорт продолжит проверку автоматически.');
-        throw new Error(`Директ не отдал статистику (HTTP ${response.status}). Проверьте доступ API.`);
-      }
-      const totals = parseDirectReport(await response.text(), campaignId);
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.prepare('UPDATE acquisition_campaigns SET impressions=?,reach=NULL,stats_updated_at=? WHERE slug=?').run(totals.impressions, timestamp, slug);
-        db.prepare(`UPDATE acquisition_direct_stats SET impressions=?,clicks=?,cost_kopeks=?,synced_at=?,status='ready',error=NULL WHERE slug=?`)
-          .run(totals.impressions, totals.clicks, totals.costKopeks, timestamp, slug);
-        db.exec('COMMIT');
-      } catch (error) { db.exec('ROLLBACK'); throw error; }
-      return directImportStatus(slug);
+const targetKey = target => `${target.slug}:${target.campaignId}`;
+function syncTargets(targets, options) {
+  // A manual refresh can overlap the timer in either order. Join existing
+  // imports per placement and request just the remaining IDs in one report.
+  const unique = new Map(targets.map(target => [targetKey(target), target]));
+  const fresh = [...unique.values()].filter(target => !running.has(targetKey(target)));
+  if (fresh.length) {
+    const batch = importReport(fresh, options);
+    for (const target of fresh) {
+      const key = targetKey(target);
+      const result = batch.then(pending => {
+        const status = directImportStatus(target.slug);
+        if (status.status === 'error') throw new ReportError(status.error);
+        return pending ? { ...status, pending: true } : status;
+      }).finally(() => running.delete(key));
+      running.set(key, result);
     }
+  }
+  return targets.map(target => running.get(targetKey(target)));
+}
+
+async function fetchRows({ token, login }, request, { transport = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  const body = JSON.stringify(request);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await transport(DIRECT_REPORT_URL, { method: 'POST', signal: AbortSignal.timeout(20000),
+      headers: { Authorization: `Bearer ${token}`, ...(login ? { 'Client-Login': login } : {}), 'Content-Type': 'application/json; charset=utf-8',
+        'Accept-Language': 'ru', processingMode: 'auto', returnMoneyInMicros: 'false', skipReportHeader: 'true', skipColumnHeader: 'false', skipReportSummary: 'true' },
+      body });
+    if (response.status === 200) return parseCampaignRows(await response.text(), request.params.SelectionCriteria.Filter[0].Values);
+    const retryMs = Math.min(30000, Math.max(1000, Number(response.headers.get('retryIn')) * 1000 || 5000));
+    if ([201, 202].includes(response.status)) {
+      if (attempt === 3) return null;
+      await wait(retryMs);
+      continue;
+    }
+    // Never log or persist the response body. It may contain credentials.
+    let code;
+    try { code = String((await response.json()).error?.error_code); } catch {}
+    if (code === '58') throw new ReportError('Заявка API ожидает одобрения Яндекса. Импорт продолжит проверку автоматически.');
+    if (code === '56' || code === '9000') {
+      if (attempt === 3) throw new ReportError(code === '56'
+        ? 'Директ ограничил частоту запросов. Последние данные сохранены.'
+        : 'Очередь отчётов Директа заполнена. Последние данные сохранены.');
+      await wait(Math.max(11000, retryMs));
+      continue;
+    }
+    throw new ReportError(`Директ не отдал статистику (HTTP ${response.status}). Последние данные сохранены.`);
+  }
+}
+
+function saveReport(targets, rows, timestamp, markError) {
+  const saveCampaign = db.prepare('UPDATE acquisition_campaigns SET impressions=?,reach=NULL,stats_updated_at=? WHERE slug=?');
+  const saveStats = db.prepare(`UPDATE acquisition_direct_stats SET impressions=?,clicks=?,cost_kopeks=?,synced_at=?,status='ready',error=NULL WHERE slug=?`);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const { slug, campaignId } of targets) {
+      let totals = rows.get(String(campaignId));
+      if (!totals) {
+        // Direct omits campaigns without activity. Never erase a non-empty
+        // all-time history when its row goes missing.
+        const previous = directImportStatus(slug);
+        if (previous.impressions || previous.clicks || previous.costRub) {
+          markError.run('В отчёте Директа нет кампании с историей. Последние данные сохранены.', slug);
+          continue;
+        }
+        totals = emptyTotals();
+      }
+      saveCampaign.run(totals.impressions, timestamp, slug);
+      saveStats.run(totals.impressions, totals.clicks, totals.costKopeks, timestamp, slug);
+    }
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+async function importReport(targets, options) {
+  if (!targets[0].token) throw new Error('Доступ к API Директа ещё не подключён');
+  const at = options.at ?? new Date();
+  const request = directReportRequest(targets.map(target => target.campaignId), at);
+  const timestamp = at.toISOString();
+  const markWaiting = db.prepare(`INSERT INTO acquisition_direct_stats(slug,campaign_id,attempted_at,status) VALUES(?,?,?,'waiting')
+    ON CONFLICT(slug) DO UPDATE SET campaign_id=excluded.campaign_id,attempted_at=excluded.attempted_at,status='waiting',error=NULL`);
+  const markError = db.prepare("UPDATE acquisition_direct_stats SET status='error',error=? WHERE slug=?");
+  for (const { slug, name, campaignId } of targets) {
+    createCampaign(slug, name || slug);
+    markWaiting.run(slug, String(campaignId), timestamp);
+  }
+  try {
+    const rows = await fetchRows(targets[0], request, options);
+    if (!rows) return true;
+    saveReport(targets, rows, timestamp, markError);
+    return false;
   } catch (cause) {
-    const safeMessage = /^Директ не отдал|^Неверн|^Заявка API/.test(cause.message || '') ? cause.message : 'Не удалось обновить статистику Директа. Последние данные сохранены.';
-    db.prepare("UPDATE acquisition_direct_stats SET status='error',error=? WHERE slug=?").run(safeMessage, slug);
-    throw new Error(safeMessage);
+    const message = cause instanceof ReportError ? cause.message : 'Не удалось обновить статистику Директа. Последние данные сохранены.';
+    for (const { slug } of targets) markError.run(message, slug);
+    throw new Error(message);
   }
 }
 export function startDirectScheduler() {
   if (timer || !config.yandexDirectToken || config.testContour || config.dashboardPreview) return;
   const tick = () => {
-    for (const settings of configuredDirectSettings()) void syncDirectStats({ settings }).catch(error => log('warn', 'direct_import_failed', { slug: settings.slug, error }));
+    void syncDirectCampaigns('all').catch(error => log('warn', 'direct_import_failed', { error }));
   };
   void tick();
   timer = setInterval(tick, DIRECT_SYNC_INTERVAL_MS); timer.unref?.();

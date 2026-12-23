@@ -158,8 +158,8 @@ test('all-users view sums three advertising campaigns, preserves organic users, 
   recordBotStart(organic, '/start'); allowUser(organic.id);
   const values = { '715053149': [200, 10, '10.10'], '715100001': [50, 2, '5.05'], '715100002': [0, 0, '0.00'] };
   const options = { at: new Date('2030-01-01T00:00:00Z'), transport: async (_url, request) => {
-    const id = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values[0];
-    return new Response(`CampaignId\tImpressions\tClicks\tCost\n${id}\t${values[id].join('\t')}\n`);
+    const ids = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values;
+    return new Response('CampaignId\tImpressions\tClicks\tCost\n' + ids.map(id => [id, ...values[id]].join('\t')).join('\n'));
   } };
   await syncDirectCampaigns('all', options);
   const report = dashboardFunnelReport();
@@ -181,7 +181,7 @@ test('all-users view sums three advertising campaigns, preserves organic users, 
   const originalFetch = globalThis.fetch, requested = [];
   globalThis.fetch = async (url, input) => {
     if (String(url) !== DIRECT_REPORT_URL) return originalFetch(url, input);
-    requested.push(JSON.parse(input.body).params.SelectionCriteria.Filter[0].Values[0]);
+    requested.push(JSON.parse(input.body).params.SelectionCriteria.Filter[0].Values);
     return options.transport(url, input);
   };
   try {
@@ -191,7 +191,7 @@ test('all-users view sums three advertising campaigns, preserves organic users, 
       method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-funnel-request': '1' }, body: JSON.stringify({ campaign: 'all' }) });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).campaigns.length, 3);
-    assert.deepEqual(requested.sort(), ['715053149', '715100001', '715100002']);
+    assert.deepEqual(requested, [['715053149', '715100001', '715100002']]);
   } finally { globalThis.fetch = originalFetch; await new Promise(resolve => server.close(resolve)); }
   // Restore the unknown-import scenario without throwing away known campaigns.
   db.prepare("UPDATE acquisition_direct_stats SET impressions=NULL,clicks=NULL,cost_kopeks=NULL,synced_at=NULL,status='waiting' WHERE slug='ya-dinner-outside-202610'").run();
@@ -203,18 +203,19 @@ test('all-users view sums three advertising campaigns, preserves organic users, 
   assert.equal(dashboardFunnelReport('ya-dinner-outside-202610').clicks, null);
 });
 
-test('all-users refresh updates every configured campaign even when one import fails', async () => {
+test('a failed batch retains each last success, and explicit zero rows replace previous figures', async () => {
   const seen = [], options = { at: new Date('2030-01-02T00:00:00Z'), transport: async (_url, request) => {
-    const id = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values[0]; seen.push(id);
-    if (id === '715100002') return new Response('{}', { status: 403 });
-    return new Response(`CampaignId\tImpressions\tClicks\tCost\n${id}\t10\t1\t1.00\n`);
+    seen.push(JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values);
+    return new Response('{}', { status: 403 });
   } };
   await assert.rejects(syncDirectCampaigns('all', options), /HTTP 403/);
-  assert.deepEqual(seen.sort(), ['715053149', '715100001', '715100002']);
-  assert.equal(directImportStatus('ya-dinner-202610').clicks, 1);
-  assert.equal(directImportStatus('ya-dinner-landing-202610').clicks, 1);
+  assert.deepEqual(seen, [['715053149', '715100001', '715100002']]);
+  assert.equal(directImportStatus('ya-dinner-202610').clicks, 10);
+  assert.equal(directImportStatus('ya-dinner-landing-202610').clicks, 2);
   assert.equal(directImportStatus('ya-dinner-outside-202610').status, 'error');
-  await syncDirectCampaigns('all', { at: new Date('2030-01-03T00:00:00Z'), transport: async () => new Response('CampaignId\tImpressions\tClicks\tCost\n') });
+  assert.equal(directImportStatus('ya-dinner-outside-202610').clicks, null);
+  await syncDirectCampaigns('all', { at: new Date('2030-01-03T00:00:00Z'), transport: async () =>
+    new Response('CampaignId\tImpressions\tClicks\tCost\n' + seen[0].map(id => id + '\t0\t0\t0.00').join('\n')) });
   const empty = dashboardFunnelReport();
   assert.equal(empty.impressions, 0); assert.equal(empty.clicks, 0);
   assert.equal(empty.directStats.costRub, 0);

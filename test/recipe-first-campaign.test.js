@@ -21,7 +21,7 @@ const { registerCatalogAcquisitionVisit, createCatalogHandoff, resolveCatalogHan
 const { catalogSearch } = await import('../src/web-catalog.js');
 const oldSlugs = ['ya-dinner-202610','ya-dinner-landing-202610','ya-dinner-outside-202610','ya-max-dinner-202610'];
 const newId = '710000005';
-const report = (id, impressions = 100, clicks = 10, cost = '12.20') => new Response(`CampaignId\tImpressions\tClicks\tCost\n${id}\t${impressions}\t${clicks}\t${cost}\n`);
+const report = (id, impressions = 100, clicks = 10, cost = '12.20') => new Response(`CampaignId\tImpressions\tClicks\tCost\n` + [id].flat().map(key => `${key}\t${impressions}\t${clicks}\t${cost}\n`).join(''));
 const idOf = request => JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values[0];
 function removeTestDatabase(database) {
   for (const suffix of ['', '-wal', '-shm']) {
@@ -35,7 +35,7 @@ test('new source is registered by its own import; five campaign histories and ad
   assert.equal(directImportSettings(slug).campaignId, newId);
   assert.throws(() => directImportSettings('unknown-site-campaign'), /не подключена/);
   const requested = [];
-  await syncDirectCampaigns('all', { transport: async (_url, request) => { const id = idOf(request); requested.push(id); return report(id); } });
+  await syncDirectCampaigns('all', { transport: async (_url, request) => { const ids = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values; requested.push(...ids); return report(ids); } });
   assert.deepEqual(requested.sort(), ['710000001','710000002','710000003','710000004',newId]);
   assert.equal(db.prepare('SELECT name FROM acquisition_campaigns WHERE slug=?').get(slug).name, RECIPE_FIRST_NAME);
   for (const [index, old] of oldSlugs.entries()) assert.equal(directImportStatus(old).campaignId, `71000000${index + 1}`);
@@ -69,7 +69,7 @@ test('without a configured new campaign ID scheduler keeps old imports and histo
     const {db}=await import(new URL('./db.js',sourceRoot));
     const {syncDirectStats,syncDirectCampaigns,directImportSettings,directImportStatus,dashboardFunnelReport}=await import(new URL('./yandex-direct.js',sourceRoot));
     const slug='ya-recipe-first-202610', requested=[];
-    const transport=async(_url,request)=>{const id=JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values[0];requested.push(id);return new Response('CampaignId\tImpressions\tClicks\tCost\n'+id+'\t100\t10\t12.20\n');};
+    const transport=async(_url,request)=>{const ids=JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values;requested.push(...ids);return new Response('CampaignId\tImpressions\tClicks\tCost\n'+ids.map(id=>id+'\t100\t10\t12.20\n').join(''));};
     try {
       await syncDirectStats({settings:{...directImportSettings(slug),campaignId:'710000005'},transport});
       const previous=directImportStatus(slug); requested.length=0;

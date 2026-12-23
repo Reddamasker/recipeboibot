@@ -19,9 +19,9 @@ test.after(() => { db.close(); for (const suffix of ['', '-wal', '-shm']) { try 
 test('RSYA campaign imports its own spend and keeps landing visits and platform clicks separate', async () => {
   const seen = [];
   await syncDirectCampaigns('all', { transport: async (_url, request) => {
-    const id = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values[0]; seen.push(id);
+    const ids = JSON.parse(request.body).params.SelectionCriteria.Filter[0].Values; seen.push(...ids);
     assert.equal(JSON.parse(request.body).params.IncludeVAT, 'YES');
-    return new Response(`CampaignId\tImpressions\tClicks\tCost\n${id}\t100\t3\t16.47\n`);
+    return new Response(`CampaignId\tImpressions\tClicks\tCost\n` + ids.map(id => `${id}\t100\t3\t16.47\n`).join(''));
   } });
   assert.ok(seen.includes('715100098'));
   assert.ok(seen.includes('715100099'));
