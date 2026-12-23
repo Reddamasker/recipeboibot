@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {config} from './config.js';
 import {db, getPendingIntent, setPendingIntent, clearPendingIntent} from './db.js';
 import {getFamilyAccess} from './family-checkout.js';
+import {fulfillmentCustomer} from './family-fulfillment.js';
 import {queryFamilyMax} from './family-max-bridge.js';
 import {analyticsExcludedIds} from './analytics-exclusions.js';
 import {publicCatalogRecipes} from './public-catalog.js';
@@ -29,10 +30,18 @@ export function replyOptions(url,caseId) {
   return options([...(url?[[{text:'Открыть моё меню',web_app:{url}}]]:[]),button('По-прежнему не открывается','again:'+caseId)]);
 }
 
-function hasReceipt(user) {
+function shouldOfferWeek(user) {
   try {
-    if(config.botPlatform==='max')return !!db.prepare('SELECT 1 FROM family_live_max_access WHERE user_id=? AND expires_at>?')
-      .get(user.id,new Date().toISOString());
+    if(config.botPlatform==='max'){
+      // Leaving MAX at the bank can prevent the normal return from creating
+      // a live marker. These hints only show the button. A pending attempt
+      // or reconciliation record never authorizes sending a week.
+      const now=new Date().toISOString();
+      if(db.prepare(`SELECT 1 FROM family_live_max_access WHERE user_id=? AND expires_at>?
+          UNION ALL SELECT 1 FROM family_max_pending WHERE user_id=? AND until_at>? LIMIT 1`)
+        .get(user.id,now,user.id,now))return true;
+      return fulfillmentCustomer(db,user.id)?.platform==='max';
+    }
     const access=getFamilyAccess(user.id);
     return !!access&&!access.ownerGrant;
   } catch { return false; }
@@ -126,7 +135,7 @@ export async function handleSupport(user,{from,chat,message_id,text},transport,a
     if(!current)return post('Обращение недоступно в этом чате.',[helpRow]);
     const state={open:'Сохранено, ждёт ответа.',answered:'Получен ответ.',confirmed:'Вопрос решён.'};
     const rows=[button('Статус обращения','status:'+current.caseId),button('Добавить подробности','add:'+current.caseId)];
-    if(hasReceipt(user))rows.unshift(weekRow);
+    if(shouldOfferWeek(user))rows.unshift(weekRow);
     await post('Обращение №'+escape(current.number)+'\n'+state[current.status]+
       (current.reply?'\n\n'+escape(current.reply):''),rows);
     return;
@@ -187,7 +196,7 @@ export async function handleSupport(user,{from,chat,message_id,text},transport,a
     if(pending.resumeIntent)setPendingIntent(user.id,pending.resumeIntent);
   }
   const next=[button('Статус обращения','status:'+saved.caseId),button('Добавить подробности','add:'+saved.caseId)];
-  if(kind!=='week'&&hasReceipt(user))next.unshift(weekRow);
+  if(kind!=='week'&&shouldOfferWeek(user))next.unshift(weekRow);
   await post((kind==='week'?'Сервис меню пока недоступен. Отправить неделю не получилось.\n\n':'')+
     supportReceipt(escape(saved.number)),next);
 }

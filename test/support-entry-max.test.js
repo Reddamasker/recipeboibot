@@ -24,7 +24,7 @@ globalThis.fetch=async (url,options)=>{
     const query=JSON.parse(options.body);
     lookups.push(query);
     if(offline)throw Error('offline');
-    const result=await receiveFamilyBridge(query,{live:true,prices:()=>null,
+    const result=await receiveFamilyBridge(query,{live:true,prices:()=>null,checkout:()=>({id:randomUUID(),status:'pending'}),
       access:ownerKey=>ownerKey===authorized?access:null});
     return Response.json(result);
   }
@@ -50,11 +50,11 @@ const start=text=>handleChatUpdate({message:{from,chat,text,message_id:randomUUI
 const last=()=>sent.findLast(row=>row.who===shopper);
 const buttons=message=>message.attachments.flatMap(a=>a.payload.buttons).flat();
 const data=(message,caption)=>buttons(message).find(b=>b.text===caption)?.payload;
-function tap(source,caption,actor=shopper){
+function tap(source,caption,actor=source.who){
   const payload=data(source,caption);
   assert.ok(payload);
   const event=normalizeMaxUpdate({update_type:'message_callback',
-    message:{sender:{is_bot:true,user_id:873},recipient:{chat_id:Number(shopper)+10,chat_type:'dialog'},
+    message:{sender:{is_bot:true,user_id:873},recipient:{chat_id:Number(source.who)+10,chat_type:'dialog'},
       body:{mid:'fake-'+(sent.indexOf(source)+1),text:source.text}},
     callback:{callback_id:randomUUID(),payload,user:{user_id:Number(actor),first_name:'Покупатель'}}},{botId:873});
   if(!event)return null;
@@ -143,4 +143,54 @@ test('MAX rechecks the signed live entitlement even with a marker and saves the 
   supportAction(db,{senderId:from.id,requestKey},'open');
   assert.equal(supportStats(db).channels.max.open,metrics.channels.max.open+1);
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM support_events').all()).includes(from.id));
+});
+
+test('MAX in-app checkout closed at the bank offers a private week from the receipt and status before any return',async()=>{
+  const {startMaxPurchase}=await import('../src/max-family-access.js');
+  const {setupFulfillment,upsertFulfillment}=await import('../src/family-fulfillment.js');
+  const id='55110003', actor={id:'max:'+id,first_name:'Покупатель'}, customer=resolvePrivateTelegramUser(actor);
+  maxStore.bind(Number(id),Number(id)+10);
+  const latest=()=>sent.findLast(row=>row.who===id);
+  const marker=()=>db.prepare('SELECT 1 FROM family_live_max_access WHERE user_id=?').get(customer.id);
+  const pending=()=>db.prepare('SELECT 1 FROM family_max_pending WHERE user_id=?').get(customer.id);
+  offline=false;
+  access=null;
+  authorized=createHash('sha256').update('family-live-owner-v1:'+customer.id).digest('hex');
+  // Only the original welcome predates checkout. No follow-up /start, claim,
+  // Mini App read or family-menu reopen is allowed to create a live marker.
+  await handleChatUpdate({message:{from:actor,chat:{id:actor.id,type:'private'},text:'/start',message_id:randomUUID(),platform:'max'}});
+  const welcome=latest();
+  await startMaxPurchase(customer,{offerRub:200});
+  assert.ok(pending());
+  assert.equal(marker(),undefined);
+  const before=lookups.length;
+  await tap(welcome,'Нужна помощь');
+  await tap(latest(),'Оплатил, доступа нет');
+  const saved=latest();
+  assert.equal(data(saved,'Получить неделю в чате'),'support:week');
+  await tap(saved,'Статус обращения');
+  const status=latest();
+  assert.equal(data(status,'Получить неделю в чате'),'support:week');
+  assert.equal(lookups.length,before,'showing the action alone never requests or sends a menu');
+  await tap(saved,'Получить неделю в чате');
+  assert.match(latest().text,/нет действующего/);
+  assert.doesNotMatch(latest().text,/Завтрак —/);
+  const paidAt=new Date().toISOString(),expiresAt=new Date(Date.now()+30*86400000).toISOString();
+  access={id:randomUUID(),paidAt,expiresAt,
+    payload:{state:{plan:Array.from({length:7},()=>[0,1,2]),counts:Array.from({length:7},()=>[1,2,0])}}};
+  await tap(status,'Получить неделю в чате');
+  assert.equal((latest().text.match(/Завтрак — /g)||[]).length,7);
+  assert.equal(marker(),undefined);
+  assert.equal(lookups.length,before+2);
+  assert.ok(lookups.slice(before).every(row=>row.op==='access'&&row.owner===authorized));
+  // A verified, reconciled order also survives cleanup of the return marker.
+  db.prepare('DELETE FROM family_max_pending WHERE user_id=?').run(customer.id);
+  setupFulfillment(db,false);
+  upsertFulfillment(db,{key:'ac0b1c2d3e4f5678',platform:'max',source:'bot',paidAt,claimedAt:paidAt,expiresAt},customer.id);
+  await tap(saved,'Статус обращения');
+  assert.equal(data(latest(),'Получить неделю в чате'),'support:week');
+  authorized='0'.repeat(64);
+  await tap(latest(),'Получить неделю в чате');
+  assert.match(latest().text,/нет действующего/);
+  assert.doesNotMatch(latest().text,/Завтрак —/);
 });
