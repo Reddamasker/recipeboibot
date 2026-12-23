@@ -3501,6 +3501,7 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
   window.addEventListener('error', () => report('script-error'), true);
   window.addEventListener('unhandledrejection', () => report('promise-error'));
 
+  if (window.maxEntry) return; // Early MAX entry owns ready, timeout and retry.
   let nativeReady = false;
   let ready = false;
   const isMax = window.RecipePlatform?.name === 'max';
@@ -3780,14 +3781,15 @@ window.__recipePlatform ||= {name:'telegram',botUsername:'Recipeboibot'};
 ;
 
 /* Snapshot: app.js */
-const tg = window.RecipePlatform ? window.RecipePlatform.sdk : window.Telegram?.WebApp;
+let tg = window.RecipePlatform ? window.RecipePlatform.sdk : window.Telegram?.WebApp;
 const root = document.querySelector('#app');
 const toastEl = document.querySelector('#toast');
 const state = { me: null, recipes: [], jobs: [], query: '', tab: 'text', cookStep: 0, scrollY: 0, dinner: null, onboarding: null, notificationSchedule: null, payment: null, checkoutOrder: null, paymentResult: null, paymentMethod: 'card', paymentPeriodMonths: 1, paymentPromoQuote: null, paymentPromoMessage: '', trialOnboarding: null };
 let paymentPollTimer = null;
 window.miniProbe?.('app-script');
 
-tg?.ready?.(); tg?.expand?.();
+if (!window.maxEntry) tg?.ready?.();
+tg?.expand?.();
 // Keep drags inside the page from competing with Telegram's sheet gesture.
 tg?.disableVerticalSwipes?.();
 if (tg) { tg.setHeaderColor?.('#f3f0f7'); tg.setBackgroundColor?.('#f3f0f7'); }
@@ -5881,4 +5883,4 @@ async function boot() {
     entryRecovery(error.status ? error.message : 'Попробуйте ещё раз через несколько секунд.', { title });
   }
 }
-boot();
+if (!window.maxEntry) boot();

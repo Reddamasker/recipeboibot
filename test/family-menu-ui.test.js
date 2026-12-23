@@ -10,9 +10,7 @@ const source = name => fs.readFileSync(new URL('../public/'+name,import.meta.url
 test('both Mini Apps ship the family planner in the existing menu, before the workspace loads', () => {
   for (const botPlatform of ['telegram','max']) {
     const html = buildMiniAppDocument(path.resolve('public'), { botPlatform }).bytes.toString();
-    const parts = botPlatform === 'telegram'
-      ? ['globalThis.FamilyMenuData =', 'globalThis.FamilyMenuEngine =', 'window.FamilyMenuAnalytics =', 'window.FamilyMenu =', 'window.FamilyMenu.mount(']
-      : ['family-menu-data.js?', 'family-menu-engine.js?', 'family-menu-analytics.js?', 'family-menu.js?', 'shell.js?'];
+    const parts = ['globalThis.FamilyMenuData =', 'globalThis.FamilyMenuEngine =', 'window.FamilyMenuAnalytics =', 'window.FamilyMenu =', 'window.FamilyMenu.mount('];
     let last = -1;
     for (const part of parts) {
       const current = html.indexOf(part);

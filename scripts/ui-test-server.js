@@ -46,7 +46,7 @@ http.createServer(async (req, res) => {
       ? `window.WebApp={initData:${JSON.stringify(init)},initDataUnsafe:{user:${JSON.stringify(user)}},ready(){},expand(){},onEvent(){},offEvent(){}};`
       : `history.replaceState(null,'',location.pathname+location.search+'#tgWebAppVersion=8.0&tgWebAppPlatform=tdesktop&tgWebAppData='+encodeURIComponent(${JSON.stringify(init)}));`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(page.replace('<script defer src="https://st.max.ru/js/max-web-app.js"></script>', '')
+    res.end(page.replace('<script id="max-sdk" src="https://st.max.ru/js/max-web-app.js"></script>', '')
       .replace('<head>', () => `<head><script>${boot}</script>`));
   } else if (url.pathname === '/' && !config.testContour) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');

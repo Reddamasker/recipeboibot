@@ -54,32 +54,47 @@ export function buildMiniAppDocument(publicDir, { botPlatform = 'telegram', botU
   const source = `window.__recipePlatform=${settings};`;
   const hash = text => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
   const hashes = [hash(source)];
-  const sdk = name === 'max' ? '<script defer src="https://st.max.ru/js/max-web-app.js"></script>' : '';
-  let html = fs.readFileSync(path.join(publicDir, 'review/recime-20261109/index.html'), 'utf8')
-    .replace('</title>', `</title><script>${source}</script>${sdk}`);
-  if (name === 'telegram') {
-    const read = url => fs.readFileSync(path.join(publicDir, url.split('?')[0]), 'utf8').replace(/\r\n?/g, '\n');
-    const styles = [];
-    html = html.replace(/<link rel="stylesheet" href="(\/[^"<>]+)">/g, (_, url) => {
+  const isMax = name === 'max';
+  const read = url => fs.readFileSync(path.join(publicDir, url.split('?')[0]), 'utf8').replace(/\r\n?/g, '\n');
+  const inline = code => {
+    const text = code.replace(/<\/script/gi, '<\\/script');
+    hashes.push(hash(text));
+    return `<script>${text}</script>`;
+  };
+  const styles = [], scripts = [];
+  let html = read('review/recime-20261109/index.html')
+    .replace('</title>', () => `</title><script>${source}</script>`)
+    .replace(/<link rel="stylesheet" href="(\/[^"<>]+)">/g, (_, url) => {
       const css = read(url).replace(/url\((['"]?)\.\/([^)'"]+)\1\)/g, (_, quote, file) =>
         `url(${quote}${path.posix.join(path.posix.dirname(url), file)}${quote})`);
-      styles.push(`<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`);
+      styles.push('<style>' + css.replace(/<\/style/gi, '<\\/style') + '</style>');
+      return '';
+    })
+    .replace(/<script defer src="(\/[^"<>]+)"><\/script>/g, (_, url) => {
+      let code = read(url);
+      if (isMax && url.startsWith('/review/recime-20261109/core.js')) {
+        // The shared snapshot embeds the Telegram SDK before the platform bridge.
+        const bridge = code.indexOf('/* Snapshot: platform-bridge.js */');
+        if (bridge < 0) throw new Error('Missing Mini App platform bridge');
+        code = code.slice(bridge);
+      }
+      scripts.push(inline(code));
       return '';
     });
-    const deferred = [];
-    html = html.replace(/<script defer src="(\/[^"<>]+)"><\/script>/g, (_, url) => {
-      const code = read(url).replace(/<\/script/gi, '<\\/script');
-      hashes.push(hash(code));
-      deferred.push(`<script>${code}</script>`);
-      return '';
-    });
-    const entry = read('/telegram-entry.js');
-    hashes.push(hash(entry));
-    html = html.replace('<div id="app" class="app-shell" hidden>', '<div id="app" class="app-shell">')
-      .replace('<main class="splash"><div class="brand-mark">Р</div><p>Открываем рецепты…</p></main>',
-        '<main class="splash" id="telegram-entry" style="padding:24px;font:18px system-ui"><p>Открываем рецепты…</p><button id="telegram-entry-retry" type="button" hidden>Повторить</button></main>')
-      .replace('</body>', () => [`<script>${entry}</script>`, ...styles, ...deferred, '</body>'].join('\n'));
-  }
+  const entry = inline(read(isMax ? '/max-entry.js' : '/telegram-entry.js'));
+  // Place this *after* the working retry UI. WebKit can postpone execution of
+  // an async SDK until EOF even when it has already downloaded the file.
+  const sdk = isMax ? '<script id="max-sdk" src="https://st.max.ru/js/max-web-app.js"></script>' : '';
+  const splash = isMax
+    ? `<main class="splash" id="max-entry" style="display:grid;place-content:center;justify-items:center;min-height:85vh;padding:24px;text-align:center;font:18px system-ui;color:#302537">
+         <p role="status">Открываем рецепты…</p>
+         <button id="max-entry-retry" type="button" style="padding:12px 24px;border:0;border-radius:14px;background:#a4415c;color:white;font:inherit" hidden>Повторить</button>
+         <a style="margin:16px;color:inherit" hidden>Открыть бота</a>
+       </main>`
+    : '<main class="splash" id="telegram-entry" style="padding:24px;font:18px system-ui"><p>Открываем рецепты…</p><button id="telegram-entry-retry" type="button" hidden>Повторить</button></main>';
+  html = html.replace('<div id="app" class="app-shell" hidden>', '<div id="app" class="app-shell">')
+    .replace('<main class="splash"><div class="brand-mark">Р</div><p>Открываем рецепты…</p></main>', splash)
+    .replace('</body>', () => [entry, sdk, ...styles, ...scripts, '</body>'].join('\n'));
   const bytes = Buffer.from(html);
   return { bytes, gzip: gzipSync(bytes), scriptHashes: hashes.join(' ') };
 }

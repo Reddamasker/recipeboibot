@@ -14,10 +14,10 @@ test('shared Mini App document selects authenticated transport and exact CSP has
       assert.ok(doc.scriptHashes.includes(`'sha256-${createHash('sha256').update(code).digest('base64')}'`));
       new vm.Script(code);
     }
-    if (name === 'telegram') {
-      assert.doesNotMatch(html, /<(?:script defer src|link rel="stylesheet")=/);
-      assert.match(html, /url\('\/review\/recime-20261109\/inter\.woff2'\)/);
-    }
+    assert.doesNotMatch(html, /<(?:script[^>]* src|link rel="stylesheet" href)="\//);
+    assert.match(html, /url\('\/review\/recime-20261109\/inter\.woff2'\)/);
+    assert.ok(html.includes('id="'+name+'-entry"'));
+    assert.doesNotMatch(html, /<div id="app" class="app-shell" hidden>/);
     const context={window:{}};vm.runInNewContext(source,context);assert.equal(context.window.__recipePlatform.name,name);
     assert.equal(html.includes('https://st.max.ru/js/max-web-app.js'),name==='max');
     assert.ok(!html.includes('тестовый интерфейс'));

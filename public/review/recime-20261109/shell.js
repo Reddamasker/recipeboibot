@@ -1488,6 +1488,11 @@
   window.RecipeReview={beginWelcome,welcomeError:()=>welcomeEvent(ui.welcome,'error'),forwardGuide:(phase,el)=>{
     if(ui.welcome?.entry==='social') welcomeEvent(ui.welcome,phase,el);
   },version:'workspace-4',resetView:()=>{ui.tab='books';ui.book=null;ui.query='';setRoute({view:'collection'});return render();}};
+  // Only authenticate after the complete workspace and MAX SDK are both available.
+  if (window.maxEntry) {
+    window.maxEntry(sdk => { tg = sdk; void boot(); });
+    return;
+  }
   // A direct browser opening provides the same honest entry error as the regular Mini App.
   if(!tg?.initData){const landing=document.querySelector('#landing');if(landing)landing.hidden=true;root.hidden=false;root.innerHTML=`<main class="outside"><div class="brand-mark">Р</div><h1>Открой приложение в боте</h1><p>Нажми кнопку «Меню» в ${esc(window.RecipePlatform?.label||'Telegram')}.</p><a class="primary accent" href="${esc(window.RecipePlatform.botUrl())}">Открыть бота</a></main>`;window.__miniRendered=true;}
 })();

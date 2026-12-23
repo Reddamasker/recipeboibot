@@ -21,9 +21,16 @@ test('all bot entry addresses use the shared shell with contour identity; anonym
         const head=await fetch(origin+'/index.html?recipe=personal-id',{method:'HEAD'});
         if(process.env.BOT_PLATFORM==='max'){
           const html=await (await fetch(origin+'/app')).text();
-          const files=[...html.matchAll(/(?:src|href)="([/][^"]+[.](?:js|css)[?][^"]+)"/g)].map(m=>m[1]);
+          if(!html.includes('window.UnifiedMenu=') || !html.includes('window.RecipeReview='))throw Error('Missing inline calendar or workspace');
+          // Older cached clients can still request individual assets. Keep
+          // exercising the same rate-limit budget alongside the new document.
+          const template=(await import('node:fs')).readFileSync('public/review/recime-20261109/index.html','utf8');
+          const files=[...template.matchAll(/(?:src|href)="([/][^"]+[.](?:js|css)[?][^"]+)"/g)].map(m=>m[1]);
           if(!files.some(s=>s.startsWith('/unified-menu.js?')))throw Error('Missing calendar module');
           for(let attempt=0;attempt<6;attempt++){
+            const entry=await fetch(origin+'/app');
+            if(!entry.ok)throw Error('Mini App status '+entry.status);
+            await entry.arrayBuffer();
             for(let stage=0;stage<9;stage++){
               const probe=await fetch(origin+'/healthz?mini=app-boot');
               if(!probe.ok)throw Error('Mini App probe status '+probe.status);
