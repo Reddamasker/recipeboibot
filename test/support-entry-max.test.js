@@ -65,6 +65,7 @@ test('MAX help uses actual private callbacks without a WebView, queues on route 
   await start('/start');
   const old=last();
   assert.match(old.text,/damasker83@gmail\.com/);
+  assert.ok(old.text.includes('https://dishfinder.ru/help'));
   assert.equal(tap(old,'Нужна помощь',owner),null);
   await tap(old,'Нужна помощь');
   const options=last();
@@ -108,6 +109,7 @@ test('MAX rechecks the signed live entitlement even with a marker and saves the 
     payload:{state:{plan:Array.from({length:7},()=>[0,1,2]),counts:Array.from({length:7},()=>[1,2,0])}}};
   await start('/start family_menu');
   assert.equal(buttons(last())[0].type,'open_app');
+  assert.ok(last().text.includes('https://dishfinder.ru/help'));
   assert.equal(data(last(),'Нужна помощь'),'support:open');
   await tap(last(),'Нужна помощь');
   await tap(last(),'Не открывается меню');

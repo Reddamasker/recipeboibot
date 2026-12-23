@@ -60,6 +60,9 @@ async function openOrder({missing=false,blocked=false}={}){
 test('help stops a pending launch, protects the order on return and preserves the same answer and request key',async()=>{
   const page=await openOrder();
   assert.match(page.description(),/damasker83@gmail\.com/);
+  const fallback=page.get('#pay-message').children.at(-1);
+  assert.equal(fallback.href,'https://dishfinder.ru/help');
+  assert.equal(fallback.rel,'noopener noreferrer');
   await page.click('Нужна помощь');
   page.runTimers();
   assert.deepEqual(page.redirects,[]);
@@ -135,6 +138,15 @@ test('asking for help while the payment iframe loads cancels it, with no second 
   load();
   await opening;
   assert.equal(starts,0);
+});
+
+test('opening backup help cancels only automatic navigation. Manual return to MAX still works',async()=>{
+  const page=await openOrder();
+  page.get('#pay-message').children.at(-1).click();
+  page.runTimers();
+  assert.deepEqual(page.redirects,[]);
+  await page.click('Перейти в MAX');
+  assert.equal(page.redirects.length,1);
 });
 
 test('existing family payment markup supports the contact before checkout and help without a template update',()=>{

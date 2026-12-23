@@ -14,7 +14,7 @@
   const supportMail='damasker83@gmail.com';
   pay.classList?.add('ym-hide-content','ym-disable-keys','ym-disable-clickmap');
   if($('#pay-message').style)$('#pay-message').style.cssText='white-space:pre-line;overflow-wrap:anywhere';
-  let generation=0, opening=false, orderContext=null;
+  let generation=0, opening=false, orderContext=null, skipAutoLaunch=null;
   async function request(path,data) {
     const response=await fetch(path,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000),
       ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
@@ -31,7 +31,17 @@
       const position=buttons.length>4?buttons.length:Math.min(buttons.length,1);
       buttons=[...buttons.slice(0,position),['Нужна помощь',()=>openHelp(order)],...buttons.slice(position)];
     }
-    $('#pay-message').textContent=message+(order?'\n\nЕсли бот не отвечает, напишите на '+supportMail+'.':'');
+    $('#pay-message').textContent=message+(order?'\n\nЕсли бот не отвечает, напишите на '+supportMail+'. ':'');
+    if(order){
+      const link=document.createElement('a');
+      link.href='https://dishfinder.ru/help';
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.textContent='Как связаться с поддержкой';
+      // Leaving for help must cancel the delayed messenger redirect.
+      link.addEventListener('click',()=>{skipAutoLaunch=generation;});
+      $('#pay-message').append?.(link);
+    }
     $('#pay-actions').replaceChildren();
     if(pay.style&&$('#pay-actions').style){
       pay.style.maxHeight=order?'92dvh':'';
@@ -150,7 +160,7 @@
       launched?'Если '+messenger+' не открылся, повторите переход или нажмите «Нужна помощь». Повторно платить не нужно.':
         'Откройте '+messenger+', запустите бота и нажмите «Открыть моё меню». Не пересылайте эту ссылку другим людям.',
       [[local?'Открыть моё меню':'Перейти в '+messenger,go],['Обновить ссылку',()=>resume(id)]]);
-    if(result.status==='paid'&&!launched)setTimeout(()=>{if(generation===run&&pay.open&&!launched)go();},950);
+    if(result.status==='paid'&&!launched)setTimeout(()=>{if(skipAutoLaunch!==run&&generation===run&&pay.open&&!launched)go();},950);
   }
   async function resume(id,failed=false,simulate=false) {
     const run=++generation;

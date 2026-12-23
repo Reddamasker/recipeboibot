@@ -385,9 +385,10 @@
         <small class="fm-tag fm-type-${j}">${menus[j]}${recipe?(card.fromCatalog?' · Каталог':' · Моё'):''}</small>${meta}</span>`,'fm-recipe',key)}
         ${button('swap',art('swap'),'fm-swap',`${key} title="Заменить блюдо" aria-label="Заменить — ${fullDays[index]}, ${menus[j]}"`)}</article>`;
     }
+    const helpContact='<p class="fm-fine" style="overflow-wrap:anywhere"><a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с оплатой и доступом</a><br>Если бот не отвечает, напишите на <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a></p>';
     function offerLink() {
+      if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>'+helpContact;
       if(unified)return '';
-      if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>';
       return st.shops.length>=2 && chosenBaskets().every(b=>!b.missing && !b.empty && b.required>0)
         ? button('offer','<span><strong>Семейный доступ</strong><small>200 ₽ за месяц · условия</small></span>'+ico('chevron'),'fm-offer-link') : '';
     }
@@ -637,6 +638,7 @@
         <label><input id="fm-consent" type="checkbox" autocomplete="off"><span>${test?'Тестовая оплата в этом аккаунте. 200 ₽ за 30 дней, без списания и автопродления.':
           'Принимаю <a href="/offer.html#family-menu" target="_blank" rel="noopener noreferrer">условия доступа и публичную оферту</a>. '+cost+' ₽ за 30 дней, без автопродления. Доступ в этом аккаунте.'}</span></label>
         ${button('done',unified.cameFromProfile?'К профилю':'К меню на неделю','fm-text')}
+        ${helpContact}
         <div data-payment-status role="status"></div>
         ${button('payment-status','Проверить оплату','fm-text',estimate.pending?'':'hidden')}</section>`;
     }

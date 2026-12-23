@@ -216,7 +216,20 @@ export function supportTick(db, { ready, drafts = true, now = Date.now() }) {
     ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,ready=excluded.ready`).run(now,now,Number(ready));
 }
 
-export function supportSummary(db, now = Date.now()) {
+// An incoming action may be stuck before it creates any support case.
+// Query only live rows and their timestamps. Empty traffic is not an outage.
+export function stalledChatUpdates(db,platform,now=Date.now()) {
+  const cutoff=now-5*minute;
+  try {
+    if(platform==='max')return db.prepare(`SELECT count(*) n FROM max_inbox
+      WHERE status IN ('pending','processing') AND created_at<=?`).get(cutoff).n;
+    if(platform==='telegram')return db.prepare(`SELECT count(*) n FROM processed_updates
+      WHERE body IS NOT NULL AND status IN ('queued','processing') AND created_at<=?`).get(new Date(cutoff).toISOString()).n;
+  } catch { /* Missing table on an older deployment means unknown. */ }
+  return null;
+}
+
+export function supportSummary(db, now = Date.now(), platform=process.env.BOT_PLATFORM||'telegram') {
   const worker = db.prepare('SELECT * FROM support_control WHERE id=1').get();
   const last = worker?.checked_at, stale = !last || now-last >= 5*minute;
   const cases = db.prepare(`SELECT COUNT(*) AS open,
@@ -231,7 +244,8 @@ export function supportSummary(db, now = Date.now()) {
   const uncertain = db.prepare(`SELECT COUNT(*) AS n FROM support_replies WHERE state='uncertain'
     OR (state='sending' AND approved_at<=?)`).get(now-5*minute).n;
   return { enabled: !!worker, stale, unavailable: !worker || stale || !worker.ready, routeReady: !!worker?.ready,
-    lastSuccessAt: last ? new Date(last).toISOString() : null, ...cases, ...notices, uncertain };
+    lastSuccessAt: last ? new Date(last).toISOString() : null, ...cases, ...notices, uncertain,
+    stalledUpdates:stalledChatUpdates(db,platform,now) };
 }
 
 export function supportQueue(db, { limit = 50, offset = 0 } = {}) {

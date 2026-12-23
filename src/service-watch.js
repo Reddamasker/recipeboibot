@@ -15,6 +15,9 @@ export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now())
       issues.push(name+' — нет свежей проверки очереди обращений');
       continue;
     }
+    const chat=name==='MAX'?'MAX':'Telegram';
+    if(!numbers(data,['stalledUpdates']))issues.push(chat+' — нет данных об обработке входящих сообщений');
+    else if(data.stalledUpdates)issues.push(chat+' — есть необработанные сообщения или нажатия старше 5 минут');
     if(data.routeReady!==true||data.unavailable!==false)issues.push(name+' — получатель обращений не подтверждён');
     if(data.undelivered)issues.push(name+' — уведомление об обращении не доставлено за 5 минут');
     if(data.unassigned)issues.push(name+' — обращение без ответственного более 30 минут');
