@@ -1,13 +1,28 @@
 // Read-only live check. No identity data, synthetic user events or bot messages.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { get as httpGet } from 'node:http';
+import { get as httpsGet } from 'node:https';
 
 const origin = 'https://max.dishfinder.ru';
+const addresses = { moscow: '195.58.34.184', spb: '89.223.123.75' };
+const node = process.argv[2] ?? 'dns';
+assert.ok(node === 'dns' || Object.hasOwn(addresses, node), 'Expected dns, moscow or spb');
+
+// Pin only the socket destination. Keep the actual Host, SNI and certificate checks.
 async function request(path, status, base = origin) {
-  const response = await fetch(base + path, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
-  assert.equal(response.status, status, path);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  return { headers: response.headers, bytes };
+  const url = new URL(path, base);
+  const get = url.protocol === 'https:' ? httpsGet : httpGet;
+  const options = { signal: AbortSignal.timeout(15000), agent: false };
+  if (node !== 'dns') {
+    options.family = 4;
+    options.lookup = (name, opts, done) => done(null, addresses[node], 4);
+  }
+  const response = await new Promise((resolve, reject) => get(url, options, resolve).on('error', reject));
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, status, path);
+  return { headers: new Headers(response.headers), bytes: Buffer.concat(chunks) };
 }
 
 const start = Date.now();
@@ -39,5 +54,5 @@ for (const path of ['/api/me', '/api/workspace/menu-weeks', '/api/family-menu/ac
   assert.match(response.headers.get('content-type') || '', /application\/json/);
 }
 
-console.log(JSON.stringify({ origin, bytes: root.bytes.length, sha256: createHash('sha256').update(root.bytes).digest('hex'),
+console.log(JSON.stringify({ origin, node, bytes: root.bytes.length, sha256: createHash('sha256').update(root.bytes).digest('hex'),
   entryRoutes: 3, protectedEndpoints: 4, elapsedMs: Date.now() - start }));

@@ -36,8 +36,28 @@ def install(data):
         ENABLED.symlink_to(AVAILABLE)
 
 
+def site_configs(edge):
+    moscow = (SOURCES / 'max-domain-moscow.conf').read_bytes()
+    initial, marker, tls = moscow.partition(b'# TLS\n')
+    if not marker or not tls:
+        raise RuntimeError('Missing TLS configuration')
+    origin = (SOURCES / 'max-domain-spb.conf').read_bytes()
+    proof = (SOURCES / 'max-domain-challenge.conf').read_bytes()
+    if proof.count(b'PEER_ADDRESS') != 1:
+        raise RuntimeError('Unexpected HTTP-01 template')
+    proof = proof.replace(b'PEER_ADDRESS', b'89.223.123.75' if edge else b'195.58.34.184')
+    return {
+        'http': (initial, None),
+        'https': (moscow, initial),
+        'origin': (origin, None),
+        'moscow-pair': (proof + marker + tls, moscow),
+        'spb-proof': (proof + origin, origin),
+        'spb-pair': (proof + (SOURCES / 'max-domain-direct.conf').read_bytes(), proof + origin),
+    }
+
+
 def publish(phase, apply):
-    edge = phase != 'origin'
+    edge = phase in ('http', 'https', 'moscow-pair')
     address = '195.58.34.184' if edge else '89.223.123.75'
     local = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show']))
     if not any(a.get('local') == address for i in local for a in i['addr_info']):
@@ -45,9 +65,7 @@ def publish(phase, apply):
     if not edge and 'set_real_ip_from 195.58.34.184;' not in (
             ROOT / 'conf.d/dishfinder-migration-client.conf').read_text():
         raise RuntimeError('Missing Moscow proxy trust')
-    data = (SOURCES / ('max-domain-moscow.conf' if edge else 'max-domain-spb.conf')).read_bytes()
-    if phase == 'http':
-        data = data.split(b'# TLS\n', 1)[0]
+    data, expected = site_configs(edge)[phase]
     if AVAILABLE.is_symlink() or (ENABLED.is_symlink() and ENABLED.resolve() != AVAILABLE):
         raise RuntimeError('Unexpected symlink')
     if ENABLED.exists() != AVAILABLE.exists() or (ENABLED.exists() and not ENABLED.is_symlink()):
@@ -58,7 +76,7 @@ def publish(phase, apply):
     if previous == data:
         print(phase, 'already installed')
         return
-    if previous is not None and not (phase == 'https' and previous == data.split(b'# TLS\n', 1)[0]):
+    if previous != expected:
         raise RuntimeError('Unexpected previous config. Inspect before replacing.')
     # Test the entire real configuration with only this virtual host substituted.
     include = 'include /etc/nginx/sites-enabled/*;'
@@ -103,7 +121,7 @@ def publish(phase, apply):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('phase', choices=['http', 'origin', 'https'])
+    parser.add_argument('phase', choices=['http', 'origin', 'https', 'spb-proof', 'moscow-pair', 'spb-pair'])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--apply', action='store_true')
