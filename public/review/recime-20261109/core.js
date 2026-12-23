@@ -3788,11 +3788,12 @@ const state = { me: null, recipes: [], jobs: [], query: '', tab: 'text', cookSte
 let paymentPollTimer = null;
 window.miniProbe?.('app-script');
 
-if (!window.maxEntry) tg?.ready?.();
-tg?.expand?.();
-// Keep drags inside the page from competing with Telegram's sheet gesture.
-tg?.disableVerticalSwipes?.();
-if (tg) { tg.setHeaderColor?.('#f3f0f7'); tg.setBackgroundColor?.('#f3f0f7'); }
+if (!window.maxEntry) {
+  tg?.ready?.(); tg?.expand?.();
+  // Keep drags inside the page from competing with Telegram's sheet gesture.
+  tg?.disableVerticalSwipes?.();
+  if (tg) { tg.setHeaderColor?.('#f3f0f7'); tg.setBackgroundColor?.('#f3f0f7'); }
+}
 
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x]);
 const toast = (message) => { toastEl.textContent = message; toastEl.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastEl.classList.remove('show'), 3500); };

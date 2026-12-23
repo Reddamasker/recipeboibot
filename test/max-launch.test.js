@@ -41,6 +41,24 @@ function entry(hidden = false) {
 }
 
 const sdkEvent = {target:{id:'max-sdk'}};
+test('optional MAX swipe settings cannot delay or reject the launch', async () => {
+  for (const asyncFailure of [false,true]) {
+    const {window,events,probes}=entry();
+    let launched=0;
+    window.WebApp={initData:'fixture',ready() {},disableVerticalSwipes() {
+      if(asyncFailure)return Promise.reject(new Error('native timeout'));
+      throw new Error('unsupported');
+    }};
+    events.load(sdkEvent);
+    window.maxEntry(()=>{launched++;});
+    assert.equal(launched,1);
+    events.pageshow();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(probes.filter(p=>p.endsWith('max-swipes-error')).length,1);
+    assert.equal(launched,1);
+  }
+});
+
 test('slow or interrupted MAX response has a working retry even without the application', () => {
   const {window,events,location,probes,retry,bot}=entry();
   let ready=0;

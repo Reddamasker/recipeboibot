@@ -43,6 +43,11 @@
     started = true;
     if (notified) clearInterval(poll);
     launch(sdk);
+    // MAX can reject this optional native request after a timeout. It must
+    // neither delay the profile request nor surface as a failed login.
+    const swipeError = () => report('max-swipes-error');
+    try { Promise.resolve(sdk.disableVerticalSwipes?.()).catch(swipeError); }
+    catch { swipeError(); }
   }
   // The last local script registers once. Neither load order nor a restored
   // WebView can start a second profile request.
