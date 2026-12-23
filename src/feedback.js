@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { config } from './config.js';
+import { fulfillmentCustomer, fulfillmentKey, markFulfillmentComplaint, markFulfillmentSiteComplaint } from './family-fulfillment.js';
+import { initSupportDesk, purchaseFacts, registerSupportRequest, siteSupportStatus, supportIncoming,
+  supportOwnerReady, supportTick } from './support-desk.js';
 import { db, getPendingIntent, clearPendingIntent, setPendingIntent } from './db.js';
 import { log } from './log.js';
 
@@ -19,18 +22,47 @@ db.exec(`CREATE TABLE IF NOT EXISTS feedback_messages (
 );
 CREATE INDEX IF NOT EXISTS feedback_delivery ON feedback_messages(delivered_at, next_attempt_at);`);
 
+initSupportDesk(db);
+export const feedbackRouteReady = () => supportOwnerReady(db, config);
+export const isSupportReplyEnabled = feedbackRouteReady;
+export const getSiteSupportCase = orderRef => siteSupportStatus(db,orderRef);
+export function getChatSupportCase(userId, senderId, caseId) {
+  if (typeof caseId !== 'string' || !userId || !senderId) return null;
+  const row = db.prepare(`SELECT c.id,c.number,c.state FROM support_cases c JOIN users u ON u.id=c.user_id
+    WHERE c.id=? AND c.user_id=? AND c.platform=? AND c.recipient=? AND u.telegram_id=c.recipient`)
+    .get(caseId,userId,config.botPlatform,String(senderId));
+  if (!row) return null;
+  const reply = db.prepare(`SELECT text FROM support_replies WHERE case_id=? AND state='sent' AND channel=?
+    ORDER BY sent_at DESC LIMIT 1`).get(caseId,config.botPlatform);
+  return { caseId:row.id, number:row.number, status:row.state, ...(reply && { reply:reply.text }) };
+}
+const draftsEnabled = () => process.env.SUPPORT_DRAFTS_DISABLED !== 'true';
+
+export function supportPurchase({ user_id, platform, purchase_json }, orderRef) {
+  try {
+    if (platform !== 'site') return purchaseFacts(fulfillmentCustomer(db,user_id));
+    const key = orderRef ? fulfillmentKey(orderRef) : JSON.parse(purchase_json || 'null')?.key;
+    if (!key) return null;
+    const row = db.prepare(`SELECT key,platform,source,paid_at AS paidAt,claimed_at AS claimedAt,
+      requested_at AS requestedAt,visible_at AS visibleAt,expires_at AS expiresAt,error_at AS errorAt
+      FROM family_delivery_orders WHERE key=?`).get(key);
+    return purchaseFacts(row) || { key, source:'site', state:'unavailable' };
+  } catch { return null; } // A missing report must never block a request.
+}
+
 const inFlight = new Map();
 export async function deliverFeedback(row, send) {
   if (row.delivered_at || row.next_attempt_at > Date.now()) return Boolean(row.delivered_at);
   if (inFlight.has(row.id)) return inFlight.get(row.id);
+  const table = row.source === 'site' ? 'support_incoming' : 'feedback_messages';
   const delivery = (async () => {
     try {
       await send(row);
-      db.prepare('UPDATE feedback_messages SET delivered_at=? WHERE id=?').run(new Date().toISOString(), row.id);
+      db.prepare('UPDATE ' + table + ' SET delivered_at=? WHERE id=?').run(new Date().toISOString(), row.id);
       return true;
     } catch (error) {
       const delay = Math.min(3600000, 60000 * 2 ** Math.min(row.attempts, 6));
-      db.prepare('UPDATE feedback_messages SET attempts=attempts+1, next_attempt_at=? WHERE id=?').run(Date.now() + delay, row.id);
+      db.prepare('UPDATE ' + table + ' SET attempts=attempts+1, next_attempt_at=? WHERE id=?').run(Date.now() + delay, row.id);
       log('warn', 'feedback_delivery_failed', { feedbackId: row.id });
       return false;
     }
@@ -40,20 +72,15 @@ export async function deliverFeedback(row, send) {
 }
 
 export async function submitFeedback(userId, sender, input, send) {
-  const message = typeof input.message === 'string' ? input.message.trim() : '';
-  if (!message || message.length > 3000) throw Object.assign(new Error('Напишите сообщение длиной от 1 до 3000 символов.'), { status: 400 });
-  if (typeof input.requestKey !== 'string' || !/^[A-Za-z0-9:_-]{8,100}$/.test(input.requestKey)) throw Object.assign(new Error('Не удалось отправить сообщение. Откройте форму ещё раз.'), { status: 400 });
-  let row = db.prepare('SELECT * FROM feedback_messages WHERE user_id=? AND request_key=?').get(userId, input.requestKey);
-  if (row && row.message !== message) throw Object.assign(new Error('Это обращение уже отправлено. Откройте новую форму.'), { status: 409 });
-  if (!row) {
-    const count = db.prepare('SELECT COUNT(*) AS count FROM feedback_messages WHERE telegram_id=? AND created_at>?').get(String(sender.id), new Date(Date.now() - 600000).toISOString()).count;
-    if (count >= 5) throw Object.assign(new Error('Вы уже отправили несколько обращений. Попробуйте через 10 минут.'), { status: 429 });
-    const id = randomUUID();
-    db.prepare(`INSERT INTO feedback_messages(id,user_id,request_key,telegram_id,display_name,username,message,source,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?)`).run(id, userId, input.requestKey, String(sender.id), [sender.first_name, sender.last_name].filter(Boolean).join(' ').slice(0, 100) || 'Пользователь', sender.username || null, message, input.source === 'telegram' ? 'telegram' : 'app', new Date().toISOString());
-    row = db.prepare('SELECT * FROM feedback_messages WHERE id=?').get(id);
+  // A site case is possible only from the verified order handler, never from app form fields.
+  const platform = userId === null && input.source === 'site' ? 'site' : config.botPlatform;
+  const purchase = supportPurchase({ user_id:userId, platform },platform === 'site' ? input.orderRef : undefined);
+  const { row, repeated } = registerSupportRequest(db, { userId, sender, input, platform, purchase, drafts:draftsEnabled() });
+  if (!repeated && row.category !== 'other') {
+    if (platform === 'site') markFulfillmentSiteComplaint(db,input.orderRef);
+    else markFulfillmentComplaint(db,userId);
   }
-  return { id: row.id, delivered: await deliverFeedback(row, send) };
+  return { id:row.id, caseId:row.caseId, number:row.caseNumber, repeated, delivered:await deliverFeedback(row,send) };
 }
 
 let timer;
@@ -69,7 +96,11 @@ export async function flushFeedback(send) {
   if (draining) return;
   draining = true;
   try {
-    for (const row of db.prepare('SELECT * FROM feedback_messages WHERE delivered_at IS NULL AND next_attempt_at<=? ORDER BY created_at LIMIT 10').all(Date.now())) await deliverFeedback(row, send);
+    supportTick(db,{ ready:feedbackRouteReady(), drafts:draftsEnabled() });
+    for (const row of db.prepare('SELECT * FROM feedback_messages WHERE delivered_at IS NULL AND next_attempt_at<=? ORDER BY created_at LIMIT 10').all(Date.now()))
+      await deliverFeedback(supportIncoming(db,row.id) || row, send);
+    for (const row of db.prepare(`SELECT id FROM support_incoming WHERE message_id IS NULL AND delivered_at IS NULL
+      AND next_attempt_at<=? ORDER BY created_at LIMIT 10`).all(Date.now())) await deliverFeedback(supportIncoming(db,row.id),send);
   } finally { draining = false; }
 }
 export function startFeedbackScheduler(send) {
