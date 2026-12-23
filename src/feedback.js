@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { config } from './config.js';
 import { fulfillmentCustomer, fulfillmentKey, markFulfillmentComplaint, markFulfillmentSiteComplaint } from './family-fulfillment.js';
 import { initSupportDesk, purchaseFacts, registerSupportRequest, siteSupportStatus, supportIncoming,
@@ -50,6 +51,9 @@ export function supportPurchase({ user_id, platform, purchase_json }, orderRef) 
   } catch { return null; } // A missing report must never block a request.
 }
 
+// Capture the service context at startup. A rejected owner notification must
+// not poison the MAX/Telegram delivery context of the customer's receipt.
+const outsideCustomerUpdate = AsyncLocalStorage.snapshot();
 const inFlight = new Map();
 export async function deliverFeedback(row, send) {
   if (row.delivered_at || row.next_attempt_at > Date.now()) return Boolean(row.delivered_at);
@@ -80,7 +84,14 @@ export async function submitFeedback(userId, sender, input, send) {
     if (platform === 'site') markFulfillmentSiteComplaint(db,input.orderRef);
     else markFulfillmentComplaint(db,userId);
   }
-  return { id:row.id, caseId:row.caseId, number:row.caseNumber, repeated, delivered:await deliverFeedback(row,send) };
+  const receipt = { id:row.id, caseId:row.caseId, number:row.caseNumber, repeated };
+  if (input.deferDelivery === true && (input.source === 'chat' || platform === 'site')) {
+    // Registration committed before this attempt. On interruption the existing
+    // scheduler finds the pending row, and inFlight coalesces concurrent retries.
+    void outsideCustomerUpdate(deliverFeedback,row,send).catch(() => log('warn','feedback_queue_failed'));
+    return { ...receipt, delivered:Boolean(row.delivered_at) };
+  }
+  return { ...receipt, delivered:await deliverFeedback(row,send) };
 }
 
 let timer;

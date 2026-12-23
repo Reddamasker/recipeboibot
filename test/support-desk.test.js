@@ -303,3 +303,47 @@ test('response report counts human answers separately from notifications and exp
   assert.equal(report.telegram.customerConfirmed,before.customerConfirmed+1);
   assert.ok(!JSON.stringify(report).includes(ticket.number));
 });
+
+test('chat and site return saved numbers before slow owner delivery, including parallel retries',async()=>{
+  for (const source of ['chat','site']) {
+    const a=customer(), orderRef=randomUUID(), requestKey=randomUUID(), sent=[];
+    const input={source,orderRef,requestKey,category:'menu_unavailable',deferDelivery:true};
+    const gate=Promise.withResolvers();
+    const notify=async row=>{sent.push(row.id);await gate.promise;};
+    const save=()=>source==='site'?submitFeedback(null,{},input,notify):a.submit(input,notify);
+    let result,duplicate;
+    const pending=save().then(saved=>{result=saved;});
+    const again=save().then(saved=>{duplicate=saved;});
+    const flush=flushFeedback(notify);
+    try {
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.ok(result?.number); assert.equal(result.delivered,false);
+      assert.equal(duplicate.caseId,result.caseId); assert.equal(duplicate.repeated,true);
+      const stored=source==='site'?getSiteSupportCase(orderRef):getChatSupportCase(a.user.id,a.sender.id,result.caseId);
+      assert.equal(stored.number,result.number);
+      assert.equal(supportCard(db,result.caseId).messages[0].ownerNotifiedAt,null);
+      assert.deepEqual(sent,[result.id]);
+    } finally { gate.resolve(); await Promise.all([pending,again,flush]); }
+    assert.ok(supportCard(db,result.caseId).messages[0].ownerNotifiedAt);
+    assert.deepEqual(sent,[result.id]);
+  }
+});
+
+test('owner refusal cannot poison the customer update, backoff remains durable and legacy form still waits',async()=>{
+  const { withMaxDelivery, MaxApiError, rememberMaxError }=await import('../src/max-api-error.js');
+  const a=customer();
+  const result=await withMaxDelivery(()=>a.submit({deferDelivery:true},async()=>{
+    throw rememberMaxError(new MaxApiError(403));
+  }));
+  await new Promise(resolve=>setImmediate(resolve));
+  const pending=db.prepare('SELECT * FROM feedback_messages WHERE id=?').get(result.id);
+  assert.equal(pending.delivered_at,null); assert.equal(pending.attempts,1); assert.ok(pending.next_attempt_at>Date.now());
+  db.prepare('UPDATE feedback_messages SET next_attempt_at=0 WHERE id=?').run(result.id);
+  await flushFeedback(async()=>{});
+  assert.ok(supportCard(db,result.caseId).messages[0].ownerNotifiedAt);
+  const gate=Promise.withResolvers(); let saved;
+  const legacy=customer().submit({source:'app',deferDelivery:true},()=>gate.promise).then(reply=>{saved=reply;});
+  try { await new Promise(resolve=>setImmediate(resolve)); assert.equal(saved,undefined); }
+  finally { gate.resolve(); await legacy; }
+  assert.equal(saved.delivered,true);
+});
