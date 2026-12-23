@@ -40,10 +40,33 @@
   function button(text,run){
     const b=el('button',text,'secondary');b.type='button';b.onclick=run;return b;
   }
+  const states={visible:'Неделя показана',waiting:'Ожидаем открытие',unclaimed:'Не завершил активацию',
+    unconfirmed:'Открытие не подтверждено',error:'Требуется срочная проверка',unavailable:'Нет данных проверки'};
+  function deliverySummary(d){
+    const box=el('article',null,'usage-order');
+    box.append(el('h4','Проверка выдачи по дате оплаты'),
+      el('p','Сбор с '+time(d.since)+' мск. Последняя сверка — '+(d.lastSuccessAt?time(d.lastSuccessAt)+' мск':'ожидается')+'.','panel-note'));
+    if(d.stale||d.unavailable)box.append(el('p',d.stale?'Сверка остановилась. Последние сведения могут устареть.':
+      'Часть сведений недоступна. Отсутствие сигнала не доказывает ошибку доступа.','usage-error'));
+    const ratio=n=>n.mature?n.shown+' из '+n.mature:'пока нет данных';
+    for(const row of d.routes){
+      box.append(el('p',(row.source==='site'?'Сайт → ':'Внутри ')+(row.platform==='max'?'MAX':'Telegram')+
+        ' · оплат '+row.total+' · показ за 10 минут — '+ratio(row.ten)+' · за сутки — '+ratio(row.day)+' · неизвестно '+row.unknown+
+        ' · выявлено до жалобы '+row.beforeComplaint+' из '+row.complaints+' · передано на проверку '+row.manual));
+    }
+    box.append(el('p','Учитываем первый подтверждённый показ недели конкретного заказа. Доли считаются только для завершившихся сроков. Ниже заказы по дате создания.','panel-note'));
+    return box;
+  }
   function render(row,r,opened){
     const box=el('article',null,'usage-order'),u=row.usage;
     box.append(el('h4',(row.platform==='max'?'MAX':'Telegram')+' · '+(row.amount/100).toLocaleString('ru-RU')+' ₽ · '+time(row.paid)),
       el('p',(sources[row.source]||'Заказ сайта')+' · № '+row.key+' · '+(row.claimed?'Активация '+time(row.claimed):'Доступ ещё не активирован'),'panel-note'));
+    if(row.delivery){
+      const d=row.delivery;
+      box.append(el('p',states[d.state]+(d.requestedAt?' · запрос '+time(d.requestedAt):'')+
+        (d.visibleAt?' · показ '+time(d.visibleAt):'')+(d.dueAt?' · ручная проверка с '+time(d.dueAt):''),
+        ['error','unavailable'].includes(d.state)?'usage-error':'panel-note'));
+    }
     if(!u){
       if(row.claimed)box.append(el('p','История временно недоступна. Счётчики неизвестны.','usage-error'));
       return box;
@@ -89,6 +112,24 @@
     }
     box.append(detail);return box;
   }
+  function supportSummary(stats){
+    const block=el('details',null,'methodology');
+    block.append(el('summary','Помощь покупателям'));
+    block.append(el('p','За выбранные даты по Москве. Считаем действия в разделе помощи, включая обращения до оплаты. Срок ответа сюда не входит.'));
+    for (const [channel,title] of [['site','Сайт'],['telegram','Telegram'],['max','MAX']]) {
+      if (!Object.hasOwn(stats,channel)) continue;
+      const row=stats[channel];
+      block.append(el('h4',title));
+      if(!row){block.append(el('p','Нет данных за выбранный период.'));continue;}
+      block.append(el('p','Сбор с '+time(row.since)+' мск. Открыли помощь — '+row.open+
+        ', попыток обращения — '+row.submit+', сохранено — '+row.saved+', повторов — '+row.repeat+
+        ', ошибок — '+row.error+', проверок статуса — '+row.status+'.'));
+      block.append(el('p','Запросов недели в чате — '+row.week_request+', отправлено — '+row.week_sent+
+        ', нет доступа — '+row.week_denied+', ошибок выдачи — '+row.week_error+
+        '. Среднее время выполнения действия — '+(row.avgMs===null?'нет данных':row.avgMs+' мс')+'.'));
+    }
+    return block;
+  }
   function clear(){
     revision++;data=null;page=0;list.replaceChildren();pages.replaceChildren();status.textContent='';
   }
@@ -102,6 +143,8 @@
       const r=await request('family-usage?'+q);
       if(id!==revision)return;
       status.textContent='Оплаченных заказов — '+r.total+' · '+(edition==='all'?source.selectedOptions[0].textContent:sources[edition])+' · обновлено '+time(r.at)+' мск';
+      if(r.delivery)list.append(deliverySummary(r.delivery));
+      if(r.support)list.append(supportSummary(r.support));
       for(const row of r.items)list.append(render(row,r,key===row.key||(!key&&r.total===1)));
       if(page>0)pages.append(button('Назад',()=>{page--;load();}));
       if((page+1)*r.pageSize<r.total)pages.append(button('Далее',()=>{page++;load();}));

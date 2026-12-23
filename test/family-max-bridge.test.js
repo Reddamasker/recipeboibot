@@ -175,6 +175,10 @@ async function exerciseMax(live=false) {
       assert.equal(await (await callback()).text(),'OK'+InvId);
       const purchased=await (await api('workspace/menu-weeks',shopper)).json();
       assert.equal(purchased.access.payload.bundle.weeks.length,4);
+      assert.match(purchased.deliveryMarker,/^[a-f0-9]{48}$/);
+      assert.equal((await edit({events:[{id:crypto.randomUUID(),event:'menu_observation',step:'other',
+        menu:{week:1,view:'week'},deliveryMarker:purchased.deliveryMarker}]},shopper,'analytics')).status,200);
+      assert.ok(db.prepare('SELECT visible_at FROM family_delivery_reads WHERE marker=?').get(purchased.deliveryMarker).visible_at);
       assert.equal((await (await api(checkout,shopper)).json()).active,true);
       assert.equal((await (await api(checkout,uid)).json()).active,false);
     }
@@ -212,6 +216,13 @@ async function exerciseMax(live=false) {
     assert.equal(access.prices.stores.length,13);
     const calendar=await (await api('workspace/menu-weeks')).json();
     assert.equal(Boolean(calendar.catalog),live);
+    assert.equal(!!calendar.deliveryMarker,live);
+    if(live){
+      assert.ok(calendar.access.paidAt);
+      assert.equal((await edit({events:[{id:crypto.randomUUID(),event:'menu_observation',step:'other',
+        menu:{week:1,view:'week'},deliveryMarker:calendar.deliveryMarker}]},uid,'analytics')).status,200);
+      assert.ok(db.prepare('SELECT visible_at FROM family_delivery_reads WHERE marker=?').get(calendar.deliveryMarker).visible_at);
+    }
     assert.equal(calendar.scope,access.access.id);
     assert.deepEqual(calendar.access,access.access);
     assert.deepEqual(calendar.prices,access.prices);
@@ -340,6 +351,13 @@ async function exerciseWebsite() {
     assert.equal((await (await api('family-menu/prices')).json()).stores.length,13);
     const calendar=await (await api('workspace/menu-weeks')).json();
     assert.equal(calendar.access.id,calendar.scope);
+    assert.match(calendar.deliveryMarker,/^[a-f0-9]{48}$/);
+    const shown=await localFetch(base+'/api/analytics',{method:'POST',
+      headers:{authorization:'tma '+makeTelegramInitData(user,process.env.TELEGRAM_BOT_TOKEN),'content-type':'application/json'},
+      body:JSON.stringify({events:[{id:crypto.randomUUID(),event:'menu_observation',step:'other',
+        menu:{week:1,view:'week'},deliveryMarker:calendar.deliveryMarker}]})});
+    assert.equal(shown.status,200);
+    assert.ok(db.prepare('SELECT visible_at FROM family_delivery_reads WHERE marker=?').get(calendar.deliveryMarker).visible_at);
     assert.equal(calendar.access.payload.state.home.m,250);
     assert.equal(calendar.prices.stores.length,13);
     assert.ok(calendar.catalog.length>0);

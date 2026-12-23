@@ -58,7 +58,7 @@
     const rootKey = me?.id ? 'family-menu:1:' + me.platform + ':' + me.id + (paid?':'+access.id:'') : '';
     const bundle=paid&&access.payload.bundle?.version===1?access.payload.bundle:null;
     const receipt=bundle?FamilyReceipt(FamilySavings(prices),access.payload):null;
-    const firstMonday=bundle?nextMonday(new Date(Date.parse(access.expiresAt)-30*86400000)):null;
+    const firstMonday=bundle?nextMonday(new Date(access.paidAt||Date.parse(access.expiresAt)-30*86400000)):null;
     let slot=0;
     if(bundle&&rootKey)try{
       const current=Number(sessionStorage.getItem(rootKey+':week'));
@@ -99,7 +99,7 @@
     let planFlow = null, swapFlow = null, storageFailed = false, undoTimer;
     const A = window.FamilyMenuAnalytics;
     const paidWeek=paid&&unified&&valid(slot,0,3)?slot+1:null;
-    const tracker=paidWeek?A?.watch?.(main,paidWeek):null;
+    const tracker=paidWeek?A?.watch?.(main,paidWeek,access.deliveryMarker):null;
     function contextFor(name,extra={}){
       if(!paidWeek)return;
       const fields={week:paidWeek,...extra};
