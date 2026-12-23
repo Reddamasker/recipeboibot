@@ -29,7 +29,15 @@ export function mergedSupportQueue(primary,max,now=Date.now()) {
       assigned:!!row.assigned,dueAt:row.dueAt,overdue:now>=row.dueAt});
   }
   rows.sort((a,b)=>a.priority-b.priority || a.dueAt-b.dueAt);
-  return { channels,rows };
+  const network={};
+  const age=now-Date.parse(primary?.network?.checkedAt);
+  for(const name of ['Вход в MAX','MAX через Москву','MAX через Петербург']){
+    const data=primary?.network?.targets?.[name];
+    network[name]=age>=0&&age<=300000&&data&&safeCount(data.sampled)&&data.sampled>0&&
+      safeCount(data.down)&&data.down<=data.sampled&&safeCount(data.unknown)
+      ? {sampled:data.sampled,down:data.down,unknown:data.unknown} : null;
+  }
+  return { channels,rows,network };
 }
 
 function remote() {
@@ -45,7 +53,10 @@ function remote() {
   return [0,1].map(i=>{try {return JSON.parse(outputs[i]);} catch {return null;}});
 }
 
-function show({channels,rows}) {
+function show({channels,rows,network}) {
+  for(const [name,stats] of Object.entries(network)){
+    console.log(name+(stats ? ' — со сбоем '+stats.down+' из '+stats.sampled+' проверенных точек, без свежих данных '+stats.unknown : ' — нет свежих данных'));
+  }
   for (const [id,label] of Object.entries(names)) {
     const data=channels[id];
     if (!data) { console.log(label+' — нет данных'); process.exitCode=1; continue; }

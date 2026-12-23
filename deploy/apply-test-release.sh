@@ -1,5 +1,12 @@
 #!/bin/bash
 set -euo pipefail
+require_release_window() {
+  case "$(TZ=Europe/Moscow date +%H)" in
+    03|04) return 0 ;;
+    *) echo 'Container update outside 03:00-05:00 Europe/Moscow' >&2; return 1 ;;
+  esac
+}
+require_release_window
 release=${1:?Missing archive SHA-256}
 expected_source=${2:-}
 revision=${3:-}
@@ -89,6 +96,7 @@ fi
 "${isolated[@]}" "$tested_image" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
 tail -n 10 "backups/tests-$stamp.log"
 [[ $(docker image inspect --format '{{.Id}}' recipeboibot-test-app:latest) = "$tested_image" ]]
+require_release_window
 docker compose -f compose.test.yaml stop app
 python3 deploy/storage.py create test
 

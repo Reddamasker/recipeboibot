@@ -52,7 +52,9 @@
       if(!visible(main))return;
       if(pending){emit(pending.view,pending.fields);pending=null;}
       if(panel==='week'){
-        if(!seen.has('week')&&(!deliveryMarker||main.querySelector('.fm-dish'))){seen.add('week');emit('week');}
+        if(!seen.has('week')&&(!deliveryMarker||Array.from(main.querySelectorAll('.fm-dish')).some(visible))){
+          seen.add('week');emit('week');
+        }
         for(const group of main.querySelectorAll('.fm-day-group[data-group]')){
           const day=Number(group.dataset.group);
           if(!seen.has(day)&&visible(group)){

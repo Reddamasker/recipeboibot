@@ -33,6 +33,12 @@ if [[ "$mode" = --check ]]; then
  exit 0
 fi
 revision=${3:?}; hash=${4:?}
+if [[ "$kind" = video ]]; then
+  case "$(TZ=Europe/Moscow date +%H)" in
+    03|04) ;;
+    *) echo 'Container update outside 03:00-05:00 Europe/Moscow' >&2; exit 1 ;;
+  esac
+fi
 [[ "$revision" =~ ^[a-f0-9]{40}$ && "$hash" =~ ^[a-f0-9]{64}$ ]]
 archive="/root/recipeboibot-storage-$hash.tgz"
 printf '%s  %s\n' "$hash" "$archive" | sha256sum -c -

@@ -1,5 +1,12 @@
 #!/bin/sh
 set -eu
+require_release_window() {
+  case "$(TZ=Europe/Moscow date +%H)" in
+    03|04) return 0 ;;
+    *) echo 'Container update outside 03:00-05:00 Europe/Moscow' >&2; return 1 ;;
+  esac
+}
+require_release_window
 revision=${1:?Missing Git revision}
 archive=${2:?Missing release archive}
 health_url=${3:?Missing health URL}
@@ -87,6 +94,7 @@ else
   sudo -n tar -xzf "$archive" -C /opt/recipeboibot || rollback
   sudo -n docker compose build recipeboibot || rollback
 fi
+require_release_window || rollback
 sudo -n docker compose stop recipeboibot || rollback
 sudo -n python3 deploy/enable-persistent-logs.py recipeboibot compose.yaml || rollback
 sudo -n docker compose up -d --no-deps --no-build recipeboibot || rollback

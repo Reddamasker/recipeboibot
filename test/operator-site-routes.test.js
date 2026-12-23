@@ -21,12 +21,18 @@ test('both site ports are probed directly and the Telegram query is distinct fro
   assert.equal(site.url, 'https://dishfinder.ru:8443/');
   assert.equal(standard.url, 'https://dishfinder.ru/');
   assert.equal(standard.stateKey, 'Сайт dishfinder.ru');
-  assert.deepEqual(standard.networks, site.networks);
+  assert.notDeepEqual(standard.networks, site.networks);
   assert.equal(measurementOptions(new URL(standard.url)).port, 443);
   assert.deepEqual(measurementOptions(new URL(menu.url)), { protocol: 'HTTPS', port: 8443,
-    request: { method: 'GET', path: '/app', query: 'view=collection&v=production-1' } });
-  const menuNetworks = new Set(site.networks.flatMap((_, cycle) => routeTargets(cycle)[1].networks.map(item => item.asn)));
-  assert.deepEqual([...menuNetworks], site.networks.map(item => item.asn));
+    request: { method: 'GET', path: '/app', query: 'view=meal-plan&v=week-1' } });
+  const rotation = Array.from({length:5}, (_, cycle) => routeTargets(cycle));
+  const budget = new Set(rotation[0].flatMap(t => t.networks.map(n => n.asn)));
+  assert.ok(budget.size === 2 || budget.size === 3);
+  for (const targets of rotation) assert.equal(targets.flatMap(t => t.networks).length, budget.size);
+  for (const [i,t] of rotation[0].entries()) {
+    const seen = new Set(rotation.flatMap(targets => targets[i].networks.map(n => n.asn)));
+    assert.deepEqual(seen, t.address ? new Set() : budget);
+  }
 });
 
 test('operator probes validate HTML and the expected page in the captured prefix', () => {
@@ -68,7 +74,7 @@ test('repeated gaps on all three routes stay in diagnostics, even after successf
       target, stateKey, probes: [{ asn: 8359, outcome }, { key: 'full-page', outcome: 'up' }],
     })));
   }
-  assert.deepEqual(Object.values(state.targets).map(e => e.missing), [3, 3, 3]);
+  assert.deepEqual(Object.values(state.targets).map(e => e.missing), routeTargets(0).map(() => 3));
   assert.deepEqual(state.pending, ['previous outage']);
 });
 

@@ -2,6 +2,8 @@ import { startImportWorker } from './import-queue.js';
 import { scheduleMenuOffers } from './menu-market.js';
 import { scheduleFamilyPrices } from './family-prices.js';
 import { familyCheckoutMode } from './family-checkout.js';
+import {startFulfillment} from './family-fulfillment.js';
+import {exchangeFulfillment} from './family-fulfillment-max.js';
 import { processQueuedImport, deliverQueuedImport } from './telegram.js';
 import { assertConfig, config } from './config.js';
 import { createServer } from './server.js';
@@ -12,7 +14,7 @@ import { maxApiCall } from './max-client.js';
 import { startMaxWorker } from './max-events.js';
 import { startFeedbackScheduler, stopFeedbackScheduler } from './feedback.js';
 import { log } from './log.js';
-import { getRecipe, interruptActiveJobs, listGeneratedRecipesWithoutImages } from './db.js';
+import { db, getRecipe, interruptActiveJobs, listGeneratedRecipesWithoutImages } from './db.js';
 import { ensureRecipeImage } from './recipe-images.js';
 import { startNotificationScheduler, stopNotificationScheduler } from './notifications.js';
 import { startBillingScheduler, stopBillingScheduler } from './billing.js';
@@ -40,6 +42,7 @@ if (interruptedJobs) log('warn', 'import_jobs_recovered', { count: interruptedJo
 const importWorker=startImportWorker(processQueuedImport,deliverQueuedImport);
 const stopVideoNutrition = startVideoNutritionWorker();
 const server = createServer();
+const stopFulfillment=familyCheckoutMode()==='live'?startFulfillment(db,exchangeFulfillment,log):null;
 startNewUserInterviews();
 const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate, { botId: maxBotId, onError: detail => log('warn', 'max_update_failed', detail) }) : null;
 server.listen(config.port, '0.0.0.0', () => {
@@ -74,7 +77,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   stopTrialReminderScheduler();
   stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler();
   const deadline = setTimeout(() => process.exit(1), 80000); deadline.unref();
-  await Promise.all([stopResearch(), stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([stopFulfillment?.(),stopResearch(), stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
   stopImportFailureCleanup();
   clearTimeout(deadline); process.exit(0);
 });

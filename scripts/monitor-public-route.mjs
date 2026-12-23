@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { collectRouteEvidence, recordRouteEvent } from './public-route-evidence.mjs';
+import { maxRoutes, familyRoute, fetchRoute, matchesPage } from './operator-route-monitor.mjs';
 
 const directory = path.join(process.env.LOCALAPPDATA || homedir(), 'RecipeBot', 'monitor');
 const statePath = path.join(directory, 'route-status.json');
@@ -14,9 +15,10 @@ const standard = 'https://dishfinder.ru/';
 const legacySite = 'https://recipeboibot.89-223-123-75.sslip.io/';
 const siteMarker = 'id="lp-messenger-picker"';
 export const targets = [
-  { name: 'Кнопка «Меню» в Telegram', url: alternate + 'app?view=collection&v=production-1', marker: 'id="telegram-entry"' },
+  { name: 'Кнопка «Меню» в Telegram', url: alternate + 'app?view=meal-plan&v=week-1', marker: 'id="telegram-entry"' },
   { name: 'Сайт dishfinder.ru на 8443', url: alternate, marker: siteMarker },
   { name: 'Сайт dishfinder.ru', url: standard, marker: siteMarker },
+  ...[...maxRoutes, familyRoute].map(({target:name, ...rest}) => ({ name, ...rest })),
 ];
 const moscow = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric',
@@ -27,19 +29,19 @@ function record(event) {
   recordRouteEvent(directory, event);
 }
 
-export async function reachable(target, attempt, request = fetch, log = record) {
+export async function reachable(target, attempt, request = fetchRoute, log = record) {
   const start = new Date();
   let phase = 'awaiting-response';
   let status;
   let detail;
   try {
     const response = await request(target.url, { redirect: 'manual', signal: AbortSignal.timeout(12000),
-      headers: { 'User-Agent': 'Dishfinder preview verification' } });
+      headers: { 'User-Agent': 'Dishfinder preview verification' } }, target.address);
     status = response.status;
     if (status === 200) {
       phase = 'reading-response';
       const body = await response.text();
-      if (body.includes(target.marker) && /<\/html>\s*$/i.test(body)) return true;
+      if (matchesPage(body, target.marker)) return true;
       detail = 'incomplete-or-unexpected-html';
     } else {
       await response.body?.cancel();
@@ -123,6 +125,12 @@ export async function runMonitor(state, { save, probe = reachable, delay = sleep
     return probe(target, 2);
   }));
   const time = now();
+  state.lastSuccess ??= {};
+  state.recovery ??= {};
+  for (const [i, t] of targets.entries()) {
+    if (results[i]) state.lastSuccess[t.name] = new Date(time).toISOString();
+    state.recovery[t.name] = results[i] ? Math.min((state.recovery[t.name] || 0) + 1, 2) : 0;
+  }
   const stamp = moscow.format(time) + ' МСК';
   const active = url => results[targets.findIndex(target => target.url === url)];
   const newIncident = targets.some((target, i) => !results[i] && !state.down[target.name]);
@@ -138,11 +146,12 @@ export async function runMonitor(state, { save, probe = reachable, delay = sleep
   }
   for (const [index, target] of targets.entries()) {
     const down = !results[index];
+    if (!down && state.down[target.name] && state.recovery[target.name] < 2) continue;
     if (down !== Boolean(state.down[target.name])) {
       let message = stamp + ' — ' + target.name + (down
         ? ' не загружается из сети рабочего компьютера после двух попыток.'
         : ' снова загружается из сети рабочего компьютера.');
-      if (down && usable) message += '\nС рабочего компьютера открылась страница ' + usable;
+      if (down && usable && [standard, alternate].includes(target.url)) message += '\nС рабочего компьютера открылась страница ' + usable;
       state.pending.push(message);
       log({ kind: down ? 'incident' : 'recovery', target: target.name, event_id: eventId(message) });
     }

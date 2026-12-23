@@ -7,7 +7,9 @@ const fakeReceipt = { message_id: 731, telegram_date: now() / 1000 };
 const wait = async () => {};
 const fresh = targets[2].url + '?v=' + now().toString(36);
 const legacy = 'https://recipeboibot.89-223-123-75.sslip.io/';
-const healthyHtml = marker => '<html><body><main ' + marker + '></main></body></html>';
+const healthyHtml = marker => '<html><body><main ' + marker + '></main><div id="family-order-status"></div>' +
+  '<div id="max-entry-retry"></div><script>window.__recipePlatform={"name":"max"}</script>' +
+  '<script src="https://st.max.ru/js/max-web-app.js"></script></body></html>';
 
 test('workstation monitor requires an HTTP 200 and a complete document of the expected kind', async () => {
   const target = targets[2];
@@ -39,7 +41,7 @@ test('two timeouts persist a Moscow-time incident, verify a cache-safe link and 
     }, event => events.push(event)),
     diagnose: url => { steps.push('diagnose'); assert.equal(url, targets[1].url); assert.equal(state.pending.length, 0); },
   });
-  assert.deepEqual(result, [true, false, true]);
+  assert.deepEqual(result, targets.map((_, i) => i !== 1));
   assert.deepEqual(steps, ['Timeweb', 'NL', 'diagnose']);
   assert.deepEqual(attempts.filter(([url]) => url === targets[1].url).map(([, attempt]) => attempt), [1, 2]);
   assert.ok(attempts.some(([url]) => url === fresh));

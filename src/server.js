@@ -86,6 +86,9 @@ import { withEngagementReceipts, acknowledgeEngagement, recordEngagement } from 
 import { acceptProductEvents, apiStep, identifyProductUser, productOperation, recordProduct } from './product-analytics.js';
 import { lookupMarket, withMenuOffers } from './menu-market.js';
 import { familyUsage, maxUsage } from './family-usage.js';
+import { dashboardSupport, internalSupport } from './support-report.js';
+import {setupFulfillment,issueFulfillment,markFulfillmentIssue} from './family-fulfillment.js';
+import {receiveFulfillment} from './family-fulfillment-max.js';
 import { createMenuWeeks, pricedCatalog } from './menu-weeks.js';
 import { createRecipeWorkspace } from './recipe-workspace.js';
 import { createRecipeCardStore } from './recipe-card.js';
@@ -309,14 +312,26 @@ async function api(request, response, url) {
     // MAX stores the expiry marker locally. Resolve the actual order and its
     // current scope on the issuing server, including on every edit.
     const max=config.botPlatform==='max';
-    const remote=!max ? null : hasMaxFamilyAccess(user.id) ? await resolveMaxFamily(user)
-      : request.method==='GET' ? await pendingMaxPurchase(user).catch(()=>null) : null;
+    let remote=null;
+    if(max){
+      if(hasMaxFamilyAccess(user.id)){
+        try{remote=await resolveMaxFamily(user);}
+        catch(error){markFulfillmentIssue(db,user.id,'error');throw error;}
+      }else if(request.method==='GET'){
+        remote=await pendingMaxPurchase(user).catch(()=>{markFulfillmentIssue(db,user.id,'error');return null;});
+      }
+    }
     const access=max ? remote?.access??null : getFamilyAccess(user.id);
     const scope=access?.id||(demoMenu?'demo':'personal');
     const canReadCatalog=scope!=='personal' && getSubscriptionAccess(user.id).active;
     if(request.method==='GET'){
-      const prices=max ? (remote?remote.prices:await maxMenuPrices()) : await menuPrices();
-      return json(response,200,{scope,access,prices,weeks:menuWeeks.list(user.id,scope),
+      let prices,weeks;
+      try{
+        prices=max ? (remote?remote.prices:await maxMenuPrices()) : await menuPrices();
+        weeks=menuWeeks.list(user.id,scope);
+      }catch(error){if(access?.paidAt)markFulfillmentIssue(db,user.id,'error');throw error;}
+      const deliveryMarker=issueFulfillment(db,user.id,access);
+      return json(response,200,{scope,access,prices,weeks,...(deliveryMarker?{deliveryMarker}:{}),
         ...(scope==='personal'?{priceRub:familyPriceRub}:scope==='demo'&&familyCheckoutMode()==='test'?{priceRub:familyPriceRub,testQuote:true}:{}),...(canReadCatalog?{catalog:pricedCatalog()}:{})});
     }
     try {
@@ -796,7 +811,7 @@ function serveStatic(request, response, pathname) {
     || ['/', '/index.html'].includes(entryUrl.pathname) && (config.testContour || config.botPlatform === 'max' || entryUrl.searchParams.has('view') || entryUrl.searchParams.has('recipe'));
   if (appEntry) {
     miniDocument ??= buildMiniAppDocument(publicDir, { botPlatform: config.botPlatform, botUsername: config.botPlatform === 'max' ? config.maxBotUsername : config.testContour ? config.testBotUsername : 'Recipeboibot' });
-    if (config.botPlatform === 'telegram' && isIphoneWebView(request)) miniAppHealth.observe('opened');
+    if (isIphoneWebView(request)) miniAppHealth.observe('opened');
     const compressed = acceptsGzip(request.headers['accept-encoding']);
     const bytes = compressed ? miniDocument.gzip : miniDocument.bytes;
     securityHeaders(response, miniDocument.scriptHashes);
@@ -829,6 +844,10 @@ function serveStatic(request, response, pathname) {
 }
 
 export function createServer() {
+  const primary=familyCheckoutMode()==='live';
+  if(primary||config.botPlatform==='max'){
+    try{setupFulfillment(db,primary);}catch{log('warn','family_fulfillment_setup_failed',{});}
+  }
   return http.createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     const retired = !config.legacyRecipeFlowsEnabled && isRetiredRecipeRoute(pathname, request.method);
@@ -919,6 +938,16 @@ async function handleRequest(request, response) {
         if (request.method !== 'GET' || config.botPlatform !== 'max' || !maxFunnelAuthorized(request.headers.authorization)) return json(response, 404, { error: 'Не найдено' });
         return json(response, 200, catalogDetailReport(catalogDetailFilters(url.searchParams,'max')));
       }
+      if (url.pathname === '/api/internal/family-fulfillment') {
+        if(request.method!=='POST'||config.botPlatform!=='max'||!maxFunnelAuthorized(request.headers.authorization))
+          return json(response,404,{error:'Не найдено'});
+        return json(response,200,receiveFulfillment(db,await bodyJson(request,16384)));
+      }
+      if (url.pathname === '/api/internal/support-stats') {
+        if(request.method!=='GET'||config.botPlatform!=='max'||!maxFunnelAuthorized(request.headers.authorization))
+          return json(response,404,{error:'Не найдено'});
+        return json(response,200,internalSupport(db,url.searchParams));
+      }
       if (url.pathname === '/api/internal/family-usage') {
         if(request.method!=='POST'||config.botPlatform!=='max'||!maxFunnelAuthorized(request.headers.authorization))
           return json(response,404,{error:'Не найдено'});
@@ -932,7 +961,7 @@ async function handleRequest(request, response) {
         return json(response, 200, samokatMetadata);
       }
       if (url.pathname === '/healthz') {
-        if (config.botPlatform === 'telegram' && isIphoneWebView(request)) {
+        if (isIphoneWebView(request)) {
           const stage = url.searchParams.get('mini');
           if (stage === 'entry-start' || stage === 'native-ready') miniAppHealth.observe('started');
           if (stage === 'view-rendered') miniAppHealth.observe('rendered');
@@ -1053,7 +1082,11 @@ async function handleRequest(request, response) {
         const mainSite = !config.testContour && !config.dashboardPreview && config.botPlatform==='telegram';
         const familyEnabled=mainSite && familyCheckoutMode()==='live';
         if(familyEnabled && request.method==='GET' && url.pathname==='/api/dashboard/family-usage'){
-          return json(response,200,await familyUsage(db,url.searchParams));
+          const report=await familyUsage(db,url.searchParams);
+          if (report.page===0 && report.source==='all' && !url.searchParams.has('key')) {
+            report.support=await dashboardSupport(db,url.searchParams);
+          }
+          return json(response,200,report);
         }
         if(familyEnabled && request.method==='GET' && url.pathname==='/api/dashboard/family-details'){
           return json(response,200,familyDetailsReport(db,url.searchParams));

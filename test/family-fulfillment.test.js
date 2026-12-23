@@ -199,19 +199,22 @@ test('MAX refuses tampered snapshots, replayed replies and unsupported response 
   }
 });
 test('a paid week is acknowledged only in a visible, attached tab with rendered dishes',()=>{
-  const frames=[],events=[];
+  const frames=[],events=[],listeners={};
   const ctx=vm.createContext({document:{visibilityState:'hidden',addEventListener(){},removeEventListener(){}},
-    requestAnimationFrame(fn){frames.push(fn);return frames.length;},addEventListener(){},removeEventListener(){},
+    requestAnimationFrame(fn){frames.push(fn);return frames.length;},addEventListener(k,f){listeners[k]=f;},removeEventListener(){},
     RecipeAnalytics:{visible:e=>e.shown,event:(name,step,data)=>events.push(data)}});
   ctx.window=ctx;
   vm.runInContext(readFileSync(new URL('../public/family-menu-analytics.js',import.meta.url),'utf8'),ctx);
   let dish=null;
-  const main={shown:true,isConnected:true,querySelector:selector=>selector==='.fm-dish'?dish:null,querySelectorAll:()=>[]};
+  const main={shown:true,isConnected:true,querySelectorAll:selector=>selector==='.fm-dish'&&dish?[{shown:false},dish]:[]};
   const marker='a'.repeat(48),watch=ctx.FamilyMenuAnalytics.watch(main,1,marker);
   const draw=()=>{watch.draw('week',0);frames.splice(0).forEach(f=>f());};
   draw();ctx.document.visibilityState='visible';draw();main.isConnected=false;dish={};draw();
   assert.equal(events.length,0);
-  main.isConnected=true;draw();draw();watch.stop();
+  main.isConnected=true;draw();draw();
+  assert.equal(events.length,0,'a visible header above off-screen meals is not delivery');
+  dish.shown=true;listeners.scroll();frames.splice(0).forEach(f=>f());
+  draw();watch.stop();
   assert.equal(events.length,1);
   assert.equal(events[0].deliveryMarker,marker);
   assert.equal(events[0].menu.view,'week');

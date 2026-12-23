@@ -2,8 +2,9 @@
 // commands or dependencies on application writers.
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
-import { supportSummary } from './support-desk.js';
+import { resolve,dirname,join } from 'node:path';
+import {readFileSync} from 'node:fs';
+import { supportSummary,supportNetwork } from './support-desk.js';
 
 export function readSupportInbox(file, expected, now = Date.now()) {
   const db = new DatabaseSync(file,{ readOnly:true });
@@ -19,6 +20,13 @@ export function readSupportInbox(file, expected, now = Date.now()) {
         FROM support_cases c WHERE platform=? AND state<>'confirmed'
         ORDER BY priority,due_at,created_at LIMIT 200`).all(platform);
       channels[platform]={ total,stale,routeReady,rows };
+    }
+    if(expected==='telegram'){
+      // Only the primary service runs the route timer. Do not mount that
+      // database or any of its files into the MAX container.
+      try {
+        channels.network=supportNetwork(JSON.parse(readFileSync(join(dirname(file),'operator-route-state.json'),'utf8')),now);
+      } catch {channels.network=null;}
     }
     return channels;
   } finally { db.close(); }

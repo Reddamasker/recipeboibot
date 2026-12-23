@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { deployFromCloud } from './cloud-deploy.js';
 import { assertRevision, checkReleaseInputs, createBundle, candidateProbe, requireCandidate } from './release-bundle.js';
 import { runReleaseTests } from './release-validation.js';
+import { requireReleaseWindow } from './release-window.js';
 
 if (process.argv[3] === '--metrika-starts-only' && !process.env.NODE_TEST_CONTEXT) {
   const {deployMetrika} = await import('./deploy-metrika-starts.js');
@@ -27,6 +28,7 @@ const mode = process.argv[2];
 if (!['--check', '--apply'].includes(mode) || process.argv.length !== 3) {
   console.error('Usage: node scripts/deploy.js --check | --apply'); process.exit(2);
 }
+requireReleaseWindow(mode);
 function run(command, args, capture = false) {
   const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
   if (r.error) throw r.error;

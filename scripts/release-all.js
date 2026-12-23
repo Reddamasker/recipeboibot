@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assertRevision, checkReleaseInputs } from './release-bundle.js';
+import { requireReleaseWindow } from './release-window.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const stages = ['scripts/deploy-test.js', 'scripts/deploy.js', 'scripts/deploy-max.js'];
@@ -11,6 +12,7 @@ if (!['--check', '--apply'].includes(mode) || process.argv.length !== 3 || proce
   console.error('Local SSH only: node scripts/release-all.js --check | --apply');
   process.exit(2);
 }
+requireReleaseWindow(mode);
 const start = Date.now();
 const result = spawnSync('git', ['rev-parse', 'HEAD'], {cwd:root, encoding:'utf8'});
 if (result.status !== 0) throw new Error('Cannot resolve release revision');
@@ -18,6 +20,7 @@ const revision = result.stdout.trim();
 checkReleaseInputs(revision);
 const env = { ...process.env, RECIPE_VERIFIED_REVISION: revision };
 function run(script, action) {
+  requireReleaseWindow(action);
   if (mode === '--apply') assertRevision(revision);
   const at = Date.now();
   console.log(new Date(at).toISOString(), revision, script, action);
