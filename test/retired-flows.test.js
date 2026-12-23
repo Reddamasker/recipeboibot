@@ -23,6 +23,7 @@ const {handleChatUpdate,handleMyChatMember,sendTrialWelcomeMessage,sendTrialReci
 const {queueTrialWelcome,deliverTrialWelcome,startTrialWelcomeScheduler,stopTrialWelcomeScheduler}=await import('./src/trial-welcome.js');
 const {startTrial,grantSubscription}=await import('./src/subscriptions.js');
 const {collectionWelcome}=await import('./src/collection-onboarding.js');
+const {backupContact}=await import('./src/support-chat.js');
 const {maxStore}=await import('./src/max-store.js');
 const from={id:config.botPlatform==='max'?'max:997001':997001,first_name:'Retirement fixture'},chat={id:from.id,type:'private'};
 const user=resolvePrivateTelegramUser(from);allowUser(user.id);
@@ -36,14 +37,14 @@ for(const command of ['/dinner','/find','/find суп','/ingredients','/preferen
 await handleChatUpdate({callback_query:{id:'old',from,message:{chat},data:'dinner:confirm'}});
 assert.equal(snapshot(),old);
 for(const command of ['/start','/start dinner','/start dish','/start ingredients']){
-  await send(command);assert.equal(messages.at(-1).text,collectionWelcome);assert.equal(getPendingIntent(user.id).kind,'recipe-save');
+  await send(command);assert.equal(messages.at(-1).text,collectionWelcome+backupContact);assert.equal(getPendingIntent(user.id).kind,'recipe-save');
 }
 await send('/cancel');assert.equal(getPendingIntent(user.id),null);
 setPendingIntent(user.id,{kind:'feedback',resumeIntent:{kind:'recipe-save',resumeIntent:{kind:'dinner-intake'}}});
 assert.equal(getPendingIntent(user.id).resumeIntent.kind,'recipe-save');assert.equal(getPendingIntent(user.id).resumeIntent.resumeIntent,null);
 await send('/start');await send('/cancel');
 await handleMyChatMember({chat,from,old_chat_member:{status:'kicked'},new_chat_member:{status:'member'}});
-assert.equal(messages.at(-1).text,collectionWelcome);
+assert.equal(messages.at(-1).text,collectionWelcome+backupContact);
 const unblockedFrom={id:config.botPlatform==='max'?'max:997010':997010,first_name:'Unblocked fixture'};
 if(config.botPlatform==='max')maxStore.bind(997010,997010);
 await handleMyChatMember({chat:{id:unblockedFrom.id,type:'private'},from:unblockedFrom,old_chat_member:{status:'kicked'},new_chat_member:{status:'member'}});

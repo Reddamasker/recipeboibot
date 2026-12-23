@@ -14,6 +14,8 @@ import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
 import {familyWidgetScript,recordFamilyWidget} from './family-widget.js';
 import {db} from './db.js';
+import {rateLimit} from './rate-limit.js';
+import {supportAction} from './support-events.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 import '../public/family-savings.js';
@@ -62,7 +64,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','price-assignment','checkout','status','attribution','steps','widget','widget-event','widget.js']);
+const validMethods=new Set(['catalog','events','price-assignment','checkout','status','support','attribution','steps','widget','widget-event','widget.js']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -188,8 +190,41 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
   if(api==='checkout')limit();
-  const data=await bodyJson(req,api==='checkout'?9400:api==='steps'?4096:1024);
+  const data=await bodyJson(req,api==='checkout'?9400:api==='support'?12800:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='support'){
+    // The order ID in a return link is public. Recheck the separate browser
+    // secret for every read and write, without rotating the activation link.
+    const {id,checkoutKey,action,requestKey,category,message}=data;
+    verifyFamilyWidgetOrder(id,checkoutKey);
+    rateLimit('family-support:'+id,30);
+    const writing=action==='submit';
+    const allowed=['id','checkoutKey','action','requestKey',...(writing?['category','message']:[])];
+    if(Object.keys(data).some(key=>!allowed.includes(key))||
+        !['open','status','submit'].includes(action)||typeof requestKey!=='string'||!/^[a-f0-9-]{36}$/.test(requestKey)||
+        (writing&&(!['paid_no_access','menu_unavailable','other'].includes(category)||
+          (category==='other'?(typeof message!=='string'||!message.trim()||message.length>3000):message!==undefined))))
+      return reply(400,{error:'Некорректный запрос'});
+    const {getSiteSupportCase,submitFeedback}=await import('./feedback.js');
+    const started=Date.now();
+    const mark=name=>supportAction(db,{orderId:id,requestKey},name,started);
+    mark(action);
+    try {
+      if(writing){
+        const {sendFeedbackNotification}=await import('./telegram.js');
+        const result=await submitFeedback(null,{},{
+          source:'site',deferDelivery:true,orderRef:id,requestKey,category,message
+        },sendFeedbackNotification);
+        mark(result.repeated?'repeat':'saved');
+      }
+      const current=getSiteSupportCase(id);
+      return reply(200,{support:current?{number:current.number,status:current.status,
+        ...(current.reply?{reply:current.reply}:{})}:null});
+    }catch(error){
+      mark('error');
+      return reply(error.status===429?429:503,{error:'Не удалось получить обращение'});
+    }
+  }
   if(api==='price-assignment'){
     if(mode!=='live')return reply(404,{error:'Не найдено'});
     const assignment=assignFamilyPrice(db,data);

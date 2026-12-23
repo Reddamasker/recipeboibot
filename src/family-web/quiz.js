@@ -487,6 +487,8 @@
       if(step===7&&!canPay)track('unpriced');
       const action=step===6?'Рассчитать меню':canPay?(live?'Оплатить 200 ₽':'Тестовая оплата · 200 ₽'):step===7?'Выбрать другой магазин':'Далее';
       bottom.innerHTML=showWall?wallControls(action):`<p hidden role="alert"></p>${canPay?(comparison?priceBlock():'')+destination()+consentBox():''}<button class="fq-main" type="button" data-fq="${canPay?'pay':'next'}" ${disabled(canPay)}>${action}${icon('next')}</button>${canPay&&comparison?`<p class="fq-channel" aria-live="polite">${destinationNote()}</p>`:''}`;
+      if(canPay && (live||typeof familyPageMode!=='undefined'&&familyPageMode==='test'))
+        bottom.innerHTML+='<p style="font-size:13px;line-height:1.35;margin:6px 0 0;text-align:center;overflow-wrap:anywhere">Нужна помощь? <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a></p>';
       priceObserver?.disconnect();
       if(canPay&&comparison&&window.familyPriceSeen){
         requestAnimationFrame(checkPrice);
