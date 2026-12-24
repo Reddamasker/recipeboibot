@@ -1,0 +1,202 @@
+"""Local and server-side isolated tests. No network, timer or Docker calls."""
+import contextlib
+import datetime as dt
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, call
+import night as n
+import install
+
+
+class Night(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.stack = stack
+        self.home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(n, "HOME", self.home))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        self.start = dt.datetime(2026, 12, 25, 0, tzinfo=dt.timezone.utc).timestamp()
+        n.PLAN = {"date":"2026-12-25", "kind":"release", "revision":"a"*40, "base":"b"*40, "live":"c"*40,
+                  "image":"old", "testAt":self.start-3600, "passed":1578, "expectedSource":"d"*64}
+        (self.home/"release.tgz").write_bytes(b"fixture")
+        n.PLAN["checksum"] = n.digest(self.home/"release.tgz")
+        n.PLAN["checks"] = dict.fromkeys(["approved","support","monitoring","drafts","fulfillment",
+                                          "recipient","browserProfiles","preflight"],True)
+        n.PLAN["checks"].update(revision=n.PLAN["revision"], base=n.PLAN["base"], date=n.PLAN["date"],
+                                expectedTests=1578, archiveSHA256=n.PLAN["checksum"],sourceSHA256="d"*64)
+        self.cmd = self.mock("command")
+        self.alert = self.mock("alert")
+
+    def mock(self, name, **kwargs):
+        return self.stack.enter_context(patch.object(n,name,**kwargs))
+
+    def test_calendar(self):
+        s = install.calendar(n.PLAN["date"], "release")
+        self.assertIn("2026-12-25 03:00:00 Europe/Moscow", s)
+        self.assertIn("Persistent=no", s)
+        self.assertNotIn("OnCalendar",install.calendar(n.PLAN["date"], "rehearse"))
+        self.assertIn("03:03/2:00",install.calendar(n.PLAN["date"], "watch"))
+
+    def test_timing(self):
+        for delta in [-86400,-1,180,3600,7200,86400]:
+            self.assertFalse(n.in_window("begin",self.start+delta))
+        self.assertTrue(n.in_window("begin",self.start))
+        for mode,limit in zip(("test","production","max","switch"),(900,3000,4200,4800)):
+            self.assertTrue(n.in_window(mode,self.start+limit-1))
+            self.assertFalse(n.in_window(mode,self.start+limit))
+
+    def test_gate(self):
+        n.qualified(self.start)
+        with self.assertRaises(RuntimeError):
+            n.qualified(self.start+86400)
+        n.PLAN["checks"]["support"] = False
+        with self.assertRaises(RuntimeError):
+            n.qualified(self.start)
+        n.PLAN["checks"]["support"] = True
+        n.PLAN["checks"]["revision"] = "0"*40
+        with self.assertRaises(RuntimeError):
+            n.qualified(self.start)
+
+    def test_damaged_artifact(self):
+        (self.home/"release.tgz").write_bytes(b"different")
+        with self.assertRaises(RuntimeError):
+            n.qualified(self.start)
+
+    def test_previous_or_duplicate(self):
+        self.mock("snapshot",return_value=[n.PLAN["live"]]*3)
+        self.mock("images",return_value=["old"]*6)
+        n.verify_base(0)
+        with self.assertRaises(RuntimeError): n.verify_base(1)
+        self.mock("in_window",return_value=True)
+        (self.home/"rehearsed").touch()
+        (self.home/"started").touch()
+        with self.assertRaises(FileExistsError): n.deploy()
+        self.cmd.assert_not_called()
+
+    def test_daytime_no_write(self):
+        self.mock("in_window",return_value=False)
+        with self.assertRaises(RuntimeError): n.deploy()
+        self.assertFalse((self.home/"started").exists())
+        self.cmd.assert_not_called()
+
+    def test_marker_preflight_failure_stops_everything(self):
+        self.mock("in_window",return_value=True)
+        self.mock("preflight",side_effect=RuntimeError("fail"))
+        self.mock("snapshot",return_value=[n.PLAN["live"]]*3)
+        self.mock("images",return_value=["old"]*6)
+        marker = self.mock("mark")
+        switch = self.mock("switch")
+        (self.home/"rehearsed").touch()
+        with self.assertRaises(RuntimeError): n.deploy()
+        self.assertEqual(marker.call_args_list,[call("started"),call("failed")])
+        switch.assert_not_called()
+        with self.assertRaises(FileExistsError): n.deploy()
+
+    def simulate(self, fail_at=None):
+        self.mock("in_window",return_value=True)
+        self.mock("preflight")
+        self.mock("UPLOAD",new=self.home)
+        self.mock("at_rest")
+        self.mock("qualified")
+        self.mock("upgrade_monitor")
+        self.mock("verify_base")
+        self.mock("guard_script",side_effect=lambda label: label+".sh")
+        self.mock("verify_origin")
+        self.mock("max_check")
+        self.mock("landing")
+        self.mock("images",return_value=["old"]*6)
+        self.mock("snapshot",return_value=[n.PLAN["live"]]*3)
+        self.mock("audit")
+        self.mock("routes_twice",return_value=True)
+        n.PLAN["receipt"]="fixture"
+        marker=self.mock("mark")
+        (self.home/"rehearsed").touch()
+        apps=[]
+        def execute(*args, **kwargs):
+            if args[0] in ("bash","sh"):
+                apps.append(args[1])
+                if args[1]==fail_at:
+                    raise RuntimeError("stage failed")
+        self.cmd.side_effect=execute
+        if fail_at:
+            with self.assertRaises(RuntimeError): n.deploy()
+        else:
+            self.assertTrue(n.deploy())
+        with self.assertRaises(FileExistsError): n.deploy()
+        return apps,marker.call_args_list
+
+    def test_full_path_and_repeat(self):
+        apps,events=self.simulate()
+        self.assertEqual(apps,["test.sh","production.sh","max.sh"])
+        self.assertEqual(events,[call("started"),call("monitor"),call("complete")])
+
+    def test_production_failure_blocks_max(self):
+        apps,events=self.simulate("production.sh")
+        self.assertEqual(apps,["test.sh","production.sh"])
+        self.assertEqual(events,[call("started"),call("monitor"),call("failed")])
+
+    def test_failed_test_blocks_both(self):
+        apps,events=self.simulate("test.sh")
+        self.assertEqual(apps,["test.sh"])
+        self.assertEqual(events[-1],call("failed"))
+
+    def test_observer_status(self):
+        n.PLAN["kind"]="watch"
+        self.mock("age",return_value=183)
+        for events,expected in [({"trial"},"missing"), ({"started"},"running"),
+                                ({"started","failed"},"failed"), ({"started","attention"},"routes"),
+                                ({"started","complete"},"complete")]:
+            with patch.object(n,"observed",side_effect=events.__contains__):
+                self.assertEqual(n.check_status(),expected)
+        self.cmd.assert_not_called()
+
+    def test_dry_receipt_is_not_start(self):
+        n.PLAN["kind"]="watch"
+        self.mock("age",return_value=181)
+        self.mock("observed",side_effect=lambda key:key=="trial")
+        with patch.object(n.time,"sleep"): n.watch()
+        self.alert.assert_called_once_with("missing")
+        self.assertFalse((self.home/"seen").exists())
+
+    def test_unavailable_is_not_missed_start(self):
+        n.PLAN["kind"]="watch"
+        self.mock("age",return_value=181)
+        self.mock("observed",side_effect=OSError())
+        with patch.object(n.time,"sleep"): n.watch()
+        self.alert.assert_called_once_with("transport")
+
+    def test_positive_then_replay(self):
+        n.PLAN["kind"]="watch"
+        self.mock("age",return_value=600)
+        self.mock("observed",side_effect={"trial","started","complete","monitor"}.__contains__)
+        self.mock("upgrade_monitor")
+        n.PLAN["files"]={n.MON.name:"ok"}
+        self.mock("digest",return_value="ok")
+        post=self.mock("routes_twice",return_value=True)
+        n.watch()
+        n.watch()
+        post.assert_called_once_with(True)
+        self.alert.assert_not_called()
+
+    def test_routing_requires_seven_fresh_successes(self):
+        stamp = n.time.time()
+        names = ["Вход в MAX","MAX через Москву","MAX через Петербург","Страница семейного меню",
+                 "Сайт dishfinder.ru","Сайт dishfinder.ru на 8443","Меню Telegram на 8443"]
+        entry = {"successes":1,"lastCheckedAt":stamp*1000,"lastSuccessAt":stamp*1000}
+        data = {"targets":{k:{"routes":{"full-page":entry}} for k in names}}
+        self.cmd.return_value=n.json.dumps(data)
+        self.assertAlmostEqual(n.recent_routes(False,stamp-1),stamp)
+        with self.assertRaises(RuntimeError): n.recent_routes(False,stamp+1)
+        entry["successes"]=0
+        self.cmd.return_value=n.json.dumps(data)
+        with self.assertRaises(RuntimeError): n.recent_routes(False,stamp-1)
+        del data["targets"][names[0]]
+        self.cmd.return_value=n.json.dumps(data)
+        with self.assertRaises(KeyError): n.recent_routes(False,stamp-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
