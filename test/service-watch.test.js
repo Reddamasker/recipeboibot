@@ -65,3 +65,14 @@ test('a missing paid link is an early warning separate from the manual escalatio
   assert.equal(serviceIssues({...missing,orders:{...missing.orders,due:1}},now).length,2);
   assert.equal(serviceIssues({...missing,orders:{...missing.orders,missingLink:0}},now).length,0);
 });
+
+test('two unissued orders and one escalation have three independent private receipts',()=>{
+  const keys=['a'.repeat(16),'b'.repeat(16)];
+  const orders={...state.orders,missingLink:2,missingKeys:keys,due:1,dueKeys:keys.slice(0,1)};
+  const issues=serviceIssues({...state,orders},now,true);
+  assert.equal(new Set(issues).size,3);
+  assert.equal(issues.filter(s=>s.endsWith(keys[0])).length,2);
+  assert.doesNotMatch(serviceIssues({...state,orders},now).join(' '),/case=/);
+  orders.missingKeys=[keys[0],'invalid'];
+  assert.doesNotMatch(serviceIssues({...state,orders},now,true)[0],/invalid|case=/);
+});

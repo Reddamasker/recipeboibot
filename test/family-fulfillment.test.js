@@ -275,6 +275,10 @@ test('old unbound payments stay actionable, with distinct ten and forty minute s
   assert.equal(cases(db,0)[0].key,fulfillmentKey(past.id));
   const ten=await check(10);
   assert.deepEqual([ten.missingLink,ten.due],[2,1]);
+  const summary=(await import('../src/family-fulfillment.js')).fulfillmentSummary;
+  assert.equal(summary(db,at(10)).missingKeys,undefined);
+  assert.deepEqual(summary(db,at(10),true).missingKeys.sort(),[past,active].map(o=>fulfillmentKey(o.id)).sort());
+  assert.deepEqual(summary(db,at(10),true).dueKeys,[fulfillmentKey(past.id)]);
   const {recordDeliveryStep}=await import('../src/family-fulfillment.js');
   recordDeliveryStep(db,fulfillmentKey(active.id),'issued',iso(11));
   assert.equal((await check(12)).missingLink,1);

@@ -374,7 +374,8 @@ def summaries():
     rows = []
     for name, file in [(ROOTS[1], "support-summary"), (ROOTS[2], "support-summary"),
                        (ROOTS[1], "family-fulfillment-summary")]:
-        rows.append(command("docker", "exec", name, "node", "src/" + file + ".js"))
+        options = ["--private-alerts"] if file == "family-fulfillment-summary" else []
+        rows.append(command("docker", "exec", name, "node", "src/" + file + ".js", *options))
     rows.append(command("curl", "-fsS", "--max-time", "10", "http://127.0.0.1:3089/readyz"))
     issues = command("docker", "exec", "-i", ROOTS[1], "node", "src/service-watch.js",
                      data=b"\n".join(rows)+b"\n")
@@ -386,7 +387,8 @@ def summaries():
         "Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата",
         "Проверьте заказы без подтверждения открытия меню в отчёте после оплаты")}
     current = set(issues.decode().splitlines())
-    if not current or not current <= allowed:
+    labels = {re.sub(r" [|]case=[a-f0-9]{16}$", "", row) for row in current}
+    if not current or not labels <= allowed:
         return False
     delivered = Path("/var/lib/recipeboibot-monitor/current-status").read_text().splitlines()
     if current.issubset(delivered):

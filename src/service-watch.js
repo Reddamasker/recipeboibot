@@ -8,8 +8,13 @@ const healthy=(data,now)=>data?.enabled===true && data.stale===false &&
   now-Date.parse(data.lastSuccessAt)<300000 && Date.parse(data.lastSuccessAt)<=now+30000;
 const numbers=(data,keys)=>keys.every(k=>Number.isSafeInteger(data?.[k])&&data[k]>=0);
 
-export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now()){
+export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now(),privateAlerts=false){
   const issues=[];
+  const purchase=(label,keys,count)=>{
+    if(!privateAlerts||!Array.isArray(keys)||keys.length!==count||new Set(keys).size!==count||
+       !keys.every(key=>typeof key==='string'&&/^[a-f0-9]{16}$/.test(key)))return issues.push(label);
+    for(const key of keys)issues.push(label+' |case='+key);
+  };
   for(const [name,data] of [['Telegram и сайт',telegram],['MAX',max]]){
     if(!healthy(data,now)||!numbers(data,['undelivered','unassigned','overdueDrafts','followUp','uncertain'])){
       issues.push(name+' — нет свежей проверки очереди обращений');
@@ -29,9 +34,9 @@ export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now())
   else {
     if(orders.unavailable!==false)issues.push('Данные о показе оплаченного меню неполные');
     if(Number.isSafeInteger(orders.missingLink)&&orders.missingLink>0)
-      issues.push('Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата');
+      purchase('Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата',orders.missingKeys,orders.missingLink);
     if(orders.urgent)issues.push('Ошибка выдачи оплаченного меню, нужен разбор');
-    if(orders.due)issues.push('Проверьте заказы без подтверждения открытия меню в отчёте после оплаты');
+    if(orders.due)purchase('Проверьте заказы без подтверждения открытия меню в отчёте после оплаты',orders.dueKeys,orders.due);
   }
   if(ready?.platform!=='max'||ready.ok!==true||ready.service!=='recipeboibot')issues.push('MAX — проверка готовности не прошла');
   else if(ready.iphoneLaunchesStalled===true)issues.push('MAX — на iPhone запуск без подтверждения первого экрана');
@@ -48,5 +53,5 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.met
   const [telegram,max,orders,ready]=readFileSync(0,'utf8').trimEnd().split('\n').map(parse);
   let routes;
   try { routes=parse(readFileSync('/app/data/operator-route-state.json','utf8')); } catch { /* Missing heartbeat. */ }
-  for(const issue of serviceIssues({telegram,max,orders,ready,routes})) console.log('Контроль обслуживания — '+issue);
+  for(const issue of serviceIssues({telegram,max,orders,ready,routes},Date.now(),true)) console.log('Контроль обслуживания — '+issue);
 }

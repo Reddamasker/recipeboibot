@@ -276,11 +276,14 @@ function pendingCards(db,w,now){
 export function fulfillmentCases(db,{now=Date.now(),limit=50,offset=0}={}){
   return pendingCards(db,worker(db),now).slice(offset,offset+Math.min(250,limit));
 }
-export function fulfillmentSummary(db,now=Date.now()){
+export function fulfillmentSummary(db,now=Date.now(),privateAlerts=false){
   const w=worker(db),enabled=!!w?.is_primary,items=pendingCards(db,w,now);
+  const due=items.filter(c=>c.dueAt&&c.dueAt<=stamp(now));
+  const missing=items.filter(c=>c.source==='site'&&!c.claimedAt&&!c.issuedAt&&now-Date.parse(c.paidAt)>=10*minute);
+  // Only the private host probe needs stable keys to distinguish overlapping cases.
+  const alertKeys=privateAlerts?{dueKeys:due.map(c=>c.key),missingKeys:missing.map(c=>c.key)}:{};
   return {enabled,stale:enabled&&stopped(w,now),unavailable:enabled&&(!!w.incomplete||items.some(c=>c.state==='unavailable')),
-    lastSuccessAt:w?.success_at||null,due:items.filter(c=>c.dueAt&&c.dueAt<=stamp(now)).length,
-    missingLink:items.filter(c=>c.source==='site'&&!c.claimedAt&&!c.issuedAt&&now-Date.parse(c.paidAt)>=10*minute).length,
+    lastSuccessAt:w?.success_at||null,due:due.length,missingLink:missing.length,...alertKeys,
     urgent:items.filter(c=>c.state==='error').length,open:items.length};
 }
 

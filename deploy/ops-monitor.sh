@@ -139,6 +139,7 @@ fi
 
 # The application workers must not be responsible for detecting their own
 # outages. Bound each read independently and preserve missing results as null.
+purchase_sample=unknown
 if [ -f "$base_dir/src/service-watch.js" ]; then
   # On first install Telegram is switched before MAX. Give only the missing
   # monitoring inputs the original 5 minute startup grace, once per host.
@@ -147,18 +148,21 @@ if [ -f "$base_dir/src/service-watch.js" ]; then
   if [ ! -f "$first_watch" ]; then printf '%s\n' "$now" > "$first_watch"; fi
   watch_age=$((now - $(cat "$first_watch")))
   read_summary() {
-    sample="$(timeout 8 docker exec "$1" node --no-warnings "$2" 2>/dev/null)" || sample=null
+    target_container=$1
+    shift
+    sample="$(timeout 8 docker exec "$target_container" node --no-warnings "$@" 2>/dev/null)" || sample=null
     printf '%s\n' "${sample:-null}"
   }
   if services="$(
     {
       read_summary "$container" src/support-summary.js
       read_summary recipeboibot-max src/support-summary.js
-      read_summary "$container" src/family-fulfillment-summary.js
+      read_summary "$container" src/family-fulfillment-summary.js --private-alerts
       max_ready="$(curl -fsS --max-time 8 http://127.0.0.1:3089/readyz)" || max_ready=null
       printf '%s\n' "${max_ready:-null}"
     } | timeout 40 docker exec -i "$container" node src/service-watch.js
   )"; then
+    if ! printf '%s\n' "$services" | grep -Fq 'Не подтверждена регулярная сверка оплат'; then purchase_sample=ready; fi
     if [ "$watch_age" -ge 0 ] && [ "$watch_age" -lt 300 ]; then
       services="$(printf '%s\n' "$services" | sed -e '/^Контроль обслуживания — .*нет свежей проверки очереди обращений$/d' \
         -e '/^Контроль обслуживания — Нет свежей проверки входов/d' \
@@ -212,7 +216,15 @@ $failures
 EOF
 mv "$history.next" "$history"
 if [ -n "$new_issues" ]; then
+  # The host tracks each case and milestone separately. Only fixed labels
+  # may leave the host, with one line per category in a single check.
+  new_issues="$(printf '%s\n' "$new_issues" | sed -E 's/ [|]case=[0-9a-f]{16}$//' | awk '!seen[$0]++')"
   send_alert "Твои рецепты: требуется внимание.
 $new_issues"
+fi
+# A missing sample does not resolve a known purchase. Keep its receipts
+# during probe outages, so recovery does not repeat the same warning.
+if [ -f "$state_file" ] && [ "$purchase_sample" = unknown ]; then
+  grep -E ' [|]case=[0-9a-f]{16}$' "$state_file" >> "$state_file.next" || true
 fi
 mv "$state_file.next" "$state_file"

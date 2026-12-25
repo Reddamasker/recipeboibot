@@ -32,6 +32,10 @@ if (command === 'curl') {
   } else if (scenario.healthFailure) process.exit(7);
 } else if (command === 'docker') {
   if (args[0] === 'inspect') console.log(scenario.container);
+  else if (args.includes('src/service-watch.js')) {
+    fs.readFileSync(0);
+    console.log(scenario.cases.map(key=>'Контроль обслуживания — проверка заказа |case='+key).join('\\n'));
+  } else if (args.some(arg=>arg.endsWith('-summary.js'))) console.log('{}');
   else if (args.some(arg => arg.includes('readMaxFunnelSnapshot'))) process.exit(scenario.bridgeFailure ? 1 : 0);
   else {
     const result = spawnSync(process.execPath, args.slice(args.indexOf('node') + 1), {input: fs.readFileSync(0), encoding:'utf8'});
@@ -57,6 +61,10 @@ function fixture(options = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'recipeboibot-monitor-'));
   const base = path.join(directory, 'base'), state = path.join(directory, 'state'), bin = path.join(directory, 'bin');
   for (const folder of [base, state, bin, path.join(base, 'backups'), path.join(base, 'deploy')]) mkdirSync(folder, { recursive: true });
+  if (options.cases) {
+    mkdirSync(path.join(base,'src'));
+    writeFileSync(path.join(base,'src/service-watch.js'),'// fixture');
+  }
   if (!options.missingRetention) writeFileSync(path.join(base, 'deploy/retention.sh'), '# fixture policy\n');
   writeFileSync(path.join(base, '.env.local'), `OPS_ALERT_CHAT_ID=123\nTELEGRAM_BOT_TOKEN=fake\nBILLING_REQUIRED=${options.required ?? false}\n`);
   if (!options.missingOffsite) writeFileSync(path.join(base, 'backups/offsite-last-success'), 'fixture');
@@ -248,5 +256,20 @@ test('missing checks reset confirmation and changing percentages keep one disk i
     assert.equal(confirmed.alerts.length, 1);
     assert.match(confirmed.alerts[0], /79%/);
     assert.equal(context.run({ elapsed: 1920, disk: 80 }).alerts.length, 1);
+  } finally { context.cleanup(); }
+});
+
+test('one open order never silences another, repeats stay silent and receipts never leave the host',()=>{
+  const a='a'.repeat(16),b='b'.repeat(16),c='c'.repeat(16);
+  const context=fixture({cases:[a]});
+  try {
+    assert.equal(context.run().alerts.length,1);
+    const second=context.run({cases:[a,b,c],elapsed:120});
+    assert.equal(second.status,0,second.stderr);
+    assert.equal(second.alerts.length,2);
+    assert.equal(second.alerts[1].split('проверка заказа').length,2);
+    assert.doesNotMatch(second.alerts.join(' '),/case=|[abc]{16}/);
+    assert.match(second.statusText,/case=bbbbbbbbbbbbbbbb/);
+    assert.equal(context.run({cases:[b,c],elapsed:240}).alerts.length,2);
   } finally { context.cleanup(); }
 });
