@@ -1149,7 +1149,9 @@
       modal.querySelector('form').onsubmit=async event=>{event.preventDefault();const button=modal.querySelector('[type=submit]'),error=modal.querySelector('[data-card-error]');button.disabled=true;error.hidden=true;try{const text=modal.querySelector('textarea').value;await change({[field]:field==='tags'?text.split(',').map(s=>s.trim()).filter(Boolean):text});unmountModal(modal);if(field==='tags')element.querySelector('.rc-tag-list').innerHTML=recipe.tags.map(tag=>`<span>${esc(tag)}</span>`).join('');}catch(e){error.textContent=e.message;error.hidden=false;}finally{button.disabled=false;}};
     };
     const controller=RecipeReferenceCard.mount(element,recipe,{
-      ...(oneMenu()?{saveRecipe:own,portionCount:week?.servings,lookup:query=>lookupProduct(query,week?.shops),
+      ...(oneMenu()?{saveRecipe:own,portionCount:week?.servings,
+        lookup:state.me?.platform==='telegram' && state.me?.testContour===true
+          ? query=>lookupProduct(query,week?.shops) : undefined,
         replaceMeal:()=>{
           const {i,j}=week;closeOverlay();
           const control=root.querySelector(`[data-fm="swap"][data-day="${i}"][data-i="${j}"]`);
