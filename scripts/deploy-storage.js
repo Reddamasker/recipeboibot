@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {requireReleaseWindow} from './release-window.js';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const storageFiles=['deploy/storage.py','deploy/backup.sh','deploy/retention.sh','deploy/ops-monitor.sh',
   'deploy/apply-release.sh','deploy/apply-test-release.sh','deploy/apply-max-release.sh'];
@@ -16,6 +17,7 @@ export function deployStorage(contour,mode){
   ]);
   if(!['production','test','max'].includes(contour)||!['--check','--apply'].includes(mode)||process.argv.length!==4||!targets.has(process.argv[3]))throw Error('Usage: deploy --check|--apply --storage-only|--monitor-only|--video-worker-only');
   const [kind,files] = targets.get(process.argv[3]);
+  if(kind==='video') requireReleaseWindow(mode);
   function run(cmd,args,options={}){const r=spawnSync(cmd,args,{cwd:root,encoding:'utf8',maxBuffer:3e6,...options});if(r.status!==0)throw Error(r.stderr||`${cmd} failed: ${r.status}`);return r.stdout;}
   const ssh=['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=6','-i',path.join(os.homedir(),'.ssh','recipeboibot_ed25519')];
   const target='root@89.223.123.75';

@@ -137,6 +137,39 @@ if ! timeout 20 docker exec "$container" node --input-type=module -e '
   add_failure "Данные MAX недоступны в дашборде: ошибка обмена или несовместимая версия"
 fi
 
+# The application workers must not be responsible for detecting their own
+# outages. Bound each read independently and preserve missing results as null.
+if [ -f "$base_dir/src/service-watch.js" ]; then
+  # On first install Telegram is switched before MAX. Give only the missing
+  # monitoring inputs the original 5 minute startup grace, once per host.
+  mkdir -p "$state_dir"
+  first_watch="$state_dir/support-watch-installed-at"
+  if [ ! -f "$first_watch" ]; then printf '%s\n' "$now" > "$first_watch"; fi
+  watch_age=$((now - $(cat "$first_watch")))
+  read_summary() {
+    sample="$(timeout 8 docker exec "$1" node --no-warnings "$2" 2>/dev/null)" || sample=null
+    printf '%s\n' "${sample:-null}"
+  }
+  if services="$(
+    {
+      read_summary "$container" src/support-summary.js
+      read_summary recipeboibot-max src/support-summary.js
+      read_summary "$container" src/family-fulfillment-summary.js
+      max_ready="$(curl -fsS --max-time 8 http://127.0.0.1:3089/readyz)" || max_ready=null
+      printf '%s\n' "${max_ready:-null}"
+    } | timeout 40 docker exec -i "$container" node src/service-watch.js
+  )"; then
+    if [ "$watch_age" -ge 0 ] && [ "$watch_age" -lt 300 ]; then
+      services="$(printf '%s\n' "$services" | sed -e '/^Контроль обслуживания — .*нет свежей проверки очереди обращений$/d' \
+        -e '/^Контроль обслуживания — Нет свежей проверки входов/d' \
+        -e '/^Контроль обслуживания — Не подтверждена регулярная сверка оплат$/d')"
+    fi
+    [ -z "$services" ] || add_failure "$services"
+  else
+    add_failure 'Контроль обслуживания — недоступна проверка очередей'
+  fi
+fi
+
 mkdir -p "$state_dir"
 previous=""
 [ ! -f "$state_file" ] || previous="$(cat "$state_file")"
@@ -165,6 +198,7 @@ while IFS= read -r issue; do
   printf '%s\t%s\t%s\n' "$first" "$now" "$key" >> "$history.next"
   case "$issue" in
     'Mini App на iPhone:'*) delay=0 ;;
+    'Контроль обслуживания — '*) delay=0 ;;
     'Нарушена ротация резервов или Docker в Telegram/MAX') delay=3600 ;;
     *) delay=600 ;;
   esac

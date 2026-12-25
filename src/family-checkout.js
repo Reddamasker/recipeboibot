@@ -249,7 +249,8 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
   });
 }
 
-const access = row => ({ id:row.id, expiresAt:row.expires_at, payload: JSON.parse(row.payload_json) });
+const access = row => ({ id:row.id, expiresAt:row.expires_at, payload: JSON.parse(row.payload_json),
+  ...(live && row.paid_at ? {paidAt:row.paid_at} : {}) });
 
 export function claimFamilyCheckout(userId, token, at = new Date()) {
   const mode = familyCheckoutMode();
@@ -272,7 +273,7 @@ export function claimFamilyCheckout(userId, token, at = new Date()) {
 export function getFamilyAccess(userId, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode || !userId) return null;
-  const row = db.prepare(`SELECT id,expires_at,payload_json FROM family_web_orders
+  const row = db.prepare(`SELECT id,paid_at,expires_at,payload_json FROM family_web_orders
     WHERE mode=? AND user_id=? AND claimed_at IS NOT NULL AND paid_at IS NOT NULL
       AND payload_json IS NOT NULL AND expires_at>? ORDER BY paid_at DESC,inv_id DESC LIMIT 1`)
     .get(mode,userId,at.toISOString());
@@ -303,7 +304,7 @@ export function claimMaxFamilyOrder(owner,digest,internal,at) {
 
 export function getMaxFamilyOrder(owner,at) {
   if (!familyMaxAvailable()) return null;
-  const row=db.prepare(`SELECT o.id,o.expires_at,o.payload_json FROM family_web_orders o
+  const row=db.prepare(`SELECT o.id,o.paid_at,o.expires_at,o.payload_json FROM family_web_orders o
     JOIN family_web_max_orders m ON m.order_id=o.id WHERE m.owner_hash=? AND o.mode=?
     AND o.paid_at IS NOT NULL AND o.claimed_at IS NOT NULL AND o.user_id IS NULL
     AND o.payload_json IS NOT NULL AND o.expires_at>? ORDER BY o.paid_at DESC,o.inv_id DESC LIMIT 1`)

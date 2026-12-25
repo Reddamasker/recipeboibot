@@ -104,3 +104,25 @@ test('hidden and repeated renders do not create extra week or day views, scrolli
   const next=ctx.FamilyMenuAnalytics.watch(main,2);next.draw('week',0);flush();next.stop();
   assert.deepEqual(events.map(x=>[x.view,x.week]),[['week',1],['day',1],['week',2],['day',2]]);
 });
+
+test('only an authenticated, original menu_observation confirms the matching delivery marker',async()=>{
+  const {setupFulfillment,issueFulfillment}=await import('../src/family-fulfillment.js');
+  const uid=upsertTelegramUser({id:80198923}).id,other=upsertTelegramUser({id:80198924}).id;
+  setupFulfillment(db,false);
+  const order={id:randomUUID(),paidAt:new Date(Date.now()-3000).toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()};
+  const marker=issueFulfillment(db,uid,order,Date.now()-2000),later=issueFulfillment(db,uid,{...order,id:randomUUID()});
+  const event={id:randomUUID(),event:'menu_observation',step:'other',menu:{week:2,view:'week'},deliveryMarker:marker};
+  const read=m=>db.prepare('SELECT visible_at FROM family_delivery_reads WHERE marker=?').get(m).visible_at;
+  assert.throws(()=>acceptProductEvents(null,{visitor:randomUUID(),events:[event]}));
+  for(const changes of [{deliveryMarker:'bad'},{menu:{week:2,view:'day',day:2}},{event:'client_error'}])
+    assert.throws(()=>acceptProductEvents(uid,{events:[{...event,...changes}]}),{status:400});
+  acceptProductEvents(other,{events:[{...event,id:randomUUID()}]});
+  assert.equal(read(marker),null);
+  acceptProductEvents(uid,{events:[event]});
+  assert.ok(read(marker));
+  acceptProductEvents(uid,{events:[{...event,deliveryMarker:later}]});
+  assert.equal(read(later),null);
+  const detail=db.prepare('SELECT detail_json FROM product_events WHERE id=?').get(event.id).detail_json;
+  assert.equal(detail.includes(marker),false);
+  assert.equal(detail.includes(order.id),false);
+});

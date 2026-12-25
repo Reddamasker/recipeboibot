@@ -37,13 +37,13 @@ function cashboxEvents(params){
   };
 }
 
-async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder}){
+async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active=()=>true,onHelp}){
   const {id}=params, url='/payment/start/'+id;
   let record=()=>{};
   try{record=cashboxEvents(params);}catch{}
   const visible=()=>document.visibilityState==='visible';
   const fallback=['Открыть на сайте Робокассы',()=>{record('fallback');location.assign(url);}];
-  const retry=[priceRub===349?'Вернуться к оплате · 349 ₽':'Вернуться к оплате',()=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder})];
+  const retry=[priceRub===349?'Вернуться к оплате · 349 ₽':'Вернуться к оплате',()=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active,onHelp})];
   const status=['Проверить статус',()=>resume(id)];
   let sdk,frame,bar,finished=false,shown=false,elapsed=0,start=null;
   function tick(){
@@ -68,7 +68,7 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
   }
   function leave(){
     if(stop('leave'))window.addEventListener('pageshow',event=>{
-      if(event.persisted)panel('Заказ сохранён','Если вы уже оплатили меню, проверьте статус.',[status,retry,back]);
+      if(event.persisted&&active())panel('Заказ сохранён','Если вы уже оплатили меню, проверьте статус.',[status,retry,back]);
     },{once:true});
   }
   function problem(reason){
@@ -105,11 +105,11 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
     try {
       const current=await request('/api/family-menu/status',params);
       if(!validOrder(current,id))throw Error();
-      if(!pay.open)return;
+      if(!pay.open||!active())return;
       if(current.status!=='pending')return resume(id);
       if(outcome==='close'){track('cancel');survey();}
       else panel('Оплата не прошла','Робокасса сообщила о неудачной попытке. Заказ сохранён.',[retry,status,fallback,back]);
-    }catch{if(pay.open)panel('Статус пока неизвестен','Проверьте заказ, прежде чем повторять оплату.',[status,back]);}
+    }catch{if(pay.open&&active())panel('Статус пока неизвестен','Проверьте заказ, прежде чем повторять оплату.',[status,back]);}
   }
   if(!visible())return panel(live?'Оплата':'Тестовая оплата','Продолжите в этой вкладке.',[retry,back]);
   record('launch');
@@ -118,13 +118,13 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
   let fields;
   try{
     [sdk,fields]=await Promise.all([loadCashboxSdk(),request('/api/family-menu/widget',params)]);
-    if(finished||!pay.open)return stop('leave');
+    if(finished||!pay.open||!active())return stop('leave');
     const validMode=live
       ? !Object.hasOwn(fields,'IsTest')&&fields.Shp_contour==='production'&&/^8[0-9]{11}$/.test(fields.InvId)
       : fields.IsTest==='1'&&fields.Shp_contour==='test'&&/^9[0-9]{11}$/.test(fields.InvId);
     if(!validMode||![200,349].includes(priceRub)||fields.OutSum!==priceRub.toFixed(2)||Object.hasOwn(fields,'Recurring'))throw Error();
   }catch(e){
-    if(!pay.open)return stop('leave');
+    if(!pay.open||!active())return stop('leave');
     if(e.status===410){stop('leave');return resume(id);}
     return problem(e.message==='sdk'?'sdk':'fields');
   }
@@ -137,6 +137,17 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
     help.textContent='Касса не открылась?';
     help.onclick=()=>problem('frame');
     bar.append((live?'Оплата · ':'Тест · ')+priceRub+' ₽',help);
+    if(onHelp){
+      const contact=document.createElement('button');
+      contact.type='button';
+      bar.style.cssText='padding:0 6px;font-size:12px;gap:4px';
+      contact.style.cssText='display:grid;align-content:center;font-size:11px;line-height:1.25';
+      const address=document.createElement('span');
+      address.textContent='damasker83@gmail.com';
+      contact.append('Нужна помощь',address);
+      contact.onclick=()=>{if(stop('leave'))void onHelp();};
+      bar.append(contact);
+    }
     document.body.append(bar);
     sdk.StartPayment(fields,{onComplete:complete});
     frame=document.getElementById('robokassa_iframe');

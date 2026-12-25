@@ -15,6 +15,7 @@ import { trialDigestReport } from './trial-digest-store.js';
 import { catalogJourney, catalogJourneyPublicEvents, recordCatalogJourneyPublic, catalogJourneyReport, validCatalogJourneyReport } from './catalog-journey-analytics.js';
 import { catalogDetailPublicEvents, catalogDetailEventFields } from './catalog-detail-analytics.js';
 import { menuFields } from './menu-activity.js';
+import {recordFulfillmentWeek,markFulfillmentIssue} from './family-fulfillment.js';
 import { workspaceClientEvents, workspaceEventFields, workspaceSavedFields, workspaceReport, validWorkspaceReport } from './workspace-analytics.js';
 
 // No message text, queries, URLs, credentials, or provider payloads belong here.
@@ -152,6 +153,12 @@ export function acceptProductEvents(userId, input) {
   const accepted = [];
   for (const row of rows) {
     const inserted = recordProduct(userId, row.event, row.options);
+    // Keep the receipt out of product_events. Only the authenticated, newly
+    // inserted view can acknowledge an order. Replayed IDs cannot be repurposed.
+    if(inserted&&userId&&row.journey.deliveryMarker)
+      recordFulfillmentWeek(db,userId,row.journey.deliveryMarker,row.options.at);
+    if(inserted&&userId&&row.event==='telemetry_health'&&row.options.detail.dropped>0)
+      markFulfillmentIssue(db,userId,'lost',Date.parse(row.options.at));
     const previous = inserted ? null : db.prepare('SELECT event,flow_id,detail_json,created_at FROM product_events WHERE subject=? AND id=?').get(userId ? 'u:' + userId : 'v:' + input.visitor, row.options.id);
     if (inserted || previous) {
       accepted.push(row.options.id);

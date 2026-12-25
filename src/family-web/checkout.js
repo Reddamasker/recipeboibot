@@ -11,18 +11,42 @@
   const base='/api/family-menu/', prefix='fw-checkout:';
   const track=name=>window.familyTrack?.(name);
   const detail=(name,value)=>{try{window.familyDetail?.(8,name,value);}catch{}};
-  let generation=0, opening=false;
+  const supportMail='damasker83@gmail.com';
+  pay.classList?.add('ym-hide-content','ym-disable-keys','ym-disable-clickmap');
+  if($('#pay-message').style)$('#pay-message').style.cssText='white-space:pre-line;overflow-wrap:anywhere';
+  let generation=0, opening=false, orderContext=null, skipAutoLaunch=null;
   async function request(path,data) {
     const response=await fetch(path,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000),
       ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
     if(!response.ok)throw Object.assign(Error('Сервис временно недоступен. Попробуйте ещё раз.'),{status:response.status});
     return response.json();
   }
-  function panel(title,message,buttons) {
+  function panel(title,message,buttons,help=false) {
     detail('reset');
     $('#pay-title').textContent=title;
-    $('#pay-message').textContent=message;
+    const order=orderContext;
+    if(order&&!help){
+      // Keep help next to the main action on small screens. Preserve the
+      // separate survey's choice order, which the cashbox uses for styling.
+      const position=buttons.length>4?buttons.length:Math.min(buttons.length,1);
+      buttons=[...buttons.slice(0,position),['Нужна помощь',()=>openHelp(order)],...buttons.slice(position)];
+    }
+    $('#pay-message').textContent=message+(order?'\n\nЕсли бот не отвечает, напишите на '+supportMail+'. ':'');
+    if(order){
+      const link=document.createElement('a');
+      link.href='https://dishfinder.ru/help';
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.textContent='Как связаться с поддержкой';
+      // Leaving for help must cancel the delayed messenger redirect.
+      link.addEventListener('click',()=>{skipAutoLaunch=generation;});
+      $('#pay-message').append?.(link);
+    }
     $('#pay-actions').replaceChildren();
+    if(pay.style&&$('#pay-actions').style){
+      pay.style.maxHeight=order?'92dvh':'';
+      $('#pay-actions').style.gap=order&&buttons.length>=4?'6px':'';
+    }
     for(const [i,[label,action]] of buttons.entries()) {
       const button=document.createElement('button');
       button.type='button';
@@ -36,16 +60,70 @@
       $('#pay-actions').append(button);
     }
     if(!pay.open)pay.showModal();
+    pay.scrollTop=0;
   }
   function close() {
     generation++;
+    orderContext=null;
     detail('reset');
     history.replaceState(null,'','/family-menu/');
     pay.close();
   }
   pay.addEventListener('cancel',e=>{e.preventDefault();close();});
   const back=['Вернуться на сайт',close];
-  const cashbox=(params,priceRub)=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder});
+  const cashbox=(params,priceRub)=>{
+    orderContext=params;
+    const run=++generation;
+    return startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,
+      active:()=>generation===run,onHelp:()=>openHelp(params)});
+  };
+
+  // Keep the order key in this tab. The help flag prevents an automatic
+  // redirect on browser restore. Only the user's explicit action resumes it.
+  async function openHelp(params,operation={action:'open',requestKey:crypto.randomUUID()}){
+    const run=++generation;
+    orderContext=params;
+    try {sessionStorage.setItem(prefix+'help:'+params.id,'1');}catch{}
+    const check=['Проверить заказ',()=>{
+      try {sessionStorage.removeItem(prefix+'help:'+params.id);}catch{}
+      return resume(params.id,true);
+    }];
+    const show=(title,body,actions)=>panel(title,body,actions,true);
+    const retry=['Повторить',()=>openHelp(params,operation)];
+    const submit=(category,message)=>openHelp(params,{action:'submit',category,message,requestKey:crypto.randomUUID()});
+    const form=()=>{
+      const field=document.createElement('textarea');
+      field.maxLength=3000;
+      field.className='ym-hide-content ym-disable-keys';
+      field.style.cssText='width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:12px;resize:vertical;min-height:110px';
+      field.setAttribute('aria-label','Описание проблемы');
+      show('Что случилось?','Опишите проблему. Не указывайте данные карты или коды.',[
+        ['Отправить',()=>field.value.trim()?submit('other',field.value.trim()):field.focus()],
+        ['Назад',()=>openHelp(params)],back]);
+      $('#pay-actions').prepend(field);
+      field.focus();
+    };
+    const choices=[['Не открывается меню',()=>submit('menu_unavailable')],
+      ['Оплатил, доступа нет',()=>submit('paid_no_access')],['Другая проблема',form]];
+    show('Помощь с заказом',operation.action==='submit'?'Сохраняем обращение…':'Проверяем обращения…',[back]);
+    try {
+      const {support}=await request(base+'support',{...params,...operation});
+      if(generation!==run)return;
+      if(support===null&&operation.action!=='submit'){
+        show('Что случилось?','Выберите причину. Повторно платить не нужно.',[...choices,check,back]);
+        return;
+      }
+      const label={open:'Сохранено. Ответ появится в этом окне заказа.',answered:'Получен ответ.',confirmed:'Вопрос решён.'};
+      if(!support||!/^[a-f0-9]{10}$/i.test(support.number)||!Object.hasOwn(label,support.status))throw Error();
+      const message=label[support.status]+' Повторно платить не нужно.'+(support.reply?'\n\n'+support.reply:'');
+      show('Обращение №'+support.number,message,[
+        ['Обновить статус',()=>openHelp(params,{action:'status',requestKey:crypto.randomUUID()})],
+        ['Добавить подробности',form],check,back]);
+    }catch{
+      if(run===generation)show('Не удалось проверить обращение',
+        'Повторите попытку в этой вкладке. Если деньги списались, не платите ещё раз.',[retry,check,back]);
+    }
+  }
   function fail(id) {
     track('status_error');
     track('error');
@@ -66,14 +144,27 @@
       if(!(live||sandbox)||!valid)throw Error('Неверный переход');
     }
     if(run!==generation)return;
-    const go=()=>{track('redirect');location.assign(href);};
+    const launchKey=prefix+'launched:'+id;
+    let launched=false;
+    try {launched=sessionStorage.getItem(launchKey)==='1';}catch{}
+    const go=()=>{
+      if(generation!==run)return;
+      // A blocked external app launch may show a browser error instead of
+      // throwing. On Back keep the order and help visible without looping.
+      try {sessionStorage.setItem(launchKey,'1');}catch{}
+      launched=true;
+      try{track('redirect');location.assign(href);}
+      catch{panel('Не удалось открыть '+messenger,'Заказ сохранён. Повторная оплата не нужна.',[['Попробовать ещё раз',go],back]);}
+    };
     panel('Ваше меню готово',local?'Открываем меню в локальной копии тестового бота. Списаний нет.':
-      'Открываем '+messenger+'. Запустите бота и нажмите «Открыть моё меню». Не пересылайте эту ссылку другим людям.',
+      launched?'Если '+messenger+' не открылся, повторите переход или нажмите «Нужна помощь». Повторно платить не нужно.':
+        'Откройте '+messenger+', запустите бота и нажмите «Открыть моё меню». Не пересылайте эту ссылку другим людям.',
       [[local?'Открыть моё меню':'Перейти в '+messenger,go],['Обновить ссылку',()=>resume(id)]]);
-    if(result.status==='paid')setTimeout(()=>{if(generation===run&&pay.open)go();},950);
+    if(result.status==='paid'&&!launched)setTimeout(()=>{if(skipAutoLaunch!==run&&generation===run&&pay.open&&!launched)go();},950);
   }
   async function resume(id,failed=false,simulate=false) {
     const run=++generation;
+    orderContext=null;
     try{
       const checkoutKey=uuid.test(id)&&sessionStorage.getItem(prefix+id);
       if(!/^[a-f0-9]{64}$/.test(checkoutKey)) {
@@ -82,6 +173,11 @@
         return;
       }
       const params={id,checkoutKey};
+      if(live||sandbox){
+        orderContext=params;
+        if(sessionStorage.getItem(prefix+'help:'+id)==='1')return openHelp(params);
+        panel('Проверяем заказ','Ждём ответ сервера…',[]);
+      }
       const status=async()=>{
         const order=await request(base+'status',params);
         if(!validOrder(order,id))throw Error('Неверный заказ');

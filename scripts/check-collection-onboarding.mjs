@@ -19,6 +19,7 @@ const {startTrial,getSubscriptionAccess} = await fromRoot('subscriptions.js');
 delete process.env.OPENAI_HTTPS_PROXY;
 const {handleChatUpdate} = await fromRoot('telegram.js');
 const {collectionWelcome,collectionSaved,collectionButtonText} = await fromRoot('collection-onboarding.js');
+const {backupContact} = await fromRoot('support-chat.js');
 const {normalizeMaxUpdate} = await fromRoot('max-events.js');
 const {maxStore} = await fromRoot('max-store.js');
 const id=876543210,from={id:platform==='max'?'max:'+id:id,first_name:'Onboarding QA'},chat={id:platform==='max'?'max:'+id:id,type:'private'};
@@ -46,14 +47,17 @@ try{
   const landingPayload = process.env.QA_LANDING === 'true' ? 'lc_ya-product-landing-202611_' + 'L'.repeat(24) : 'collection';
   const initial=platform==='max'?normalizeMaxUpdate({update_type:'bot_started',timestamp:1,chat_id:id,user:{user_id:id,first_name:'QA'},payload:landingPayload}):{message:{from,chat,text:'/start collection'}};
   await handleChatUpdate(initial);
-  assert.equal(messages.at(-1).text,collectionWelcome);assert.equal(calls,0);assert.equal(getSubscriptionAccess(user.id).active,false);
+  assert.equal(messages.at(-1).text,collectionWelcome+backupContact);assert.equal(calls,0);assert.equal(getSubscriptionAccess(user.id).active,false);
   const buttons=platform==='max'?messages.at(-1).attachments[0].payload.buttons:messages.at(-1).reply_markup.inline_keyboard;
   assert.equal(collectionWelcome,'Привет! Спасибо за выбор бота "Твои рецепты". Какая у тебя цель?');
   assert.deepEqual(buttons.map(row=>row.map(b=>b.text)),[
-    ['Я какой-нибудь рецепт на сегодня'], ['Я ищу рецепт конкретного блюда'], ['Я хочу запланировать рацион на неделю']
+    ['Я какой-нибудь рецепт на сегодня'], ['Я ищу рецепт конкретного блюда'], ['Я хочу запланировать рацион на неделю'], ['Нужна помощь']
   ]);
   const expected=[{view:'discover',entry:'today'},{view:'discover',entry:'dish'},{view:'meal-plan',entry:'week'}];
-  for(const [index,[button]] of buttons.entries()){
+  const help=buttons.at(-1)[0];
+  if(platform==='max')assert.equal(help.type,'callback');
+  assert.equal(platform==='max'?help.payload:help.callback_data,'support:open');
+  for(const [index,[button]] of buttons.slice(0,3).entries()){
     if(platform==='max')assert.equal(button.type,'open_app');
     const route=platform==='telegram'?Object.fromEntries(new URL(button.web_app.url).searchParams):JSON.parse(Buffer.from(button.payload,'base64url'));
     assert.equal(route.view,expected[index].view);assert.equal(route.entry,expected[index].entry);
@@ -73,7 +77,7 @@ try{
   await drainImportFixture();assert.equal(listRecipes(user.id).length,1);assert.equal(getSubscriptionAccess(user.id).active,false);
   const accessCalls=calls;await send(second);assert.equal(calls,accessCalls);
   await send('/cancel');assert.deepEqual(getPendingIntent(user.id),null);
-  await send('/start collection');assert.equal(messages.at(-1).text,collectionWelcome);
+  await send('/start collection');assert.equal(messages.at(-1).text,collectionWelcome+backupContact);
   startTrial(user.id);await send(second);assert.equal(listRecipes(user.id).length,2);
   if(platform==='max' && process.env.QA_LANDING === 'true') {
     const {funnelReport}=await fromRoot('funnel.js');

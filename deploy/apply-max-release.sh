@@ -3,6 +3,13 @@
 set -euo pipefail
 umask 077
 mode=${1:?Missing mode}
+require_release_window() {
+  case "$(TZ=Europe/Moscow date +%H)" in
+    03|04) return 0 ;;
+    *) echo 'Container update outside 03:00-05:00 Europe/Moscow' >&2; return 1 ;;
+  esac
+}
+if [[ "$mode" = --apply || "$mode" = --setup ]]; then require_release_window; fi
 payment_flag=${5:-}
 shared=false
 verified_image=
@@ -131,6 +138,8 @@ nginx_created=false
 source_backup="backups/source-before-max-$stamp.tgz"
 existing=false
 payment_config_changed=false
+support_config_changed=false
+support_env_backup="$root/backups/env-before-max-support-$stamp.local"
 env_backup="$root/backups/env-before-max-payments-$stamp.local"
 compose_backup="$root/backups/compose-before-max-payments-$stamp.yaml"
 
@@ -192,6 +201,9 @@ rollback() {
     # Fixed MAX source directories only; the database is deliberately preserved.
     rm -rf -- /opt/recipeboibot-max/src /opt/recipeboibot-max/public /opt/recipeboibot-max/deploy /opt/recipeboibot-max/scripts /opt/recipeboibot-max/test
     tar -xzf "$source_backup"
+    if [[ "${support_config_changed:-false}" = true ]]; then
+      install -m 600 "$support_env_backup" "$root/.env.local"
+    fi
     if [[ "$payment_config_changed" = true ]]; then
       install -m 600 "$env_backup" "$root/.env.local"
       install -m 600 "$compose_backup" "$root/compose.max.yaml"
@@ -345,6 +357,13 @@ PY
   install -m 600 deploy/compose.max.yaml compose.max.yaml
   rm -f -- "$payment_candidate" "$payment_docker_env"
 fi
+if [[ -n "${MAX_SUPPORT_EXPECTED:-}" ]]; then
+  [[ "$existing" = true && "$payment_config_changed" = false && "$MAX_SUPPORT_EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+  install -m 600 .env.local "$support_env_backup"
+  support_config_changed=true
+  python3 deploy/max-support-recipient.py --apply
+fi
+require_release_window
 if [[ "$existing" = true ]]; then docker compose -f compose.max.yaml stop app; fi
 python3 deploy/enable-persistent-logs.py recipeboibot-max compose.max.yaml
 docker compose -f compose.max.yaml up -d --no-build app
@@ -355,6 +374,13 @@ for attempt in $(seq 1 30); do
 done
 [[ "$healthy" = true ]]
 assert_runtime
+if [[ "${support_config_changed:-false}" = true ]]; then
+  docker exec "$container" node --no-warnings --input-type=module -e '
+    import {config} from "./src/config.js";
+    import {DatabaseSync} from "node:sqlite";
+    import {supportOwnerReady} from "./src/support-desk.js";
+    if(!supportOwnerReady(new DatabaseSync(config.databasePath,{readOnly:true}),config)) process.exit(1);'
+fi
 assert_endpoints
 if [[ "$existing" = false ]]; then python3 deploy/storage.py create max; fi
 docker exec -e EXPECTED_REVISION="$revision" "$container" node -e 'if(process.env.RELEASE_REVISION!==process.env.EXPECTED_REVISION)process.exit(1)'

@@ -4,7 +4,7 @@ import '../public/family-menu-data.js';
 import { publicCatalogRecipes } from './public-catalog.js';
 
 const bounded=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
-const columns=new Set(['id','event','step','version','session','ageMs','attempts','menu']);
+const columns=new Set(['id','event','step','version','session','ageMs','attempts','menu','deliveryMarker']);
 const views=['week','day','trip','resume','undo','restore'];
 const interactions=['family_recipe','family_swap','family_check','family_groceries','family_budget','family_setup','family_generate','family_instructions','family_offer','family_plan','family_estimate','family_checkout','family_source_mine','family_source_new','family_source_mix'];
 const invalid=()=>{throw Object.assign(Error('Неверные данные экрана меню'),{status:400});};
@@ -17,6 +17,8 @@ export function dishName(key){
 }
 export function menuFields(row){
   const m=row.menu, observation=row.event==='menu_observation';
+  if(row.deliveryMarker!==undefined&&(!observation||m?.view!=='week'||typeof row.deliveryMarker!=='string'||
+    !/^[0-9a-f]{48}$/.test(row.deliveryMarker)))return invalid();
   if(!observation && m===undefined)return {};
   const saving=row.event==='workspace_action'&&row.action==='collections.saveCatalog'&&row.outcome==='started';
   if(!m||typeof m!=='object'||Array.isArray(m)||!bounded(m.week,1,4)||row.step!==(saving?'collection':'other'))return invalid();

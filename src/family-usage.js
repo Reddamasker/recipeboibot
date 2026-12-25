@@ -6,6 +6,7 @@ import {familyPeriod,moscowDay} from './family-link-stats.js';
 import {dishName,menuFields} from './menu-activity.js';
 import {workspaceInteractionOutcomes,workspaceActions} from './workspace-analytics.js';
 import {config} from './config.js';
+import {addFulfillmentReport} from './family-fulfillment.js';
 
 const pageSize=5, windowSize=80, maxScan=5000;
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -96,7 +97,7 @@ export function maxUsage(db,input){
   if(!shape(input,'version items')||input.version!==1||!Array.isArray(input.items)||!input.items.length||input.items.length>pageSize)return fail();
   for(const i of input.items)if(!shape(i,'key owner after before offset')||!/^([a-f0-9]{64})$/.test(i.owner)||
     !/^[a-f0-9]{16}$/.test(i.key)||!stamp(i.after)||!stamp(i.before)||i.after>=i.before||
-    Date.parse(i.before)-Date.parse(i.after)>31*86400000||!integer(i.offset)||i.offset>=maxScan)return fail();
+    Date.parse(i.before)-Date.parse(i.after)>38*86400000||!integer(i.offset)||i.offset>=maxScan)return fail();
   const owners=new Map(db.prepare(`SELECT u.id FROM family_live_max_access a JOIN users u ON a.user_id=u.id
     WHERE ${analyticsUserCondition}`).all(...analyticsExcludedIds).map(r=>[hash('family-live-owner-v1:'+r.id),r.id]));
   return {version:1,items:input.items.map(i=>owners.has(i.owner)?usage(db,owners.get(i.owner),i):null)};
@@ -172,5 +173,5 @@ export async function familyUsage(db,params,options={}){
   for(const row of items)for(const p of row.usage?.events||[]){
     if(p.menu?.dish!==undefined)p.title=dishName(p.menu.dish);
   }
-  return {from,to,at,source,platform,page,total,pageSize,windowSize,items};
+  return addFulfillmentReport(db,{from,to,at,source,platform,page,total,pageSize,windowSize,items},params,{start,end,now});
 }

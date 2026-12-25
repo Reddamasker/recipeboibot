@@ -39,10 +39,11 @@
   }
   // Re-rendering a checkmark must not count as another visit. Only mark an
   // exposed day once per week view, including scroll and restored tabs.
-  function watch(main,week){
+  function watch(main,week,deliveryMarker){
     let panel,seen=new Set(),pending=null,frame,hiddenAt,closed=false;
     const emit=(view,fields={})=>{
-      try{window.RecipeAnalytics?.event('menu_observation','other',{menu:{week,view,...fields}});}catch{}
+      try{window.RecipeAnalytics?.event('menu_observation','other',{menu:{week,view,...fields},
+        ...(view==='week'&&deliveryMarker?{deliveryMarker}:{})});}catch{}
     };
     function scan(){
       frame=null;
@@ -51,7 +52,9 @@
       if(!visible(main))return;
       if(pending){emit(pending.view,pending.fields);pending=null;}
       if(panel==='week'){
-        if(!seen.has('week')){seen.add('week');emit('week');}
+        if(!seen.has('week')&&(!deliveryMarker||Array.from(main.querySelectorAll('.fm-dish')).some(visible))){
+          seen.add('week');emit('week');
+        }
         for(const group of main.querySelectorAll('.fm-day-group[data-group]')){
           const day=Number(group.dataset.group);
           if(!seen.has(day)&&visible(group)){

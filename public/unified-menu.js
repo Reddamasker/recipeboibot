@@ -49,7 +49,7 @@
     const edits=new Map(), dirty=new Map();
     let writing=false, inFlight;
     const originalDate=access=>{
-      const paid=new Date(Date.parse(access.expiresAt)-30*86400000);
+      const paid=new Date(access.paidAt||Date.parse(access.expiresAt)-30*86400000);
       return monday(paid)+(paid.getDay()===1?0:weekMs);
     };
     function status(){
@@ -112,6 +112,7 @@
         const data=await api(path,{signal:AbortSignal.timeout(12000)});
         const feed=data.prices;
         if(!Array.isArray(data.weeks)||(data.access?data.scope!==data.access.id:!['demo','personal'].includes(data.scope)))throw Error();
+        if(data.access&&data.deliveryMarker)data.access.deliveryMarker=data.deliveryMarker;
         loaded=data;prices=feed?.region==='Москва'&&Array.isArray(feed.stores)?feed:null;
         expires=Date.parse(data.access?.expiresAt)||Infinity;
         first=data.access?originalDate(data.access):null;

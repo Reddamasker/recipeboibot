@@ -39,7 +39,8 @@ import { canResetTestUser, canUseTestImport, claimMockOffer, mockPaymentStatus, 
 import { billingAvailable, canUseAutomaticImport, getBillingOffer, recordBillingExposure } from './billing.js';
 import { getSubscriptionAccess, requireRecipeEntry, canReceiveFirstRecipe, getFirstRecipeResult, startTrial, getTrialStatus, canChooseFirstDinner, getPendingFirstRecipe, isFirstRecipeAwaitingTrial, unlockFirstRecipe, assertFirstRecipeReadable } from './subscriptions.js';
 import { extractYoutubePlaylist, youtubePlaylist } from './youtube.js';
-import { submitFeedback } from './feedback.js';
+import { submitFeedback, feedbackRouteReady } from './feedback.js';
+import { backupContact, handleSupport, helpRow, privateSupportChat, replyOptions } from './support-chat.js';
 import { recordBotStart } from './funnel.js';
 import { parseMaxLandingPayload } from './max-landing-acquisition.js';
 import { landingStartIntent } from './landing-funnel.js';
@@ -111,7 +112,7 @@ async function sendCollectionEntry(chatId, userId, importEntry = false) {
     ? [[{ text: collectionButtonText, web_app: { url } }]]
     : chatWelcomeGoals.map(({ text, view, entry }) => [{ text, web_app: { url: webAppUrl({ view, entry }) } }]);
   identifyProductStep(importEntry ? 'import' : 'home');
-  await send(chatId, importEntry ? '<b>Добавить рецепт</b>\n\nПришли ссылку, фото или текст рецепта. Можно переслать сообщение или продиктовать рецепт голосом.\n\nЯ обработаю его и добавлю в твою коллекцию.\n\nДля отмены — /cancel.' : collectionWelcome, url ? { reply_markup: { inline_keyboard: buttons } } : {});
+  await sendWithHelp(chatId, importEntry ? '<b>Добавить рецепт</b>\n\nПришли ссылку, фото или текст рецепта. Можно переслать сообщение или продиктовать рецепт голосом.\n\nЯ обработаю его и добавлю в твою коллекцию.\n\nДля отмены — /cancel.' : collectionWelcome, url ? buttons : []);
   recordProduct(userId, 'chat_prompt_delivered', { step: importEntry ? 'import' : 'home' });
 }
 
@@ -582,16 +583,38 @@ export async function configureTelegramMenuButton() {
   ], scope: { type: 'all_private_chats' } });
 }
 
+const supportTransport = {send,notify:sendFeedbackNotification,escape:escapeHtml};
+function sendWithHelp(chatId,text,buttons=[]) {
+  return send(chatId,text+backupContact,{reply_markup:{inline_keyboard:[...buttons,helpRow]}});
+}
+
+export async function sendSupportReply({recipient,text,caseId,number}) {
+  if(!privateSupportChat({type:'private',id:recipient},{id:recipient}) ||
+      typeof text!=='string' || !text.trim() || text.length>3200 || !/^[0-9a-f]{10}$/i.test(number))throw Error('Invalid support reply');
+  const url=webAppUrl({view:'family-menu',entry:'family'});
+  const body='Обращение №'+number+'\n\n'+escapeHtml(text.trim())+backupContact;
+  if(body.length>3900)throw Error('Support reply too long');
+  const result=await send(recipient,body,
+    {...replyOptions(url,caseId),link_preview_options:{is_disabled:true}});
+  if(result?.chat && String(result.chat.id)!==String(recipient))throw Error('Unexpected support recipient');
+  return result?.message_id ?? result;
+}
+
 export async function sendFeedbackNotification(row) {
+  const ref = row.caseNumber ? '№'+escapeHtml(row.caseNumber) : escapeHtml(row.id);
+  const draft = row.draftText && row.message.length+row.draftText.length<3450
+    ? '\n\nЧерновик ответа\n'+escapeHtml(row.draftText) : '';
+  const details = 'Обращение: '+ref+'\n\n'+escapeHtml(row.message)+draft;
   if (config.botPlatform === 'max') {
-    if (!config.maxFeedbackUserId) throw new Error('MAX feedback recipient is not configured');
-    await send(`max:${config.maxFeedbackUserId}`, `<b>Обратная связь · MAX</b>\n\nОт: ${escapeHtml(row.display_name)}${row.username ? ` (@${escapeHtml(row.username)})` : ''}\nMAX ID: ${escapeHtml(row.telegram_id.replace(/^max:/, ''))}\nОбращение: ${row.id}\n\n${escapeHtml(row.message)}`);
+    if (!feedbackRouteReady()) throw new Error('MAX feedback recipient is not configured');
+    await send(`max:${config.maxFeedbackUserId}`, `<b>Обратная связь · MAX</b>\n\nОт: ${escapeHtml(row.display_name)}${row.username ? ` (@${escapeHtml(row.username)})` : ''}\nMAX ID: ${escapeHtml(row.telegram_id.replace(/^max:/, ''))}\n${details}`);
     return;
   }
   if (!config.telegramToken || config.telegramToken === 'local-preview-only') throw new Error('Feedback delivery unavailable');
   const name = escapeHtml(row.display_name);
   const sender = `<a href="tg://user?id=${row.telegram_id}">${name}</a>${row.username ? ` (@${escapeHtml(row.username)})` : ''}`;
-  await send(config.feedbackChatId, `<b>Обратная связь${config.testContour ? ' · тестовый бот' : ''}</b>\n\nОт: ${sender}\nTelegram ID: ${row.telegram_id}\nИсточник: ${row.source === 'telegram' ? 'чат бота' : 'приложение'}\nОбращение: ${row.id}\n\n${escapeHtml(row.message)}`, { link_preview_options: { is_disabled: true } });
+  const author=row.source==='site'?'Источник: сайт':`От: ${sender}\nTelegram ID: ${row.telegram_id}\nИсточник: ${['chat','telegram'].includes(row.source) ? 'чат бота' : 'приложение'}`;
+  await send(config.feedbackChatId, `<b>Обратная связь${config.testContour ? ' · тестовый бот' : ''}</b>\n\n${author}\n${details}`, { link_preview_options: { is_disabled: true } });
 }
 
 export async function sendNotificationReminder(delivery) {
@@ -1419,6 +1442,11 @@ export async function handleMessage(message, updateId = null) {
   const tgFamily=config.botPlatform==='telegram' && (config.testContour || familyCheckoutMode()==='live');
   const familyCommand=message.text?.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(family_menu|f[ml]_.*)$/i)?.[1];
   const reopen=familyCommand==='family_menu';
+  if(familyCommand && !maxFamily && !tgFamily){
+    if(String(chatId)===String(message.from.id))
+      await sendWithHelp(chatId,'Сейчас не удалось проверить доступ к меню. Если вы уже оплатили заказ, повторно платить не нужно.');
+    return;
+  }
   if ((maxFamily || tgFamily) && familyCommand) {
     if(String(chatId)!==String(message.from.id))return;
     const live=familyCommand.startsWith('fl_');
@@ -1437,12 +1465,12 @@ export async function handleMessage(message, updateId = null) {
       }
     }
     catch(error) {
-      if (maxFamily && error.status===503) {
-        await send(chatId,'Не удалось получить меню. Откройте ссылку со страницы оплаты ещё раз. Повторно платить не нужно.');
+      if (![404,409,410].includes(error.status)) {
+        productError(503);
+        await sendWithHelp(chatId,'Не удалось получить меню. Откройте ссылку со страницы оплаты ещё раз. Повторно платить не нужно.');
         return;
       }
-      if(![404,409,410].includes(error.status))throw error;
-      await send(chatId,error.existingLive?'В этом аккаунте уже есть оплаченное меню. Его можно открыть в разделе «Меню».':
+      await sendWithHelp(chatId,error.existingLive?'В этом аккаунте уже есть оплаченное меню. Его можно открыть в разделе «Меню».':
         error.status===409?'Это меню уже привязано к другому аккаунту.':
         reopen?'В этом аккаунте нет активного семейного меню. Войдите под тем же аккаунтом, что и при первом переходе.':
         'Ссылка недоступна. Вернитесь на страницу оплаты и обновите ссылку на меню.');
@@ -1454,8 +1482,8 @@ export async function handleMessage(message, updateId = null) {
     const included = access.ownerGrant ? ' Доступ владельца без оплаты.' : getSubscriptionAccess(user.id).source==='family'
       ? ' В стоимость входят импорт рецептов из соцсетей, подбор блюд по продуктам и личная книга рецептов.'
       : '';
-    await send(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,
-      url ? {reply_markup:{inline_keyboard:[[{text:'Открыть моё меню',web_app:{url}}]]}} : {});
+    await sendWithHelp(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,
+      url ? [[{text:'Открыть моё меню',web_app:{url}}]] : []);
     return;
   }
   try { registerResearchStart(user, message); }
@@ -1503,6 +1531,7 @@ export async function handleMessage(message, updateId = null) {
     return;
   }
   const feedbackEntry = getPendingIntent(user.id);
+  if(text==='Нужна помощь'||text==='/support')return handleSupport(user,message,supportTransport);
   const feedbackStart = text === '/feedback' || text === 'Обратная связь' || /^\/start(?:@[A-Za-z0-9_]+)?\s+feedback\s*$/i.test(text);
   const restoreFeedbackIntent = () => { clearPendingIntent(user.id); if (feedbackEntry?.resumeIntent) setPendingIntent(user.id, feedbackEntry.resumeIntent); };
   if (feedbackStart) {
@@ -1516,6 +1545,7 @@ export async function handleMessage(message, updateId = null) {
     if (text === '/cancel') { restoreFeedbackIntent(); await send(chatId, 'Обратная связь отменена. Предыдущее действие сохранено.'); return; }
     if (text.startsWith('/')) restoreFeedbackIntent();
     else {
+      if(feedbackEntry.support)return handleSupport(user,message,supportTransport,'details');
       if (!message.text?.trim()) { await send(chatId, 'Напишите обращение текстом. Для отмены — /cancel.'); return; }
       try {
         const requestKey = config.botPlatform === 'max' ? `max:${createHash('sha256').update(`${chatId}:${message.message_id}`).digest('hex')}` : `telegram:${chatId}:${message.message_id}`;
@@ -1870,6 +1900,7 @@ async function identifySurveyBot() {
   if (config.botPlatform === 'max') return (await import('./max-client.js')).maxApiCall('/me');
   return telegram('getMe');
 }
+export {identifySurveyBot as identifySupportBot};
 
 export function startNewUserInterviews() {
   startResearch(telegram, identifySurveyBot);
@@ -1884,6 +1915,24 @@ async function interviewVoice(message) {
 }
 
 export async function handleChatUpdate(update) {
+  // Keep requests for help and their follow-up text out of surveys and AI,
+  // including when a previous conversation is still waiting for an answer.
+  const helpCallback=update.callback_query;
+  if(String(helpCallback?.data||'').startsWith('support:')){
+    const {from,message,id,data}=helpCallback;
+    if(!privateSupportChat(message?.chat,from))return;
+    const user=resolvePrivateTelegramUser(from);
+    await telegram('answerCallbackQuery',{callback_query_id:id}).catch(()=>{});
+    return handleSupport(user,{from,chat:message.chat,message_id:id},supportTransport,data.slice(8));
+  }
+  const incoming=update.message;
+  if(privateSupportChat(incoming?.chat,incoming?.from)){
+    const text=incoming.text?.trim();
+    if(text==='Нужна помощь'||text==='/support'||text==='/feedback'||
+        ((!text?.startsWith('/')||text==='/cancel') && db.prepare(`SELECT 1 FROM pending_intents p
+          JOIN users u ON u.id=p.user_id WHERE u.telegram_id=? AND p.payload_json LIKE '%"support":true%'`).get(String(incoming.from.id))))
+      return handleMessage(incoming,update.update_id);
+  }
   if (await handleInterview(update,telegram,{voice:interviewVoice})) return;
   if (config.testContour && config.botPlatform === 'telegram'
       && await handleOwnerSurvey(update, telegram, webAppUrl({ view: 'collection' }))) return;

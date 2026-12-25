@@ -41,9 +41,15 @@ export function validateMaxEnvironment(source) {
 }
 
 export { sourceHash, archiveSourceHash } from './release-bundle.js';
+import { requireReleaseWindow } from './release-window.js';
 
 function main() {
   const { mode, enablePayments } = parseDeployMaxArgs(process.argv.slice(2));
+  requireReleaseWindow(mode);
+  const verifiedOwner = process.env.MAX_SUPPORT_EXPECTED || '';
+  if (verifiedOwner && (!/^[a-f0-9]{64}$/.test(verifiedOwner) || enablePayments || mode.startsWith('--setup'))) {
+    throw new Error('Invalid support destination verification');
+  }
   if (process.env.RECIPEBOIBOT_CLOUD_DEPLOY_HOST) {
     if (enablePayments) throw new Error('MAX payment configuration requires server administration');
     deployFromCloud('max', mode);
@@ -67,6 +73,8 @@ function main() {
   if (checkMode === '--setup-check') validateMaxEnvironment(readFileSync(path.join(root, '.env.max.local'), 'utf8'));
   run('ssh', [...options, target, `bash -s -- ${checkMode}`], { input: script });
   if (checkMode === '--check') run('ssh', [...options, target, 'if test -f /opt/recipeboibot-max/deploy/storage.py; then python3 /opt/recipeboibot-max/deploy/storage.py preflight max; fi']);
+  if (verifiedOwner) run('ssh',[...options,target,`MAX_SUPPORT_EXPECTED=${verifiedOwner} python3 - --check`],
+    {input:readFileSync(path.join(root,'deploy/max-support-recipient.py'))});
   if (mode.endsWith('check')) return;
   if (run('git', ['status', '--porcelain'], { capture: true })) throw new Error('Commit project changes before deploying. Only committed files are published.');
   const temporary = mkdtempSync(path.join(tmpdir(), 'recipeboibot-max-release-'));
@@ -85,7 +93,8 @@ function main() {
       // The secret file travels through SSH/SCP, never argv or terminal output.
       run('ssh', [...options, target, `umask 077; cat > '${remote}.env'`], { input: readFileSync(path.join(root, '.env.max.local')) });
     }
-    run('ssh', [...options, target, `bash '${remote}.sh' '${mode}' '${revision}' '${checksum}' '${expectedSource}'${enablePayments ? " '--enable-payments'" : shared ? " '--shared'" : ''}`]);
+    const recipient = verifiedOwner ? 'MAX_SUPPORT_EXPECTED='+verifiedOwner+' ' : '';
+    run('ssh', [...options, target, `${recipient}bash '${remote}.sh' '${mode}' '${revision}' '${checksum}' '${expectedSource}'${enablePayments ? " '--enable-payments'" : shared ? " '--shared'" : ''}`]);
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
 

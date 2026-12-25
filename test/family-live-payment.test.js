@@ -300,6 +300,7 @@ test('one private owner profile can open its exact bot menu for 30 days without 
     assert.equal((await api('me')).familyAccess,true);
     const calendar=await api('workspace/menu-weeks');
     assert.equal(calendar.scope,id);
+    assert.equal(calendar.deliveryMarker,undefined);
     assert.deepEqual(calendar.access.payload,JSON.parse(snapshot.payload_json));
     assert.ok(calendar.catalog.length);
     for (const method of ['GET','POST']) assert.deepEqual(await api('workspace/family-checkout',method),{active:true});

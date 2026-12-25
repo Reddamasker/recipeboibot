@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const base='/review/recime-20261109/';
+  const menuHelp='<p style="overflow-wrap:anywhere">Если деньги списались, повторно платить не нужно. <a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с доступом</a> · <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a></p>';
   const oldRender=render, oldCollection=collection, oldHome=home;
   const ui={section:'collection',tab:'books',book:null,query:'',list:false,sort:false,week:0,catalog:null,catalogQuery:'',catalogFilter:null,catalogBusy:false,catalogError:'',catalogRevision:0,detailRevision:0};
   Object.assign(ui,{workspace:null,workspaceError:'',workspaceLoading:null,saving:false,uncertain:null,navigation:null,visibleOutcomes:[],toastObservation:null,dialog:null});
@@ -463,13 +464,13 @@
       }).catch(()=>{
         if(target.isConnected){
           ui.loadingMenu=null;
-          target.innerHTML='Не удалось загрузить меню. <button data-review="retry-menu">Повторить</button>';
+          target.innerHTML='Не удалось загрузить меню. <button data-review="retry-menu">Повторить</button>'+menuHelp;
         }
       });
     }
     if(requireOrder&&!c.access){
       ui.section='meal-plan';
-      return setMarkup('<main class="um-loading">Не удалось открыть оплаченное меню. Проверь аккаунт и срок доступа.<button data-review="retry-menu">Повторить</button></main>');
+      return setMarkup('<main class="um-loading">Не удалось открыть оплаченное меню. Проверь аккаунт и срок доступа.<button data-review="retry-menu">Повторить</button>'+menuHelp+'</main>');
     }
     if(ui.weekChosen)c.offset=ui.week;
     else {ui.week=c.offset;ui.weekChosen=true;}
@@ -1336,7 +1337,7 @@
       if(!main.isConnected||main!==root.querySelector('.fm')){tracking?.end(priceFlow,'cancelled');return;}
       if(needsAccess&&(!state.me?.testContour||params.get('entry')==='family')&&!access){
         tracking?.end(priceFlow,'error');
-        main.innerHTML='<p>Не удалось открыть оплаченное меню. Проверьте подключение и срок доступа.</p><button class="fm-primary" type="button">Попробовать ещё раз</button>';
+        main.innerHTML='<p>Не удалось открыть оплаченное меню. Проверьте подключение и срок доступа.</p><button class="fm-primary" type="button">Попробовать ещё раз</button>'+menuHelp;
         main.querySelector('button').onclick=()=>void render();
         return;
       }

@@ -132,7 +132,11 @@ test('Telegram catalog link opens the browse button, retains the landing token a
     assert.equal(source.campaign,slug);
     assert.equal(source.click_token,payload.slice(3));
     assert.equal(db.prepare('SELECT 1 FROM recipes WHERE user_id=?').get(user.id),undefined);
-    assert.equal((await start('/start',67003)).length,3);
-    assert.equal((await start('/start catalog_lp_invalid',67004)).length,3);
+    for (const [text,id] of [['/start',67003],['/start catalog_lp_invalid',67004]]) {
+      const buttons=await start(text,id);
+      assert.equal(buttons.length,4);
+      assert.ok(buttons.slice(0,3).every(b=>b.web_app?.url));
+      assert.deepEqual(buttons[3],{text:'Нужна помощь',callback_data:'support:open'});
+    }
   }finally{globalThis.fetch=original;}
 });

@@ -18,6 +18,7 @@ const { getFoodProfile } = await import('../src/dinner-store.js');
 const { grantSubscription, getTrialStatus, requireDinnerEntry, stageFirstRecipe, getPendingFirstRecipe, assertFirstRecipeReadable } = await import('../src/subscriptions.js');
 const { createCatalogHandoff } = await import('../src/catalog-handoff-transport.js');
 const { collectionWelcome, chatWelcomeGoals } = await import('../src/collection-onboarding.js');
+const { backupContact } = await import('../src/support-chat.js');
 const { handleMessage, handleChatUpdate } = await import('../src/telegram.js');
 const { createCampaign } = await import('../src/funnel.js');
 let serial = 628320000;
@@ -72,8 +73,8 @@ test('a catalog start saves the exact recipe without retired onboarding and keep
       await handleChatUpdate({ message: { from: account.from, chat: account.chat, text } });
       assert.equal(calls.length, before + 1);
       assert.equal(calls.at(-1).method, 'sendMessage');
-      assert.equal(calls.at(-1).text, collectionWelcome);
-      assert.deepEqual(calls.at(-1).reply_markup.inline_keyboard.map(row => row.map(b => b.text)), chatWelcomeGoals.map(g => [g.text]));
+      assert.equal(calls.at(-1).text, collectionWelcome+backupContact);
+      assert.deepEqual(calls.at(-1).reply_markup.inline_keyboard.map(row => row.map(b => b.text)), [...chatWelcomeGoals.map(g => [g.text]),['Нужна помощь']]);
     }
     assert.equal(db.prepare("SELECT COUNT(*) n FROM product_events WHERE user_id=? AND event='chat_prompt_delivered' AND step='home'").get(account.user.id).n, 4);
     assert.equal(listRecipes(account.user.id).length, 1);
@@ -172,13 +173,14 @@ test('MAX links a gated dish without a save or synthetic trial, and preserves ch
     const open=calls.flatMap(c=>c.attachments||[]).flatMap(a=>a.payload?.buttons||[]).flat().find(b=>b.type==='open_app');
     assert.equal(JSON.parse(Buffer.from(open.payload,'base64url')).dish,'pasta-tomato');
     const {collectionWelcome,chatWelcomeGoals}=await import('./src/collection-onboarding.js');
+    const {backupContact}=await import('./src/support-chat.js');
     for(let i=0;i<3;i++){
       const before=calls.length;
       await handleMessage({from,chat,text:'/start'});
       assert.equal(calls.length,before+1);
       const message=calls.at(-1);
-      assert.equal(message.text,collectionWelcome);
-      assert.deepEqual(message.attachments[0].payload.buttons.map(row=>row.map(b=>b.text)),chatWelcomeGoals.map(g=>[g.text]));
+      assert.equal(message.text,collectionWelcome+backupContact);
+      assert.deepEqual(message.attachments[0].payload.buttons.map(row=>row.map(b=>b.text)),[...chatWelcomeGoals.map(g=>[g.text]),['Нужна помощь']]);
     }
     assert.equal(getPendingIntent(user.id).collectionOnboarding,true);assert.equal(getTrialStatus(user.id).used,false);
     assert.ok(!calls.some(c=>/главных продукта|Запишите голосовое/.test(c.text)));
