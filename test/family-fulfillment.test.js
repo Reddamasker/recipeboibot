@@ -105,7 +105,7 @@ test('restart catches delayed payments exactly once, excludes grants, test, staf
   const result=spawnSync(process.execPath,['src/family-fulfillment-summary.js'],{env:{...process.env,DATABASE_PATH:file},encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
   const summary=JSON.parse(result.stdout);
-  assert.deepEqual(Object.keys(summary).sort(),['due','enabled','lastSuccessAt','open','stale','unavailable','urgent']);
+  assert.deepEqual(Object.keys(summary).sort(),['due','enabled','lastSuccessAt','missingLink','open','stale','unavailable','urgent']);
   assert.equal(summary.open,1);
   assert.equal(result.stdout.includes('123456'),false);
   reopened.prepare("UPDATE family_web_orders SET user_id='staff',claimed_at=? WHERE id=?").run(iso(81),order.id);
@@ -262,4 +262,37 @@ test('pilot counts detection before a complaint only after a real scan and keeps
   assert.equal(routes[1].complaints,2);
   assert.equal(routes[1].beforeComplaint,1);
   assert.equal(routes[1].manual,2);
+});
+
+test('old unbound payments stay actionable, with distinct ten and forty minute signals and no invented history',async t=>{
+  const db=setup(t);
+  const past=pay(db,{paid:-570,claim:null}),active=pay(db,{claim:null});
+  pay(db,{paid:-570,claim:-558});
+  const check=m=>reconcileFulfillment(db,{now:at(m)});
+  const first=await check(0);
+  assert.deepEqual([first.open,first.missingLink,first.due],[1,1,1]);
+  assert.equal(cases(db,0)[0].detectedAt,iso(0));
+  assert.equal(cases(db,0)[0].key,fulfillmentKey(past.id));
+  const ten=await check(10);
+  assert.deepEqual([ten.missingLink,ten.due],[2,1]);
+  const {recordDeliveryStep}=await import('../src/family-fulfillment.js');
+  recordDeliveryStep(db,fulfillmentKey(active.id),'issued',iso(11));
+  assert.equal((await check(12)).missingLink,1);
+  assert.equal((await check(40)).due,2);
+  assert.equal((await check(42)).open,2);
+  assert.equal(db.prepare('SELECT count(*) n FROM family_web_orders WHERE claimed_at IS NULL').get().n,2);
+});
+test('MAX chat response, chat failure, link attempt and a visible week remain separate',async t=>{
+  const db=setup(t),remote=setup(t,false),order=pay(db,{max:true,uid:'m',claim:1});
+  const {recordFamilyChat,recordDeliveryStep}=await import('../src/family-fulfillment.js');
+  recordDeliveryStep(db,fulfillmentKey(order.id),'redirect',iso(0));
+  recordFamilyChat(remote,order,false,at(2));
+  await reconcileFulfillment(db,{now:at(3),exchange:bridge(remote)});
+  const item=cases(db,3)[0];
+  assert.equal(item.state,'error');assert.equal(item.chatFailedAt,iso(2));assert.equal(item.chatAt,null);
+  assert.equal(item.redirectAt,iso(0));assert.equal(item.visibleAt,null);
+  recordFamilyChat(remote,{id:order.id},true,at(4),true);
+  await reconcileFulfillment(db,{now:at(5),exchange:bridge(remote)});
+  assert.equal(cases(db,5)[0].chatAt,iso(4));
+  assert.equal(cases(db,5)[0].visibleAt,null);
 });

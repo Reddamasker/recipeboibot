@@ -182,10 +182,12 @@ def images():
 
 
 def verify_base(done):
-    expected = [PLAN["revision"]] * done + [PLAN["live"]] * (3 - done)
+    previous = [PLAN.get("testLive", PLAN["live"]), PLAN["live"], PLAN["live"]]
+    expected = [PLAN["revision"]] * done + previous[done:]
     require(snapshot() == expected, "running release changed")
     ids = images()
-    require(all(i == PLAN["image"] for i in ids[done*2:]), "running image changed")
+    previous_images = [PLAN.get("testImage", PLAN["image"])] * 2 + [PLAN["image"]] * 4
+    require(ids[done*2:] == previous_images[done*2:], "running image changed")
     if done:
         require(len(set(ids[:done*2])) == 1, "image mismatch")
     return ids
@@ -261,14 +263,31 @@ publish(data)
         require(planned == before, "landing presentation drift")
 
 
+def space_budget(stage, archive_bytes=0):
+    # Keep the existing 6 GiB floor after *all* stages. Test needs a new build
+    # layer, fixtures and backup. Each promotion also retains the old sources
+    # and a fresh encrypted DB. Do not assume retention will free any space.
+    mib = 1024**2
+    unit = max(320*mib, archive_bytes * 2)
+    build = max(1024*mib, archive_bytes * 6)
+    return 6*1024**3 + (build + 2*unit, 2*unit, unit)[stage]
+
+
+def check_space(stage, archive, uploading=False):
+    size = archive.stat().st_size
+    required = space_budget(stage, size) + (size if uploading else 0)
+    free = shutil.disk_usage("/opt").free
+    require(free >= required, "not enough disk reserve including test, promotions and rollback")
+    log(f"space {LABELS[stage]} available {free} required {required}")
+
+
 def preflight():
     qualified()
     verify_clock()
     verify_origin()
     verify_base(0)
     require(PLAN["live"] != PLAN["revision"], "already deployed")
-    require(shutil.disk_usage("/opt").free > 6 * 1024**3 + (HOME / "release.tgz").stat().st_size,
-            "not enough disk reserve")
+    check_space(0, HOME / "release.tgz", uploading=True)
     command("flock", "-w", "90", DLOCK, "true", limit=100)
     for name, label in zip(ROOTS, LABELS):
         command("python3", "-B", "/opt/" + name + "/deploy/storage.py", "preflight", label,
@@ -311,6 +330,7 @@ def switch(index, archive):
     qualified()
     command("flock", "-w", "90", DLOCK, "true", limit=100)
     verify_base(index)
+    check_space(index, archive)
     if index == 2:
         max_check()
     verify_origin()
@@ -358,7 +378,21 @@ def summaries():
     rows.append(command("curl", "-fsS", "--max-time", "10", "http://127.0.0.1:3089/readyz"))
     issues = command("docker", "exec", "-i", ROOTS[1], "node", "src/service-watch.js",
                      data=b"\n".join(rows)+b"\n")
-    return not issues
+    if not issues:
+        return True
+    # Existing unclaimed sales must trigger an actual owner alert, without
+    # conflating the alarm with a broken watcher. Never acknowledge other issues.
+    allowed = {"Контроль обслуживания — " + s for s in (
+        "Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата",
+        "Проверьте заказы без подтверждения открытия меню в отчёте после оплаты")}
+    current = set(issues.decode().splitlines())
+    if not current or not current <= allowed:
+        return False
+    delivered = Path("/var/lib/recipeboibot-monitor/current-status").read_text().splitlines()
+    if current.issubset(delivered):
+        log("existing order warning acknowledged by messaging API, still open for operator")
+        return True
+    return False
 
 
 def routes_twice(remote):

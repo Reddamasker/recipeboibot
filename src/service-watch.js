@@ -28,6 +28,8 @@ export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now())
   if(!healthy(orders,now)||!numbers(orders,['urgent','due','open']))issues.push('Не подтверждена регулярная сверка оплат');
   else {
     if(orders.unavailable!==false)issues.push('Данные о показе оплаченного меню неполные');
+    if(Number.isSafeInteger(orders.missingLink)&&orders.missingLink>0)
+      issues.push('Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата');
     if(orders.urgent)issues.push('Ошибка выдачи оплаченного меню, нужен разбор');
     if(orders.due)issues.push('Проверьте заказы без подтверждения открытия меню в отчёте после оплаты');
   }

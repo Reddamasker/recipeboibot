@@ -37,13 +37,21 @@ function cashboxEvents(params){
   };
 }
 
-async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active=()=>true,onHelp}){
+async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active=()=>true,onHelp,observeOrder}){
   const {id}=params, url='/payment/start/'+id;
   let record=()=>{};
   try{record=cashboxEvents(params);}catch{}
   const visible=()=>document.visibilityState==='visible';
   const fallback=['Открыть на сайте Робокассы',()=>{record('fallback');location.assign(url);}];
-  const retry=[priceRub===349?'Вернуться к оплате · 349 ₽':'Вернуться к оплате',()=>startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active,onHelp})];
+  const retry=[priceRub===349?'Вернуться к оплате · 349 ₽':'Вернуться к оплате',async()=>{
+    if(observeOrder){
+      let current;
+      try{current=await request('/api/family-menu/status',params);}catch{}
+      if(!active())return;
+      if(!validOrder(current,id)||current.status!=='pending')return resume(id);
+    }
+    return startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,resume,track,validOrder,active,onHelp,observeOrder});
+  }];
   const status=['Проверить статус',()=>resume(id)];
   let sdk,frame,bar,finished=false,shown=false,elapsed=0,start=null;
   function tick(){
@@ -62,7 +70,7 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
     document.removeEventListener('visibilitychange',tick);
     window.removeEventListener('pagehide',leave);
     record(action,value,shown?Math.min(86400000,Math.round(elapsed)):null);
-    if(frame?.isConnected){sdk.ClosePaymentForm();frame.remove();}
+    if(frame?.isConnected){try{sdk.ClosePaymentForm();}catch{}frame.remove();}
     bar?.remove();
     return true;
   }
@@ -112,6 +120,7 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
     }catch{if(pay.open&&active())panel('Статус пока неизвестен','Проверьте заказ, прежде чем повторять оплату.',[status,back]);}
   }
   if(!visible())return panel(live?'Оплата':'Тестовая оплата','Продолжите в этой вкладке.',[retry,back]);
+  observeOrder?.(()=>stop('leave'));
   record('launch');
   panel('Открываем кассу',live?'Разовый платёж '+priceRub+' ₽ за 30 дней.':'Тестовая оплата '+priceRub+' ₽. Деньги не спишутся.',[]);
   window.addEventListener('pagehide',leave);

@@ -1,8 +1,9 @@
 // The website has no Telegram identity until a paid link is redeemed.
 // A browser key authorizes status checks. Neither it nor a menu is sent to the provider.
-import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, randomBytes } from 'node:crypto';
 import { config } from './config.js';
 import { db } from './db.js';
+import {fulfillmentKey, recordDeliveryStep} from './family-fulfillment.js';
 import { live, enabled, TEST_BOT, familyCheckoutMode } from './family-checkout-mode.js';
 import { ownerMenuGrant } from './owner-menu.js';
 export {familyCheckoutMode};
@@ -57,7 +58,22 @@ CREATE TABLE IF NOT EXISTS family_web_max_orders (
 );
 CREATE INDEX IF NOT EXISTS family_web_max_owner ON family_web_max_orders(owner_hash);`);
 
-if (enabled) migrateFamilyOrderPrices(db);
+if (enabled) {
+  migrateFamilyOrderPrices(db);
+  // Before enabling unattended returns, separate unresolved historical sales
+  // from new ones. A provider refund can be open while paid_at remains set.
+  transaction(()=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS family_recovery (
+      order_id TEXT PRIMARY KEY REFERENCES family_web_orders(id) ON DELETE CASCADE,
+      code_hash TEXT UNIQUE, valid_until TEXT, redeemed_at TEXT, requires_review INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS family_recovery_migration (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`);
+    if(db.prepare('INSERT OR IGNORE INTO family_recovery_migration VALUES(1)').run().changes)
+      db.exec(`INSERT OR IGNORE INTO family_recovery(order_id,requires_review)
+        SELECT id,1 FROM family_web_orders WHERE mode='live' AND browser_hash NOT LIKE 'bot:%'
+        AND paid_at IS NOT NULL AND issued_at IS NULL AND claimed_at IS NULL
+        AND user_id IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
+  });
+}
 
 if (live) {
   setupFamilyAttribution(db);
@@ -229,6 +245,50 @@ export function confirmFamilyPreview(id, checkoutKey, at = new Date()) {
   return familyCheckoutStatus(id,checkoutKey,at);
 }
 
+// The operator reviews ownership AND current settlement, including refunds,
+// in the verified payment channel. Never use a public receipt number as a key.
+export function prepareFamilyRecovery({orderKey,ownerApproved,verifiedPayer,paymentCurrent,noRefund},at=new Date()){
+  if(!live||![ownerApproved,verifiedPayer,paymentCurrent,noRefund].every(v=>v===true)||
+    typeof orderKey!=='string'||!/^[a-f0-9]{16}$/.test(orderKey))throw error('Требуется проверка покупки',403);
+  return transaction(()=>{
+    const rows=db.prepare(`SELECT id,expires_at FROM family_web_orders WHERE mode='live' AND paid_at IS NOT NULL
+      AND confirmation_hash IS NOT NULL AND user_id IS NULL AND claimed_at IS NULL AND browser_hash NOT LIKE 'bot:%'
+      AND payload_json IS NOT NULL AND expires_at>?`).all(at.toISOString()).filter(r=>fulfillmentKey(r.id)===orderKey);
+    if(rows.length!==1)throw error('Восстановление недоступно',409);
+    const row=rows[0],code=randomBytes(18).toString('base64url');
+    const until=new Date(Math.min(Date.parse(row.expires_at),+at+24*60*60*1000)).toISOString();
+    db.prepare(`INSERT INTO family_recovery(order_id,code_hash,valid_until) VALUES(?,?,?)
+      ON CONFLICT(order_id) DO UPDATE SET code_hash=excluded.code_hash,valid_until=excluded.valid_until,redeemed_at=NULL`)
+      .run(row.id,sha('recovery:'+code),until);
+    return {code,until};
+  });
+}
+export function recoverFamilyOrder(code,checkoutKey,at=new Date()){
+  const unavailable=()=>error('Проверьте код восстановления или обратитесь в поддержку',404);
+  if(!live||typeof code!=='string'||!/^[A-Za-z0-9_-]{24}$/.test(code))throw unavailable();
+  const next=browserHash(checkoutKey);
+  return transaction(()=>{
+    const row=db.prepare(`SELECT o.id,o.browser_hash,r.redeemed_at FROM family_recovery r
+      JOIN family_web_orders o ON o.id=r.order_id WHERE r.code_hash=? AND r.valid_until>?
+      AND o.mode='live' AND o.paid_at IS NOT NULL AND o.confirmation_hash IS NOT NULL AND o.user_id IS NULL
+      AND o.claimed_at IS NULL AND o.browser_hash NOT LIKE 'bot:%' AND o.payload_json IS NOT NULL AND o.expires_at>?`)
+      .get(sha('recovery:'+code),at.toISOString(),at.toISOString());
+    if(!row||row.redeemed_at&&row.browser_hash!==next)throw unavailable();
+    if(!row.redeemed_at){
+      db.prepare('UPDATE family_web_orders SET browser_hash=?,issued_at=NULL,claim_hash=NULL WHERE id=?').run(next,row.id);
+      db.prepare('UPDATE family_recovery SET redeemed_at=?,requires_review=0 WHERE order_id=?').run(at.toISOString(),row.id);
+      recordDeliveryStep(db,fulfillmentKey(row.id),'restored',at.toISOString());
+    }
+    return {id:row.id};
+  });
+}
+
+export function recordFamilyRedirect(id,checkoutKey,at=new Date()){
+  const row=browserOrder(id,checkoutKey);
+  if(live&&row.paid_at&&row.issued_at&&!expired(row,at)&&!row.browser_hash.startsWith('bot:'))
+    recordDeliveryStep(db,fulfillmentKey(id),'redirect',at.toISOString());
+}
+
 export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
   if (!familyCheckoutMode()) throw error('Заказ не найден', 404);
   return transaction(() => {
@@ -238,11 +298,14 @@ export function familyCheckoutStatus(id, checkoutKey, at = new Date()) {
     if (result.status === 'claimed' && row.mode !== 'preview')
       result.botUrl = bot + (live || result.platform==='max' ? '?start=family_menu' : '');
     if (result.status !== 'paid') return result;
+    if(live&&db.prepare('SELECT 1 FROM family_recovery WHERE order_id=? AND requires_review=1').get(id))
+      return {...result,status:'review'};
     const renew = !row.issued_at || Date.parse(row.issued_at) + CLAIM_TTL <= at.getTime();
     const issued = renew ? at.toISOString() : row.issued_at;
     const token = createHash('sha256').update('family-claim:'+id+':'+checkoutKey+':'+issued).digest('base64url');
     if (renew) db.prepare('UPDATE family_web_orders SET claim_hash=?, issued_at=? WHERE id=?')
       .run(sha(token), issued, id);
+    if(live)recordDeliveryStep(db,fulfillmentKey(id),'issued',issued);
     if (row.mode === 'preview') result.claimToken = token;
     else result.botUrl = bot+'?start='+(live?'fl_':'fm_')+token;
     return result;

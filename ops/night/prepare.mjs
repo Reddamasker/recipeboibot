@@ -32,6 +32,11 @@ for(const k of ['support','fulfillment','monitoring','drafts','recipient','prefl
 assert.match(gate.live,/^[a-f0-9]{40}$/);
 assert.equal(git('merge-base',gate.live,rev),gate.live);
 assert.match(gate.image,/^sha256:[a-f0-9]{64}$/);
+if(gate.testLive||gate.testImage){
+  assert.match(gate.testLive,/^[a-f0-9]{40}$/);
+  assert.match(gate.testImage,/^sha256:[a-f0-9]{64}$/);
+  assert.equal(git('merge-base',gate.testLive,rev),gate.testLive);
+}
 assert.match(gate.monitorBefore,/^[a-f0-9]{64}$/);
 const receipt=fs.readFileSync(join(out,'recipient.receipt'),'ascii').trim();
 assert.match(receipt,/^[a-f0-9]{64}$/);
@@ -46,7 +51,7 @@ const beacon=Object.fromEntries(['trial','started','monitor','failed','complete'
 const common={date,revision:rev,beacon,previousMonitor:gate.monitorBefore,testAt:Date.parse(test.start)/1000,passed:n('pass')};
 for(const [folder,kind] of [[primary,'release'],[watch,'watch']]){
   const fields={...common,kind,files:{}};
-  if(kind==='release')Object.assign(fields,{base:main,live:gate.live,image:gate.image,receipt,checksum,expectedSource,report:test.report,checks:gate});
+  if(kind==='release')Object.assign(fields,{base:main,live:gate.live,image:gate.image,testLive:gate.testLive,testImage:gate.testImage,receipt,checksum,expectedSource,report:test.report,checks:gate});
   const put=(name,data)=>{fs.writeFileSync(join(folder,name),data,{flag:'wx',mode:0o600});fields.files[name]=sha(data)};
   put('night.py',fs.readFileSync(join(tools,'night.py')));
   put('install.py',fs.readFileSync(join(tools,'install.py')));

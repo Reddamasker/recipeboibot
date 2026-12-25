@@ -23,6 +23,8 @@ export function setupFulfillment(db,primary,now=Date.now()){
       remote_unknown INTEGER NOT NULL DEFAULT 0, checked_at TEXT, detected_at TEXT, manual_at TEXT);
     CREATE INDEX IF NOT EXISTS family_delivery_user ON family_delivery_orders(user_id,expires_at);
     CREATE INDEX IF NOT EXISTS family_delivery_payment ON family_delivery_orders(paid_at);
+    CREATE TABLE IF NOT EXISTS family_delivery_steps(
+      key TEXT PRIMARY KEY, issued_at TEXT, redirect_at TEXT, chat_at TEXT, chat_failed_at TEXT, restored_at TEXT);
     CREATE TABLE IF NOT EXISTS family_delivery_reads(
       key TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       marker TEXT UNIQUE NOT NULL, requested_at TEXT NOT NULL, expires_at TEXT NOT NULL, visible_at TEXT);
@@ -33,6 +35,23 @@ export function setupFulfillment(db,primary,now=Date.now()){
       PRIMARY KEY(user_id,kind));`);
   if(primary)db.exec('CREATE INDEX IF NOT EXISTS family_web_orders_paid ON family_web_orders(paid_at)');
   db.prepare('INSERT OR IGNORE INTO family_delivery_worker(singleton,is_primary,since_at) VALUES(1,?,?)').run(+primary,stamp(now));
+}
+
+// Only timestamps and the report pseudonym. The redirect is an intent, not a chat receipt.
+const stageNames={issued:'issued_at',redirect:'redirect_at',chat:'chat_at',chatFailed:'chat_failed_at',restored:'restored_at'};
+export function recordDeliveryStep(db,key,stage,at=new Date().toISOString()){
+  if(!Object.hasOwn(stageNames,stage)||!/^[a-f0-9]{16}$/.test(key)||!validTime(at))return false;
+  const col=stageNames[stage];
+  return safely(()=>!!db.prepare(`INSERT INTO family_delivery_steps(key,${col}) VALUES(?,?)
+    ON CONFLICT(key) DO UPDATE SET ${col}=excluded.${col} WHERE ${col} IS NULL`).run(key,at).changes,false);
+}
+export function recordFamilyChat(db,access,accepted,now=Date.now(),liveClaim=false){
+  if(access?.id && (access.paidAt||liveClaim) && !access.ownerGrant)
+    return recordDeliveryStep(db,fulfillmentKey(access.id),accepted?'chat':'chatFailed',stamp(now));
+  return false;
+}
+function stages(db,key){
+  return db.prepare('SELECT * FROM family_delivery_steps WHERE key=?').get(key)||{};
 }
 
 // Issue only on a successful, authorized GET of the paid calendar, not a status
@@ -140,7 +159,8 @@ function collectOrders(db,since,at){
   const remote=[];
   // Scan by true settlement time, incl. orders created long before the callback.
   // Refresh late claims and extensions even after an interruption or restart.
-  const orders=db.prepare(`SELECT o.id,o.user_id,o.paid_at,o.claimed_at,o.expires_at,
+  const issued=db.prepare("SELECT 1 FROM pragma_table_info('family_web_orders') WHERE name='issued_at'").get();
+  const orders=db.prepare(`SELECT o.id,o.user_id,${issued?'o.issued_at':'NULL'} AS issued_at,o.paid_at,o.claimed_at,o.expires_at,
       o.browser_hash LIKE 'bot:%' inbot,m.order_id IS NOT NULL is_max,m.owner_hash,
       CASE WHEN m.order_id IS NOT NULL THEN m.internal=0
         WHEN o.user_id IS NULL THEN o.claimed_at IS NULL
@@ -156,6 +176,7 @@ function collectOrders(db,since,at){
       db.prepare('DELETE FROM family_delivery_orders WHERE local_order=?').run(row.id);
       continue;
     }
+    if(row.issued_at)recordDeliveryStep(db,key,'issued',row.issued_at);
     const order={key,platform:row.is_max?'max':'telegram',source:row.inbot?'bot':'site',
       paidAt:row.paid_at,claimedAt:row.claimed_at,expiresAt:row.expires_at};
     if(!upsertFulfillment(db,order,row.user_id,row.id))throw Error('delivery_order_conflict');
@@ -188,29 +209,34 @@ export async function reconcileFulfillment(db,{now=Date.now(),exchange,finished=
         db.prepare('UPDATE family_delivery_orders SET remote_unknown=1 WHERE key=?').run(item.key);
         continue;
       }
+      if(r.chatAt)recordDeliveryStep(db,item.key,'chat',r.chatAt);
+      if(r.chatFailedAt)recordDeliveryStep(db,item.key,'chatFailed',r.chatFailedAt);
       db.prepare(`UPDATE family_delivery_orders SET remote_unknown=0,checked_at=?,
         requested_at=coalesce(requested_at,?),visible_at=coalesce(visible_at,?),
         error_at=coalesce(error_at,?),complaint_at=coalesce(complaint_at,?),lost_at=coalesce(lost_at,?)
         WHERE key=?`).run(at,r.requestedAt,r.visibleAt,r.errorAt,r.complaintAt,r.lostAt,item.key);
     }
   }
+  db.exec(`UPDATE family_delivery_orders AS o SET error_at=(SELECT chat_failed_at FROM family_delivery_steps s WHERE s.key=o.key)
+    WHERE error_at IS NULL AND visible_at IS NULL AND EXISTS (SELECT 1 FROM family_delivery_steps s WHERE s.key=o.key AND s.chat_failed_at IS NOT NULL AND s.chat_at IS NULL)`);
   // A missed threshold is not proof we noticed it before a complaint.
   // Persist the actual scan, never invent a detection in a period of downtime.
   const detected=stamp(finished());
   db.prepare(`UPDATE family_delivery_orders SET detected_at=?
-    WHERE detected_at IS NULL AND visible_at IS NULL AND paid_at>=? AND expires_at>?
+    WHERE detected_at IS NULL AND visible_at IS NULL AND (claimed_at IS NULL OR claimed_at>=? OR complaint_at IS NOT NULL OR error_at IS NOT NULL) AND expires_at>?
     AND (error_at IS NOT NULL OR complaint_at IS NOT NULL OR
       (remote_unknown=0 AND lost_at IS NULL AND coalesce(claimed_at,paid_at)<=?))`)
     .run(detected,w.since_at,at,stamp(now-10*minute));
   db.prepare(`UPDATE family_delivery_orders SET manual_at=?
-    WHERE manual_at IS NULL AND visible_at IS NULL AND paid_at>=? AND expires_at>?
+    WHERE manual_at IS NULL AND visible_at IS NULL AND (claimed_at IS NULL OR claimed_at>=? OR complaint_at IS NOT NULL OR error_at IS NOT NULL) AND expires_at>?
     AND (error_at<=? OR complaint_at<=? OR coalesce(claimed_at,paid_at)<=?)`)
     .run(detected,w.since_at,at,stamp(now-30*minute),stamp(now-30*minute),stamp(now-40*minute));
   db.prepare('UPDATE family_delivery_worker SET success_at=?,incomplete=? WHERE singleton=1').run(at,+incomplete);
   return fulfillmentSummary(db,now);
 }
 
-function card(row,now,stale=false){
+function card(db,row,now,stale=false){
+  const step=stages(db,row.key);
   const {key,platform,source,paid_at:paidAt,claimed_at:claimedAt,requested_at:requestedAt,visible_at:visibleAt,
     error_at:errorAt,complaint_at:complaintAt,lost_at:lostAt,expires_at:expiresAt}=row;
   const threshold=stamp(Date.parse(claimedAt||paidAt)+10*minute);
@@ -221,6 +247,8 @@ function card(row,now,stale=false){
   const problemAt=visibleAt?null:first(priority,stamp(now)>=threshold?threshold:null);
   const dueAt=problemAt?stamp(Date.parse(problemAt)+30*minute):null;
   return {key,platform,source,paidAt,claimedAt,requestedAt,visibleAt,expiresAt,errorAt,complaintAt,state,dueAt,
+    issuedAt:step.issued_at||null,redirectAt:step.redirect_at||null,chatAt:step.chat_at||null,
+    chatFailedAt:step.chat_failed_at||null,restoredAt:step.restored_at||null,
     detectedAt:row.detected_at||null,manualAt:row.manual_at||null};
 }
 function stopped(w,now){
@@ -232,15 +260,16 @@ export function fulfillmentCustomer(db,userId,now=Date.now()){
     ORDER BY paid_at DESC LIMIT 2`).all(userId,stamp(now),stamp(now));
   if(list.length!==1)return null;
   const w=worker(db);
-  return card(list[0],now,stopped(w,now));
+  return card(db,list[0],now,stopped(w,now));
 }
 
 function pendingCards(db,w,now){
   if(!w?.is_primary)return [];
   const stale=stopped(w,now);
-  return db.prepare(`SELECT * FROM family_delivery_orders WHERE paid_at>=? AND paid_at<=?
+  return db.prepare(`SELECT * FROM family_delivery_orders
+    WHERE (claimed_at IS NULL OR claimed_at>=? OR complaint_at IS NOT NULL OR error_at IS NOT NULL) AND paid_at<=?
     AND visible_at IS NULL AND expires_at>? ORDER BY paid_at,key`).all(w.since_at,stamp(now),stamp(now))
-    .map(r=>card(r,now,stale)).filter(c=>c.state!=='waiting')
+    .map(r=>card(db,r,now,stale)).filter(c=>c.state!=='waiting')
     .sort((a,b)=>Number(b.state==='error')-Number(a.state==='error')||
       (a.dueAt||'~').localeCompare(b.dueAt||'~'));
 }
@@ -251,6 +280,7 @@ export function fulfillmentSummary(db,now=Date.now()){
   const w=worker(db),enabled=!!w?.is_primary,items=pendingCards(db,w,now);
   return {enabled,stale:enabled&&stopped(w,now),unavailable:enabled&&(!!w.incomplete||items.some(c=>c.state==='unavailable')),
     lastSuccessAt:w?.success_at||null,due:items.filter(c=>c.dueAt&&c.dueAt<=stamp(now)).length,
+    missingLink:items.filter(c=>c.source==='site'&&!c.claimedAt&&!c.issuedAt&&now-Date.parse(c.paidAt)>=10*minute).length,
     urgent:items.filter(c=>c.state==='error').length,open:items.length};
 }
 
@@ -276,7 +306,7 @@ export function addFulfillmentReport(db,report,params,{start,end,now=Date.now()}
     const route=routes.get(row.source+row.platform);
     if(!route)continue;
     route.total++;
-    const c=card(row,now,summary.stale);
+    const c=card(db,row,now,summary.stale);
     if(c.state==='unavailable')route.unknown++;
     if(c.complaintAt){
       route.complaints++;
@@ -291,8 +321,12 @@ export function addFulfillmentReport(db,report,params,{start,end,now=Date.now()}
     }
   }
   for(const item of report.items){
-    const row=db.prepare('SELECT * FROM family_delivery_orders WHERE key=? AND paid_at>=?').get(item.key,w.since_at);
-    if(row)item.delivery=card(row,now,summary.stale);
+    const row=db.prepare('SELECT * FROM family_delivery_orders WHERE key=?').get(item.key);
+    if(row){
+      item.delivery=card(db,row,now,summary.stale);
+      if(row.claimed_at && row.claimed_at<w.since_at && !row.visible_at && !row.error_at && !row.complaint_at)
+        Object.assign(item.delivery,{state:'historical',dueAt:null});
+    }
   }
   report.delivery={since:w.since_at,...summary,routes:[...routes.values()]};
   return report;

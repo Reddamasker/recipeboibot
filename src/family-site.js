@@ -5,7 +5,7 @@ import {familyPriceRub} from './family-order-pricing.js';
 import {assignFamilyPrice} from './family-price-experiment.js';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
+import {recoverFamilyOrder,recordFamilyRedirect,createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
@@ -64,7 +64,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','price-assignment','checkout','status','support','attribution','steps','widget','widget-event','widget.js']);
+const validMethods=new Set(['catalog','events','price-assignment','checkout','status','support','recovery','redirect','attribution','steps','widget','widget-event','widget.js']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -189,9 +189,18 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(req.method!=='POST')return reply(405,{error:'Метод не поддерживается'});
   if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
-  if(api==='checkout')limit();
+  if(api==='checkout'||api==='recovery')limit();
   const data=await bodyJson(req,api==='checkout'?9400:api==='support'?12800:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='recovery'){
+    if(mode!=='live'||Object.keys(data).some(k=>!['checkoutKey','code'].includes(k)))return reply(404,{error:'Недоступно'});
+    return reply(200,recoverFamilyOrder(data.code,data.checkoutKey));
+  }
+  if(api==='redirect'){
+    if(!['live','test'].includes(mode))return reply(404,{error:'Недоступно'});
+    recordFamilyRedirect(data.id,data.checkoutKey);
+    return reply(200,{ok:true});
+  }
   if(api==='support'){
     // The order ID in a return link is public. Recheck the separate browser
     // secret for every read and write, without rotating the activation link.

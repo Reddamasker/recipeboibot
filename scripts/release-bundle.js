@@ -77,8 +77,9 @@ export function checkReleaseBase(snapshot, revision, archiveBytes = 0, contains 
     if (!contains(previous, revision))
       throw new Error('Release misses a deployed commit: ' + previous + '. Fetch and reconcile before retrying.');
   }
-  if (archiveBytes && free - archiveBytes < 6 * 1024 ** 3)
-    throw new Error('Insufficient disk space after upload: ' + free + ' free, archive ' + archiveBytes + ', reserve 6 GiB');
+  const stageBudget = Math.max(1024**3, 6*archiveBytes) + 2*Math.max(320*1024**2, 2*archiveBytes);
+  if (archiveBytes && free - archiveBytes < 6 * 1024 ** 3 + stageBudget)
+    throw new Error('Insufficient disk space after upload: ' + free + ' free, archive ' + archiveBytes + ', test and promotions ' + stageBudget + ', reserve 6 GiB');
 }
 
 export function assertRevision(revision) {

@@ -33,6 +33,26 @@ class Night(unittest.TestCase):
     def mock(self, name, **kwargs):
         return self.stack.enter_context(patch.object(n,name,**kwargs))
 
+    def test_budget_and_split_predecessor(self):
+        mib = 1024**2
+        self.assertEqual(n.space_budget(0,156*mib), (6144 + 1024 + 640)*mib)
+        self.assertEqual(n.space_budget(1,156*mib), (6144 + 640)*mib)
+        self.assertEqual(n.space_budget(2,156*mib), (6144 + 320)*mib)
+        self.assertGreater(n.space_budget(0,256*mib), n.space_budget(0,156*mib))
+        with patch.object(n.shutil,"disk_usage") as capacity:
+            capacity.return_value.free = (6144 + 1024 + 640)*mib
+            with self.assertRaises(RuntimeError): n.check_space(0,self.home/"release.tgz",True)
+            n.check_space(0,self.home/"release.tgz")
+        n.PLAN.update(testLive="e"*40,testImage="test")
+        snap=self.mock("snapshot",return_value=["e"*40,"c"*40,"c"*40])
+        images=self.mock("images",return_value=["test"]*2+["old"]*4)
+        n.verify_base(0)
+        images.return_value[1]="wrong"
+        with self.assertRaises(RuntimeError): n.verify_base(0)
+        snap.return_value[0]="a"*40
+        images.return_value[:2]=["new"]*2
+        n.verify_base(1)
+
     def test_calendar(self):
         s = install.calendar(n.PLAN["date"], "release")
         self.assertIn("2026-12-25 03:00:00 Europe/Moscow", s)
@@ -103,6 +123,7 @@ class Night(unittest.TestCase):
         self.mock("qualified")
         self.mock("upgrade_monitor")
         self.mock("verify_base")
+        self.mock("check_space")
         self.mock("guard_script",side_effect=lambda label: label+".sh")
         self.mock("verify_origin")
         self.mock("max_check")

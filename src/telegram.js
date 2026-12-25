@@ -7,6 +7,7 @@ import { acceptChatImports, enqueueImport, bindResolvedSource, changeImport, ret
 import { productContext } from './product-context.js';
 import { withFirstRecipe } from './subscriptions.js';
 import { db } from './db.js';
+import {recordFamilyChat} from './family-fulfillment.js';
 import { claimFamilyCheckout, getFamilyAccess, familyCheckoutMode } from './family-checkout.js';
 import { familyMaxClient } from './family-max-bridge.js';
 import { resolveMaxFamily } from './max-family-access.js';
@@ -1482,8 +1483,14 @@ export async function handleMessage(message, updateId = null) {
     const included = access.ownerGrant ? ' Доступ владельца без оплаты.' : getSubscriptionAccess(user.id).source==='family'
       ? ' В стоимость входят импорт рецептов из соцсетей, подбор блюд по продуктам и личная книга рецептов.'
       : '';
-    await sendWithHelp(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,
-      url ? [[{text:'Открыть моё меню',web_app:{url}}]] : []);
+    try {
+      await sendWithHelp(chatId,'Ваше семейное меню готово. Доступ до '+end+'. Откройте неделю, чтобы посмотреть рецепты и список покупок.'+included,
+        url ? [[{text:'Открыть моё меню',web_app:{url}}]] : []);
+      recordFamilyChat(db,access,true,Date.now(),maxFamily&&live);
+    } catch (error) {
+      recordFamilyChat(db,access,false,Date.now(),maxFamily&&live);
+      throw error;
+    }
     return;
   }
   try { registerResearchStart(user, message); }

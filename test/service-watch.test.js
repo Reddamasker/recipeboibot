@@ -58,3 +58,10 @@ test('missing chat telemetry is unknown even with a healthy web page. Telegram a
   assert.deepEqual(a,['Telegram — есть необработанные сообщения или нажатия старше 5 минут',
     'MAX — нет данных об обработке входящих сообщений']);
 });
+
+test('a missing paid link is an early warning separate from the manual escalation',()=>{
+  const missing={...state,orders:{...state.orders,missingLink:1}};
+  assert.match(serviceIssues(missing,now)[0],/10 минут/);
+  assert.equal(serviceIssues({...missing,orders:{...missing.orders,due:1}},now).length,2);
+  assert.equal(serviceIssues({...missing,orders:{...missing.orders,missingLink:0}},now).length,0);
+});

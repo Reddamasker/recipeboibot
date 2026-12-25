@@ -21,6 +21,10 @@ function network() {
 const card = id => supportCard(db,id,{ purchaseFor:supportPurchase, network:network() });
 async function operate(input) {
   const { action } = input;
+  if(action==='prepare-recovery'){
+    const {prepareFamilyRecovery}=await import('./family-checkout.js');
+    return prepareFamilyRecovery(input);
+  }
   const caseId = input.caseId || (typeof input.number==='string' && /^[0-9A-F]{10}$/.test(input.number)
     ? db.prepare('SELECT id FROM support_cases WHERE number=?').get(input.number)?.id : null);
   if (action === 'report') return supportResponseReport(db,input);

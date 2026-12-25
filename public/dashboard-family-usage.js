@@ -40,7 +40,7 @@
   function button(text,run){
     const b=el('button',text,'secondary');b.type='button';b.onclick=run;return b;
   }
-  const states={visible:'Неделя показана',waiting:'Ожидаем открытие',unclaimed:'Не завершил активацию',
+  const states={historical:'Оплата до начала наблюдения за показами',visible:'Неделя показана',waiting:'Ожидаем открытие',unclaimed:'Не завершил активацию',
     unconfirmed:'Открытие не подтверждено',error:'Требуется срочная проверка',unavailable:'Нет данных проверки'};
   function deliverySummary(d){
     const box=el('article',null,'usage-order');
@@ -63,6 +63,12 @@
       el('p',(sources[row.source]||'Заказ сайта')+' · № '+row.key+' · '+(row.claimed?'Активация '+time(row.claimed):'Доступ ещё не активирован'),'panel-note'));
     if(row.delivery){
       const d=row.delivery;
+      if(d.source==='site')box.append(el('p',[
+        d.issuedAt?'Ссылка создана '+time(d.issuedAt):'Нет отметки создания ссылки',
+        d.redirectAt?'Попытка перехода '+time(d.redirectAt):'Переход не зарегистрирован',
+        d.restoredAt?'Восстановление '+time(d.restoredAt):null,
+        d.chatAt?'Мессенджер принял ответ '+time(d.chatAt):d.chatFailedAt?'Ошибка отправки '+time(d.chatFailedAt):'Отправка ответа не подтверждена'
+      ].filter(Boolean).join(' · '),'panel-note'));
       box.append(el('p',states[d.state]+(d.requestedAt?' · запрос '+time(d.requestedAt):'')+
         (d.visibleAt?' · показ '+time(d.visibleAt):'')+(d.dueAt?' · ручная проверка с '+time(d.dueAt):''),
         ['error','unavailable'].includes(d.state)?'usage-error':'panel-note'));

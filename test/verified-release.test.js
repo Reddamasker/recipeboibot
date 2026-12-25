@@ -22,10 +22,11 @@ test('bundle rejects missing inputs before running checks and never promotes a d
 });
 
 test('common release stops on parallel changes or if the upload would consume the 6 GiB reserve', () => {
-  const reserve=6*1024**3, size=156*1024**2, prior='b'.repeat(40);
+  const reserve=6*1024**3+(1024+640)*1024**2, size=156*1024**2, prior='b'.repeat(40);
   const status=(bytes=reserve+size)=>[prior,rev,rev,bytes].join('\n');
   const contains=(old,head)=>[rev,prior].includes(old) && head===rev;
   assert.doesNotThrow(()=>checkReleaseBase(status(),rev,size,contains));
+  assert.throws(()=>checkReleaseBase(status(6*1024**3+size),rev,size,contains),/disk space/);
   assert.throws(()=>checkReleaseBase(status(reserve+size-1),rev,size,contains),/disk space/);
   assert.throws(()=>checkReleaseBase(status().replace(prior,'c'.repeat(40)),rev,size,contains),/deployed commit/);
   assert.throws(()=>checkReleaseBase(status().split('\n').slice(1).join('\n'),rev,size,contains),/snapshot/);

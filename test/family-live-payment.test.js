@@ -319,3 +319,39 @@ test('one private owner profile can open its exact bot menu for 30 days without 
   createFamilyCheckout(input(),end);
   assert.equal(read(id).payload_json,null);
 });
+
+test('verified support recovery rotates the lost browser session only once and preserves settlement and term',async()=>{
+  const {prepareFamilyRecovery,recoverFamilyOrder,recordFamilyRedirect}=await import('../src/family-checkout.js');
+  const {fulfillmentKey,setupFulfillment}=await import('../src/family-fulfillment.js');
+  setupFulfillment(db,true,+now);
+  const old=input(),{id}=createFamilyCheckout(old,now),row=read(id);
+  const approval={orderKey:fulfillmentKey(id),ownerApproved:true,verifiedPayer:true,paymentCurrent:true,noRefund:true};
+  assert.throws(()=>prepareFamilyRecovery(approval,now),{status:409});
+  processRobokassaResult(notification(row.inv_id),now);
+  const when=new Date(+now+570*60000);
+  db.prepare('INSERT INTO family_recovery(order_id,requires_review) VALUES(?,1)').run(id);
+  assert.equal(familyCheckoutStatus(id,old.checkoutKey,when).status,'review');
+  assert.equal(read(id).issued_at,null);
+  for(const field of ['ownerApproved','verifiedPayer','paymentCurrent','noRefund'])
+    assert.throws(()=>prepareFamilyRecovery({...approval,[field]:false},when),{status:403});
+  const first=prepareFamilyRecovery(approval,when);
+  assert.throws(()=>recoverFamilyOrder(first.code,key(),later(2)),{status:404});
+  const second=prepareFamilyRecovery(approval,when),newKey=key();
+  assert.throws(()=>recoverFamilyOrder(first.code,newKey,when),{status:404});
+  assert.equal(read(id).issued_at,null);
+  assert.equal(recoverFamilyOrder(second.code,newKey,when).id,id);
+  assert.equal(recoverFamilyOrder(second.code,newKey,when).id,id);
+  assert.throws(()=>recoverFamilyOrder(second.code,key(),when),{status:404});
+  assert.throws(()=>familyCheckoutStatus(id,old.checkoutKey,when),{status:404});
+  const result=familyCheckoutStatus(id,newKey,when);
+  assert.equal(result.status,'paid');
+  assert.equal(familyCheckoutStatus(id,newKey,when).botUrl===result.botUrl,true);
+  recordFamilyRedirect(id,newKey,when);
+  recordFamilyRedirect(id,newKey,later(1));
+  assert.equal(db.prepare('SELECT redirect_at FROM family_delivery_steps WHERE key=?').get(approval.orderKey).redirect_at,when.toISOString());
+  const user=upsertTelegramUser({id:811000096,first_name:'Test'}).id;
+  assert.equal(claimFamilyCheckout(user,result.botUrl.split('fl_')[1],when).id,id);
+  assert.throws(()=>prepareFamilyRecovery(approval,when),{status:409});
+  assert.equal(read(id).expires_at,later(30).toISOString());
+  assert.equal(read(id).paid_at,now.toISOString());
+});

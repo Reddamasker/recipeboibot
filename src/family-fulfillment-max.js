@@ -54,9 +54,11 @@ export function receiveFulfillment(db,body,{now=Date.now(),secret=configured()}=
   syncLocalFulfillment(db,at);
   const items=body.items.map(({key},i)=>{
     if(!mapped[i])return null;
-    return db.prepare(`UPDATE family_delivery_orders SET checked_at=? WHERE key=? AND user_id=?
+    const sent=db.prepare('SELECT chat_at,chat_failed_at FROM family_delivery_steps WHERE key=?').get(key);
+    const row=db.prepare(`UPDATE family_delivery_orders SET checked_at=? WHERE key=? AND user_id=?
       RETURNING key,requested_at requestedAt,visible_at visibleAt,error_at errorAt,
-        complaint_at complaintAt,lost_at lostAt`).get(at,key,mapped[i])??null;
+        complaint_at complaintAt,lost_at lostAt`).get(at,key,mapped[i]);
+    return row?{...row,chatAt:sent?.chat_at??null,chatFailedAt:sent?.chat_failed_at??null}:null;
   });
   db.prepare('UPDATE family_delivery_worker SET success_at=? WHERE singleton=1').run(at);
   return {version:1,items,signature:sign(secret,'response',[body.signature,items])};
@@ -80,8 +82,9 @@ export async function exchangeFulfillment(items,_now,{secret=configured(),transp
     result.items.length!==items.length||!match(result.signature,sign(secret,'response',[signature,result.items])))return reject();
   return result.items.map((r,j)=>{
     const order=items[j];
-    if(!r||!shape(r,'key requestedAt visibleAt errorAt complaintAt lostAt')||r.key!==order.key||
-      ![r.requestedAt,r.visibleAt,r.errorAt,r.complaintAt,r.lostAt].every(t=>t===null||
+    const core='key requestedAt visibleAt errorAt complaintAt lostAt';
+    if(!r||!(shape(r,core)||shape(r,core+' chatAt chatFailedAt'))||r.key!==order.key||
+      ![r.requestedAt,r.visibleAt,r.errorAt,r.complaintAt,r.lostAt,r.chatAt??null,r.chatFailedAt??null].every(t=>t===null||
         iso(t)&&t>=order.claimedAt&&t<order.expiresAt&&Date.parse(t)<=Date.now()+30000)||
       r.visibleAt&&(!r.requestedAt||r.visibleAt<r.requestedAt))return null;
     return r;

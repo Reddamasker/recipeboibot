@@ -96,6 +96,15 @@ fi
 "${isolated[@]}" "$tested_image" node --test --test-concurrency=1 > "backups/tests-$stamp.log" 2>&1
 tail -n 10 "backups/tests-$stamp.log"
 [[ $(docker image inspect --format '{{.Id}}' recipeboibot-test-app:latest) = "$tested_image" ]]
+# Only after building do we know the actual growth. Leave the reserve for
+# both promotions and the test backup before the first planned stop.
+if [[ -n "$revision" ]]; then
+  available=$(df -B1 --output=avail /opt/recipeboibot-test | tail -1)
+  release_bytes=$(stat -c %s "$archive")
+  remaining=$((4 * release_bytes))
+  if (( remaining < 640 * 1024 * 1024 )); then remaining=$((640 * 1024 * 1024)); fi
+  (( available >= 6 * 1024 * 1024 * 1024 + remaining + 128 * 1024 * 1024 ))
+fi
 require_release_window
 docker compose -f compose.test.yaml stop app
 python3 deploy/storage.py create test

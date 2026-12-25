@@ -156,3 +156,26 @@ test('existing family payment markup supports the contact before checkout and he
   assert.ok(source('cashbox.js').includes("contact.append('Нужна помощь',address)"));
   assert.ok(!source('checkout.js').includes('innerHTML'));
 });
+
+test('reload and network return recheck a single existing order, hidden tabs and help are respected',async()=>{
+  const id=randomUUID(),key='b'.repeat(64),listeners={},nodes={},timers=new Map();
+  const storage=new Map([['fw-checkout:latest',id],['fw-checkout:'+id,key]]);
+  const get=k=>nodes[k]??={style:{},addEventListener(){},showModal(){this.open=true;},replaceChildren(){},append(){}};
+  let requests=0,issued=false,n=0;
+  const ctx={familyPageMode:'live',window:{addEventListener:(k,fn)=>listeners[k]=fn},
+    document:{visibilityState:'hidden',addEventListener:(k,fn)=>listeners[k]=fn,querySelector:get,querySelectorAll:()=>[],createElement:()=>get('button')},
+    location:{origin:'https://dishfinder.ru',search:''},URLSearchParams,AbortSignal,
+    sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    setTimeout:fn=>{timers.set(++n,fn);return n;},clearTimeout:k=>timers.delete(k),
+    fetch:async(path,config)=>{
+      assert.equal(path,'/api/family-menu/status');assert.equal(JSON.parse(config.body).checkoutKey,key);requests++;
+      return Response.json({status:issued?'paid':'pending',id,priceRub:200,mode:'live',botUrl:'https://t.me/Recipeboibot?start=fl_'+'z'.repeat(43)});
+    }};
+  const run=async()=>{const jobs=[...timers.values()];timers.clear();for(const f of jobs)f();await settle();};
+  runInNewContext(source('checkout.js'),ctx);
+  await run();assert.equal(requests,0);
+  ctx.document.visibilityState='visible';listeners.visibilitychange();listeners.online();listeners.focus();
+  await run();assert.equal(requests,1);
+  issued=true;listeners.pageshow({persisted:true});listeners.online();await run();
+  assert.equal(requests,2);assert.equal(get('#pay-title').textContent,'Ваше меню готово');
+});
