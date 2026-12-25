@@ -21,6 +21,22 @@ class Publisher(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 family.patched(result, 3088, 2, '/tmp/example')
 
+    def test_only_reviewed_live_card_filter_is_preserved(self):
+        filters = (b'        proxy_set_header Accept-Encoding $dishfinder_recipe_encoding;\n'
+                   b'        sub_filter ".rc-card .um-ingredient:active{background:#f6eaf0}" '
+                   b'".rc-card .um-ingredient:active{background:#f6eaf0}.rc-card .um-ingredient{display:none!important}'
+                   b'.rc-card .rc-ingredient-list:has(.um-ingredient-line){margin-top:35px;gap:15px}'
+                   b'.rc-card .um-ingredient-line{display:block;padding:0}'
+                   b'.rc-card .um-ingredient-line+.um-ingredient-line{border:0}";\n')
+        line = b'    include /tmp/live;\n'
+        block = line + b'    location / {\n' + filters + b'        proxy_pass http://127.0.0.1:3087;\n    }\n'
+        data = block * 2
+        self.assertEqual(family.patched(data, 3087, 2, '/tmp/live'), data)
+        for other in (data.replace(b'35px', b'36px'), data.replace(line, b'', 1),
+                      data.replace(filters, b'', 1), data.replace(b'3087', b'3088', 1)):
+            with self.assertRaises(RuntimeError):
+                family.patched(other, 3087, 2, '/tmp/live')
+
     def test_contract(self):
         text = '<p>Copy</p><button id="quiz" data-start-quiz>Start</button>'
         self.assertEqual(family.Contract(text).items, family.Contract(text.replace('Copy', 'New')).items)

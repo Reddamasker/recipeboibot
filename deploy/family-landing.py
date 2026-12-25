@@ -163,6 +163,17 @@ def patched(data, port, count, include):
     newline = b'\r\n' if b'\r\n' in data else b'\n'
     anchor = b'    location / {' + newline + f'        proxy_pass http://127.0.0.1:{port};'.encode()
     line = f'    include {include};'.encode() + newline
+    # The reviewed production rollback on 25 Dec adds two exact directives
+    # before proxy_pass. Keep both includes and all existing bytes untouched.
+    if port == 3087 and count == 2 and data.count(anchor) == 0:
+        prefix, proxy = anchor.split(newline, 1)
+        parts = data.split(prefix + newline)
+        require(len(parts) == count + 1, 'Review changed Nginx server blocks')
+        directives, found, _ = parts[1].partition(proxy)
+        require(found and sha(directives) == '74de0046b956e79df2bd8eae6aca7bcf9ccecc438adfbf070aeebd84d6542aab',
+                'Review changed recipe-card filter')
+        anchor = prefix + newline + directives + proxy
+        require(data.count(line + anchor) == count, 'Unexpected Nginx include')
     require(data.count(anchor) == count, 'Review changed Nginx server blocks')
     result = data if line in data else data.replace(anchor, line + anchor)
     require(result.count(line) == result.count(line + anchor) == count, 'Unexpected Nginx include')
