@@ -33,6 +33,16 @@ def main():
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", *sys.argv[2:]]
     if subprocess.check_output(cmd+["sudo -n id -u"]).strip() != b"0":
         raise RuntimeError("no access")
+    if role == "release":
+        # Prepare independent copies before the upload. A missing vault must
+        # neither discard server originals nor prevent the normal preflight.
+        try:
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+            from archive_releases import archive
+            archive(cmd)
+        except Exception as error:
+            print("Release archiving incomplete. Unverified payloads stay on the host.",
+                  type(error).__name__, file=sys.stderr)
     with tempfile.TemporaryFile(dir=folder.parent) as tmp:
         with tarfile.open(fileobj=tmp, mode="w") as tar:
             for name in names:

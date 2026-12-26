@@ -13,9 +13,10 @@ export function deployStorage(contour,mode){
   const targets = new Map([
     ['--storage-only', ['storage', storageFiles]],
     ['--monitor-only', ['monitor', ['deploy/ops-monitor.sh']]],
+    ['--retention-only', ['retention', ['deploy/retention.sh']]],
     ['--video-worker-only', ['video', ['deploy/video-worker.py']]],
   ]);
-  if(!['production','test','max'].includes(contour)||!['--check','--apply'].includes(mode)||process.argv.length!==4||!targets.has(process.argv[3]))throw Error('Usage: deploy --check|--apply --storage-only|--monitor-only|--video-worker-only');
+  if(!['production','test','max'].includes(contour)||!['--check','--apply'].includes(mode)||process.argv.length!==4||!targets.has(process.argv[3]))throw Error('Usage: deploy --check|--apply --storage-only|--monitor-only|--retention-only|--video-worker-only');
   const [kind,files] = targets.get(process.argv[3]);
   if(kind==='video') requireReleaseWindow(mode);
   function run(cmd,args,options={}){const r=spawnSync(cmd,args,{cwd:root,encoding:'utf8',maxBuffer:3e6,...options});if(r.status!==0)throw Error(r.stderr||`${cmd} failed: ${r.status}`);return r.stdout;}

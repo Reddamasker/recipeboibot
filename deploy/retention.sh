@@ -121,13 +121,66 @@ retention_database() {
   python3 "$(dirname "${BASH_SOURCE[0]}")/storage.py" "$action" "$retention_scope"
 }
 
+# Only the workstation writes these receipts, after restoring its encrypted copy.
+# No receipt means keep the payload, including when a transfer was interrupted.
+retention_archived_file() {
+  local file=$1 mode=$2 receipt="$1.vault-sha256" expected actual
+  [[ -f "$receipt" && ! -L "$receipt" ]] || return 0
+  [[ -f "$file" && ! -L "$file" ]] || return 1
+  expected=$(cat -- "$receipt") || return 1
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || return 1
+  actual=$(sha256sum -- "$file") || return 1
+  [[ "${actual%% *}" = "$expected" ]] || return 1
+  # A new receipt may arrive between hourly runs. It is not a failed rotation.
+  [[ "$mode" = --apply ]] || return 0
+  rm -- "$file" || return 1
+  rm -- "$receipt" || return 1
+}
+
+retention_sources() {
+  local mode=$1 listing tags name tag count=0 root="$retention_root/backups"
+  listing=$(retention_files "$root" "$retention_source_pattern") || return 1
+  tags=$(docker image ls --format '{{.Repository}} {{.Tag}}') || return 1
+  grep -Fqx -- "$retention_repository latest" <<< "$tags" || return 1
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    count=$((count + 1))
+    (( count > 3 )) || continue
+    [[ "$name" =~ ^source-before-(git|max|parity)-[0-9]{8}T[0-9]{6}Z\.tgz$ ]] || continue
+    tag=${name#source-}; tag=${tag%.tgz}
+    # Failed or duplicate releases can leave a retained image outside the newest three.
+    if grep -Fqx -- "$retention_repository $tag" <<< "$tags"; then continue; fi
+    retention_archived_file "$root/$name" "$mode" || return 1
+  done <<< "$listing"
+}
+
+retention_night() {
+  local mode=$1 root=$2 date dir listing count=0
+  [[ -d "$root" && ! -L "$root" ]] || return 0
+  listing=$(find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r) || return 1
+  while IFS= read -r date; do
+    [[ "$date" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]] || continue
+    dir="$root/$date/release"
+    [[ -d "$dir" && ! -L "$dir" && -f "$dir/result" && ! -L "$dir/result" ]] || continue
+    [[ -f "$dir/release.tgz" && ! -L "$dir/release.tgz" ]] || continue
+    [[ "$(cat -- "$dir/result")" = complete ]] || continue
+    count=$((count + 1))
+    (( count > 2 )) || continue
+    # Keep plans, results, logs and rollback instructions in place.
+    retention_archived_file "$dir/release.tgz" "$mode" || return 1
+  done <<< "$listing"
+}
+
 retention_policy() {
   local mode=$1 directory upload_age=60
-  retention_trim_files "$retention_root/backups" "$retention_source_pattern" 5 "$mode" || return 1
   retention_trim_files "$retention_root/backups" 'storage-tools-before-*.tgz' 5 "$mode" || return 1
   retention_database "$mode" || return 1
   retention_trim_files "$retention_root/backups" 'tests-*.log' 10 "$mode" || return 1
   retention_trim_images "$mode" || return 1
+  retention_sources "$mode" || return 1
+  if [[ "$retention_scope" = production ]]; then
+    retention_night "$mode" /var/lib/recipeboibot-night || return 1
+  fi
   retention_dangling_images "$mode" || return 1
   # A file becomes eligible at 60 minutes, then waits for the hourly timer
   # (plus its five-minute jitter). Audit only overdue work, not that normal wait.
@@ -160,7 +213,7 @@ retention_execute() {
     docker builder prune --all --force --keep-storage 1GB || return 1
     retention_policy --check || return 1
     rm -- "$retention_root/backups/retention-error" || return 1
-    printf 'Retention verified: %s (up to 3 distinct rollback images, 5 source archives, bounded verified compressed DB backups, 10 test logs)\n' "$retention_root"
+    printf 'Retention verified: %s (3 rollback images, 3 recent sources plus protected copies, 2 complete night packages plus pending copies, bounded DB backups, 10 test logs)\n' "$retention_root"
   fi
 }
 

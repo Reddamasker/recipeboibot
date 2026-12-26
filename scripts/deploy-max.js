@@ -8,7 +8,7 @@ import { deployFromCloud } from './cloud-deploy.js';
 import { assertRevision, checkReleaseInputs, createBundle, candidateProbe, requireCandidate } from './release-bundle.js';
 import { runReleaseTests } from './release-validation.js';
 
-if (['--storage-only', '--monitor-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
+if (['--storage-only', '--monitor-only', '--retention-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
   const {deployStorage} = await import('./deploy-storage.js');
   deployStorage('max', process.argv[2]);
   process.exit(0);

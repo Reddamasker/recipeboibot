@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -59,7 +60,10 @@ function fixture(policy = policies[2], overrides = {}) {
     const file = path.join(folder, name); fs.writeFileSync(file, `preserve bytes: ${name}`); fs.utimesSync(file, stamp, stamp);
     return file;
   };
-  for (let i = 1; i <= 8; i++) create(backups, `${sourcePrefix}${String(i).padStart(4, '0')}.tgz`, i);
+  for (let i = 1; i <= 8; i++) {
+    const file=create(backups, `${sourcePrefix}20261201T00${String(i).padStart(4,'0')}Z.tgz`,i);
+    if (i!==2) fs.writeFileSync(file+'.vault-sha256',createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+  }
   for (let i = 1; i <= 33; i++) create(backups, `${databasePrefix}${String(i).padStart(4, '0')}.sqlite.enc`, i);
   for (let i = 1; i <= 13; i++) create(backups, `tests-${String(i).padStart(4, '0')}.log`, i);
   const protectedFiles = [create(base, '.env.local'), create(backups, 'backup.key'), create(backups, 'offsite-last-success'),
@@ -81,6 +85,7 @@ function fixture(policy = policies[2], overrides = {}) {
         docker() { ${quote(process.execPath)} ${quote(helper)} "$@"; }
         retention_config ${scope}
         retention_root=${quote(base)}
+        retention_night() { :; }
         retention_upload_directories=(${quote(uploads)})
         # Real encrypted database behavior is exercised in storage_test.py.
         retention_database() { printf '%s\n' "$1" >> ${quote(path.join(directory,'database-calls'))}; }
@@ -100,12 +105,13 @@ for (const policy of policies) test(`${policy[0]} actually bounds files/images, 
     const result = context.run();
     assert.equal(result.status, 0, result.stderr);
     const files = fs.readdirSync(context.backups);
-    assert.equal(files.filter(name => name.startsWith(policy[3])).length, 5);
+    assert.equal(files.filter(name => name.startsWith(policy[3]) && name.endsWith('.tgz')).length, 4);
     assert.equal(files.filter(name => name.startsWith(policy[4]) && name.endsWith('.sqlite.enc')).length, 33);
     assert.match(fs.readFileSync(path.join(context.base,'../database-calls'),'utf8'), /--apply[\s\S]*--check/);
     assert.equal(files.filter(name => name.startsWith('tests-')).length, 10);
-    assert.ok(files.includes(`${policy[3]}0008.tgz`), 'Newest source backup survives');
-    assert.ok(!files.includes(`${policy[3]}0001.tgz`), 'Oldest source backup is removed');
+    assert.ok(files.includes(`${policy[3]}20261201T000008Z.tgz`), 'Newest source backup survives');
+    assert.ok(files.includes(`${policy[3]}20261201T000002Z.tgz`), 'Unconfirmed copy survives');
+    assert.ok(!files.includes(`${policy[3]}20261201T000001Z.tgz`), 'Oldest verified source backup is removed');
     const remaining = context.state().images;
     assert.deepEqual(remaining.filter(name => name.startsWith(`${policy[1]}:${policy[2]}`)),
       [6, 7, 8].map(i => `${policy[1]}:${policy[2]}${String(i).padStart(4, '0')}`));
@@ -143,6 +149,45 @@ test('repeated failed releases cannot crowd older distinct rollback images out w
       [4,5,8].map(n=>`recipeboibot-max-app:before-max-${String(n).padStart(4,'0')}`));
     assert.equal(context.run('--check').status,0);
   } finally {context.cleanup();}
+});
+
+test('a rollback tag pins an older source and a bad archive receipt stops deletion', () => {
+  const context=fixture();
+  try {
+    const state=context.state(), name='before-max-20261201T000001Z';
+    state.images.push('recipeboibot-max-app:'+name);
+    state.imageIds={['recipeboibot-max-app:'+name]:'sha256:'+'f'.repeat(64)};
+    fs.writeFileSync(context.stateFile,JSON.stringify(state));
+    const corrupt=path.join(context.backups,'source-before-max-20261201T000003Z.tgz');
+    fs.appendFileSync(corrupt,'changed');
+    fs.utimesSync(corrupt,3,3); // Keep the changed file eligible for rotation.
+    assert.notEqual(context.run().status,0);
+    assert.ok(fs.existsSync(corrupt));
+    fs.unlinkSync(corrupt+'.vault-sha256');
+    assert.equal(context.run().status,0);
+    assert.ok(fs.existsSync(path.join(context.backups,'source-'+name+'.tgz')));
+  } finally {context.cleanup();}
+});
+
+test('night retention needs two newer completed payloads and an authenticated-copy receipt',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'night-retention-'));
+  try {
+    const dir=n=>path.join(root,'2026-12-0'+n,'release');
+    const payload=n=>path.join(dir(n),'release.tgz');
+    for(let n=1;n<=6;n++){
+      fs.mkdirSync(dir(n),{recursive:true});
+      fs.writeFileSync(payload(n),'payload');
+      if(n!==4)fs.writeFileSync(path.join(dir(n),'result'),n===3?'failed':'complete\n');
+      if(n!==1)fs.writeFileSync(payload(n)+'.vault-sha256',createHash('sha256').update('payload').digest('hex'));
+    }
+    const run=mode=>spawnSync(shell,['-c',`. ${quote(script)}; retention_night ${mode} ${quote(root)}`],{encoding:'utf8'});
+    assert.equal(run('--check').status,0);
+    assert.ok(fs.existsSync(payload(2)));
+    assert.equal(run('--apply').status,0);
+    assert.equal(run('--apply').status,0);
+    for(let n=1;n<=6;n++)assert.equal(fs.existsSync(payload(n)),n!==2);
+    assert.ok(fs.existsSync(path.join(dir(2),'result')));
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
 
 test('daily database rotation preserves source archives, images and unfinished release diagnostics', () => {

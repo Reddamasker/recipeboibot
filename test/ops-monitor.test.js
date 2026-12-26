@@ -47,10 +47,13 @@ if (command === 'curl') {
   if (args[0] === '+%s') console.log(scenario.start + (scenario.elapsed || 0));
   else process.exit(2);
 } else if (command === 'df') {
-  console.log('Filesystem 1024-blocks Used Available Capacity Mounted on\\nmock 100 20 80 ' + (scenario.disk || 20) + '% /');
+  if(scenario.diskMissing) process.exit(1);
+  const free = scenario.freeMiB ?? ((scenario.disk || 20) >= 75 ? 7000 : 15000);
+  console.log('Filesystem 1024-blocks Used Available Capacity Mounted on\\nmock 30000000 20 '+(free*1024)+' ' + (scenario.disk || 20) + '% /');
 } else if (command === 'find') {
   console.log(Date.now() / 1000);
 } else if (command === 'stat') {
+  if(args.includes('%s')) { console.log(scenario.packageBytes);process.exit(0); }
   console.log(Math.floor(Date.now() / 1000) - (scenario.offsiteAge || 0));
 } else if (command === 'flock') {
   process.exit(scenario.retentionBusy ? 75 : scenario.retentionFailure ? 1 : 0);
@@ -70,6 +73,10 @@ function fixture(options = {}) {
   if (!options.missingOffsite) writeFileSync(path.join(base, 'backups/offsite-last-success'), 'fixture');
   if (options.previous) writeFileSync(path.join(state, 'current-status'), options.previous);
   const helper = path.join(directory, 'mock.cjs');
+  if (options.packageBytes) {
+    const release = path.join(directory,'night','2026-12-26','release');
+    mkdirSync(release,{recursive:true}); writeFileSync(path.join(release,'release.tgz'),'fixture');
+  }
   writeFileSync(helper, mockSource);
   for (const command of ['curl', 'docker', 'df', 'find', 'stat', 'flock']) {
     writeFileSync(path.join(bin, command), `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(helper)} ${command} "$@"\n`, { mode: 0o755 });
@@ -80,6 +87,7 @@ function fixture(options = {}) {
     ...process.env,
     RECIPEBOIBOT_BASE_DIR: base.replaceAll('\\', '/'),
     RECIPEBOIBOT_MONITOR_STATE_DIR: state.replaceAll('\\', '/'),
+    RECIPEBOIBOT_NIGHT_DIR: path.join(directory,'night').replaceAll('\\','/'),
     MONITOR_SCENARIO: scenarioFile,
     MONITOR_ALERTS: alertsFile
   };
@@ -257,6 +265,36 @@ test('missing checks reset confirmation and changing percentages keep one disk i
     assert.match(confirmed.alerts[0], /79%/);
     assert.equal(context.run({ elapsed: 1920, disk: 80 }).alerts.length, 1);
   } finally { context.cleanup(); }
+});
+
+test('disk budget warns below 75%, escalates once per level and re-arms only on sustained recovery',()=>{
+  const c=fixture({disk:74,freeMiB:7566});
+  try {
+    assert.equal(c.run().alerts.length,0);
+    const warned=c.run({elapsed:600});
+    assert.equal(warned.status,0,warned.stderr);
+    assert.deepEqual(warned.alerts,['text=Твои рецепты: требуется внимание.\nДиск заполнен на 74%']);
+    assert.equal(c.run({elapsed:720,freeMiB:8200}).alerts.length,1);
+    assert.equal(c.run({elapsed:840,freeMiB:7550}).alerts.length,1);
+    assert.equal(c.run({elapsed:960,freeMiB:6000,disk:80}).alerts.length,2);
+    assert.equal(c.run({elapsed:1080,freeMiB:3980,disk:87}).alerts.at(-1),'text=Твои рецепты: требуется внимание.\nКритически заполнен диск: 87%');
+    assert.equal(c.run({elapsed:1200,freeMiB:5600,disk:81}).alerts.length,3);
+    assert.equal(c.run({elapsed:1320,diskMissing:true}).alerts.length,3);
+    assert.equal(c.run({elapsed:1440,diskMissing:false,freeMiB:3900}).alerts.length,3);
+    for (const elapsed of [1560,1800,2040,2160]) assert.equal(c.run({elapsed,disk:60,freeMiB:12000}).alerts.length,3);
+    assert.equal(c.run({elapsed:2280,freeMiB:6000,disk:80}).alerts.length,4);
+  } finally {c.cleanup();}
+});
+
+test('disk detection sizes a larger bundle and never commits an undelivered escalation',()=>{
+  const c=fixture({packageBytes:256*1024**2,disk:70,freeMiB:9000});
+  try {
+    assert.match(c.run().stdout,/required=9663676416 /);
+    assert.equal(c.run({elapsed:600}).alerts.length,1);
+    assert.notEqual(c.run({elapsed:720,disk:91,alertRejected:true}).status,0);
+    assert.equal(c.run({elapsed:840,alertRejected:false}).alerts.length,2);
+    assert.equal(c.run({elapsed:960}).alerts.length,2);
+  } finally {c.cleanup();}
 });
 
 test('one open order never silences another, repeats stay silent and receipts never leave the host',()=>{

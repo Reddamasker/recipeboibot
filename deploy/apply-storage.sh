@@ -13,7 +13,7 @@ test -f "$root/backups/backup.key"
 python3 -c 'import sqlite3,gzip,hashlib; assert sqlite3.sqlite_version_info >= (3,22,0)'
 openssl version >/dev/null
 kind=${5:-storage}
-case "$kind" in storage|monitor|video) ;; *) exit 2;; esac
+case "$kind" in storage|monitor|retention|video) ;; *) exit 2;; esac
 check_video() {
   # No image build. Only the media sidecar of this exact running image is replaced.
   python3 "$root/deploy/storage.py" space "$scope"
@@ -73,21 +73,28 @@ if [[ "$kind" = video ]]; then
   printf 'Video worker installed: %s %s\n' "$name" "$revision"
   exit 0
 fi
-if [[ "$kind" = monitor ]]; then
+if [[ "$kind" = monitor || "$kind" = retention ]]; then
   file=deploy/ops-monitor.sh
+  if [[ "$kind" = retention ]]; then file=deploy/retention.sh; fi
   [[ -f "$file" && ! -L "$file" ]]
-  tmp=$(mktemp deploy/.ops-monitor.XXXXXXXX)
+  tmp=$(mktemp deploy/.infra.XXXXXXXX)
   trap 'rm -f -- "$tmp"' EXIT
   tar -xOzf "$archive" "$file" > "$tmp"
   test -s "$tmp"
-  sh -n "$tmp"
+  if [[ "$kind" = retention ]]; then
+    bash -n "$tmp"
+    bash "$tmp" "$scope" --check
+  else
+    sh -n "$tmp"
+  fi
   expected=$(sha256sum "$tmp" | cut -d' ' -f1)
-  cp -p -- "$file" "backups/ops-monitor-before-$stamp.sh"
+  cp -p -- "$file" "backups/$(basename "$file" .sh)-before-$stamp.sh"
   chmod 700 "$tmp"
   mv -f -- "$tmp" "$file"
   printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
   rm -- "$archive"
-  printf 'Monitor installed: %s %s\n' "$name" "$revision"
+  [[ $(docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$name") = "$before" ]]
+  printf '%s installed: %s %s\n' "$kind" "$name" "$revision"
   exit 0
 fi
 files=(deploy/storage.py deploy/backup.sh deploy/retention.sh deploy/ops-monitor.sh deploy/apply-release.sh deploy/apply-test-release.sh deploy/apply-max-release.sh)

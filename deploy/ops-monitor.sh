@@ -64,11 +64,9 @@ else
   [ "$4" = "false" ] || add_failure "Контейнер завершался по OOM"
 fi
 
-disk_used="$(df -P "$base_dir" | awk 'NR==2 { gsub(/%/,"",$5); print $5 }')"
-if [ -z "$disk_used" ]; then add_failure "Не удалось прочитать заполнение диска"
-elif [ "$disk_used" -ge 90 ]; then add_failure "Критически заполнен диск: ${disk_used}%"
-elif [ "$disk_used" -ge 75 ]; then add_failure "Диск заполнен на ${disk_used}%"
-fi
+# Sample once. The existing percentage wording is the public interface.
+disk_sample="$(df -Pk "$base_dir" | awk 'NR==2 && $4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+%$/ { sub(/%$/,"",$5); print $4, $5 }')"
+if [ -z "$disk_sample" ]; then add_failure "Не удалось прочитать заполнение диска"; fi
 
 # The same policy audits every contour, including MAX. A deployment holds this
 # lock until its cleanup finishes, so an in-progress release is not a false alarm.
@@ -178,6 +176,47 @@ mkdir -p "$state_dir"
 previous=""
 [ ! -f "$state_file" ] || previous="$(cat "$state_file")"
 
+# One incident survives small fluctuations, missing samples and changes of
+# percentage. Only promote severity after confirmed delivery. Re-arm silently
+# after 10 continuous minutes at least 512 MiB above the next release budget.
+disk_state="$state_dir/disk-level"
+disk_peak=0; disk_since=0; disk_last=0
+if [ -f "$disk_state" ] && grep -Eq '^[0-3] [0-9]{1,11} [0-9]{1,11}$' "$disk_state"; then
+  read -r disk_peak disk_since disk_last < "$disk_state" || disk_peak=0
+elif printf '%s\n' "$previous" | grep -q '^Критически заполнен диск:'; then disk_peak=3
+elif printf '%s\n' "$previous" | grep -q '^Диск заполнен на '; then disk_peak=1
+fi
+disk_level=0; disk_issue=""
+if [ -n "$disk_sample" ]; then
+  disk_free=$((${disk_sample% *} * 1024)); disk_used=${disk_sample#* }
+  # Same floors as ops/night/night.py, including staging and the upload copy.
+  archive_bytes=162922265
+  for package in "${RECIPEBOIBOT_NIGHT_DIR:-/var/lib/recipeboibot-night}"/20??-??-??/release/release.tgz; do
+    [ -f "$package" ] && [ ! -L "$package" ] || continue
+    measured=$(stat -c %s "$package") || continue
+    if [ "$measured" -gt 0 ]; then archive_bytes=$measured; fi
+  done
+  unit=$((archive_bytes * 2)); build=$((archive_bytes * 6))
+  if [ "$unit" -lt 335544320 ]; then unit=335544320; fi
+  if [ "$build" -lt 1073741824 ]; then build=1073741824; fi
+  disk_need=$((6442450944 + build + 2 * unit + 2 * archive_bytes))
+  if [ "$disk_used" -ge 90 ] || [ "$disk_free" -lt 4294967296 ]; then disk_level=3
+  elif [ "$disk_free" -lt 6442450944 ]; then disk_level=2
+  elif [ "$disk_free" -lt "$disk_need" ]; then disk_level=1
+  fi
+  if [ "$disk_level" -eq 3 ]; then disk_issue="Критически заполнен диск: ${disk_used}%"
+  elif [ "$disk_level" -gt 0 ]; then disk_issue="Диск заполнен на ${disk_used}%"; fi
+  if [ "$disk_level" -eq 0 ] && [ "$disk_free" -ge $((disk_need + 536870912)) ]; then
+    if [ "$disk_since" -eq 0 ] || [ "$now" -lt "$disk_last" ] || [ $((now-disk_last)) -gt 300 ]; then disk_since=$now; fi
+    if [ $((now-disk_since)) -ge 600 ]; then disk_peak=0; fi
+  else disk_since=0; fi
+  printf 'Disk free=%s required=%s deficit=%s level=%s\n' "$disk_free" "$disk_need" "$((disk_free < disk_need ? disk_need - disk_free : 0))" "$disk_level"
+else disk_since=0; fi
+if [ "$disk_level" -gt "$disk_peak" ]; then
+  add_failure "$disk_issue"
+  previous="$(printf '%s\n' "$previous" | sed '/^Диск заполнен на /d;/^Критически заполнен диск:/d')"
+fi
+
 if [ "$mode" = "--test-alert" ]; then
   send_alert "Твои рецепты: тест оповещений мониторинга успешно доставлен."
 fi
@@ -189,6 +228,9 @@ touch "$history"
 : > "$history.next"
 : > "$state_file.next"
 new_issues=""
+if [ "$disk_level" -gt 0 ] && [ "$disk_level" -le "$disk_peak" ]; then
+  printf '%s\n' "$disk_issue" >> "$state_file.next"
+fi
 while IFS= read -r issue; do
   [ -n "$issue" ] || continue
   # Measurements can change while the underlying incident remains open.
@@ -201,6 +243,8 @@ while IFS= read -r issue; do
   first="${first:-$now}"
   printf '%s\t%s\t%s\n' "$first" "$now" "$key" >> "$history.next"
   case "$issue" in
+    'Критически заполнен диск:'*|'Диск заполнен на '*)
+      if [ "$disk_level" -ge 2 ]; then delay=0; else delay=600; fi ;;
     'Mini App на iPhone:'*) delay=0 ;;
     'Контроль обслуживания — '*) delay=0 ;;
     'Нарушена ротация резервов или Docker в Telegram/MAX') delay=3600 ;;
@@ -227,4 +271,9 @@ fi
 if [ -f "$state_file" ] && [ "$purchase_sample" = unknown ]; then
   grep -E ' [|]case=[0-9a-f]{16}$' "$state_file" >> "$state_file.next" || true
 fi
+if [ "$disk_level" -gt "$disk_peak" ] && grep -Fxq -- "$disk_issue" "$state_file.next"; then
+  disk_peak=$disk_level
+fi
+printf '%s %s %s\n' "$disk_peak" "$disk_since" "$now" > "$disk_state.next"
+mv "$disk_state.next" "$disk_state"
 mv "$state_file.next" "$state_file"

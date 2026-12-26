@@ -15,7 +15,7 @@ if (process.argv[3] === '--metrika-starts-only' && !process.env.NODE_TEST_CONTEX
   process.exit(0);
 }
 
-if (['--storage-only', '--monitor-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
+if (['--storage-only', '--monitor-only', '--retention-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
   const {deployStorage} = await import('./deploy-storage.js');
   deployStorage('production', process.argv[2]);
   process.exit(0);

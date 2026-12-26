@@ -9,7 +9,7 @@ import { assertRevision, checkReleaseBase, checkReleaseInputs, createBundle } fr
 import { runReleaseTests } from './release-validation.js';
 import { requireReleaseWindow } from './release-window.js';
 
-if (['--storage-only', '--monitor-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
+if (['--storage-only', '--monitor-only', '--retention-only', '--video-worker-only'].includes(process.argv[3]) && !process.env.NODE_TEST_CONTEXT) {
   const {deployStorage} = await import('./deploy-storage.js');
   deployStorage('test', process.argv[2]);
   process.exit(0);

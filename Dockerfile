@@ -17,10 +17,10 @@ RUN sed -i 's|http://deb.debian.org|https://mirror.yandex.ru|g' /etc/apt/sources
 WORKDIR /app
 ENV NODE_ENV=production PORT=3087 DATABASE_PATH=/app/data/recipes.sqlite
 COPY --from=video-tools /usr/local/bin/yt-dlp /usr/local/bin/yt-dlp
-COPY package.json ./
-COPY src ./src
-COPY public ./public
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN install -d -o node -g node /app/data && chown node:node /app
+COPY --chown=node:node public ./public
+COPY --chown=node:node package.json ./
+COPY --chown=node:node src ./src
 USER node
 EXPOSE 3087
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:3087/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
