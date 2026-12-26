@@ -59,7 +59,7 @@ async function openOrder({missing=false,blocked=false}={}){
 
 test('help stops a pending launch, protects the order on return and preserves the same answer and request key',async()=>{
   const page=await openOrder();
-  assert.match(page.description(),/damasker83@gmail\.com/);
+  assert.match(page.description(),/support@dishfinder\.ru/);
   const fallback=page.get('#pay-message').children.at(-1);
   assert.equal(fallback.href,'https://dishfinder.ru/help');
   assert.equal(fallback.rel,'noopener noreferrer');
@@ -78,7 +78,7 @@ test('help stops a pending launch, protects the order on return and preserves th
   page.fail(true);
   await page.click('Отправить');
   assert.match(page.title(),/Не удалось/);
-  assert.match(page.description(),/damasker83@gmail\.com/);
+  assert.match(page.description(),/support@dishfinder\.ru/);
   const retry=page.api.at(-1);
   assert.equal(retry.body.message,field.value);
   page.fail(false);
@@ -107,7 +107,7 @@ test('blocked MAX transition still offers help, missing browser key only offers 
   assert.equal(page.api.at(-1).body.category,'paid_no_access');
   const noKey=await openOrder({missing:true});
   assert.equal(noKey.api.length,0);
-  assert.match(noKey.description(),/damasker83@gmail\.com/);
+  assert.match(noKey.description(),/support@dishfinder\.ru/);
   assert.ok(!noKey.get('#pay-actions').children.some(b=>b.textContent==='Нужна помощь'));
 });
 
@@ -152,7 +152,7 @@ test('opening backup help cancels only automatic navigation. Manual return to MA
 test('existing family payment markup supports the contact before checkout and help without a template update',()=>{
   const html=source('savings.html');
   for(const id of ['payment','pay-message','pay-title','pay-actions'])assert.ok(html.includes('id="'+id+'"'));
-  assert.ok(source('quiz.js').includes('mailto:damasker83@gmail.com'));
+  assert.ok(source('quiz.js').includes('mailto:support@dishfinder.ru'));
   assert.ok(source('cashbox.js').includes("contact.append('Нужна помощь',address)"));
   assert.ok(!source('checkout.js').includes('innerHTML'));
 });
@@ -178,4 +178,14 @@ test('reload and network return recheck a single existing order, hidden tabs and
   await run();assert.equal(requests,1);
   issued=true;listeners.pageshow({persisted:true});listeners.online();await run();
   assert.equal(requests,2);assert.equal(get('#pay-title').textContent,'Ваше меню готово');
+});
+
+test('standalone help displays the same support address as its email link even when the app is down',()=>{
+  const html=readFileSync(new URL('../deploy/support-page/index.html',import.meta.url),'utf8');
+  const address='support@dishfinder.ru';
+  assert.ok(html.includes('<p class="address">'+address+'</p>'));
+  const links=[...html.matchAll(/href="mailto:([^"?]+)(?:\?[^"]*)?"/g)];
+  assert.deepEqual(links.map(match=>match[1]),[address]);
+  assert.doesNotMatch(html,/<(?:script|iframe|form|img)\b/i);
+  assert.ok(source('cashbox.js').includes(address));
 });

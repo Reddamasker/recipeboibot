@@ -64,7 +64,7 @@ function tap(source,caption,actor=source.who){
 test('MAX help uses actual private callbacks without a WebView, queues on route failure and returns a single reply',async()=>{
   await start('/start');
   const old=last();
-  assert.match(old.text,/damasker83@gmail\.com/);
+  assert.match(old.text,/support@dishfinder\.ru/);
   assert.ok(old.text.includes('https://dishfinder.ru/help'));
   assert.equal(tap(old,'Нужна помощь',owner),null);
   await tap(old,'Нужна помощь');

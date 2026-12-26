@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const base='/review/recime-20261109/';
-  const menuHelp='<p style="overflow-wrap:anywhere">Если деньги списались, повторно платить не нужно. <a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с доступом</a> · <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a></p>';
+  const menuHelp='<p style="overflow-wrap:anywhere">Если деньги списались, повторно платить не нужно. <a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с доступом</a> · <a href="mailto:support@dishfinder.ru">support@dishfinder.ru</a></p>';
   const oldRender=render, oldCollection=collection, oldHome=home;
   const ui={section:'collection',tab:'books',book:null,query:'',list:false,sort:false,week:0,catalog:null,catalogQuery:'',catalogFilter:null,catalogBusy:false,catalogError:'',catalogRevision:0,detailRevision:0};
   Object.assign(ui,{workspace:null,workspaceError:'',workspaceLoading:null,saving:false,uncertain:null,navigation:null,visibleOutcomes:[],toastObservation:null,dialog:null});

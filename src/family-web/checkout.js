@@ -11,7 +11,7 @@
   const base='/api/family-menu/', prefix='fw-checkout:';
   const track=name=>window.familyTrack?.(name);
   const detail=(name,value)=>{try{window.familyDetail?.(8,name,value);}catch{}};
-  const supportMail='damasker83@gmail.com';
+  const supportMail='support@dishfinder.ru';
   pay.classList?.add('ym-hide-content','ym-disable-keys','ym-disable-clickmap');
   if($('#pay-message').style)$('#pay-message').style.cssText='white-space:pre-line;overflow-wrap:anywhere';
   let generation=0, opening=false, orderContext=null, skipAutoLaunch=null;
@@ -228,7 +228,7 @@
       const checkoutKey=uuid.test(id)&&sessionStorage.getItem(prefix+id);
       if(!/^[a-f0-9]{64}$/.test(checkoutKey)) {
         detail('no_key');
-        panel('Откройте вкладку с заказом','Проверить оплату можно в той же вкладке, где вы начали заказ.'+(live?' Если она закрыта, напишите на damasker83@gmail.com. Повторно платить не нужно.':''),live?[[recoveryLabel,recoveryForm],back]:[back]);
+        panel('Откройте вкладку с заказом','Проверить оплату можно в той же вкладке, где вы начали заказ.'+(live?' Если она закрыта, напишите на support@dishfinder.ru. Повторно платить не нужно.':''),live?[[recoveryLabel,recoveryForm],back]:[back]);
         return;
       }
       const params={id,checkoutKey};

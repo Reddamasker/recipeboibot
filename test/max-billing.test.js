@@ -118,7 +118,7 @@ test('MAX JWS checks certificate, shop, amount and namespace before granting onc
 test('MAX recurring child uses reserved namespace and only its paid, consented MAX parent; cancellation persists', async () => {
   const user = buyer();
   assert.throws(() => createPaymentOrder(user.id, { autoRenew: true }, at), { status: 400 });
-  const parent = createPaymentOrder(user.id, { autoRenew: true, consentVersion: '2026-10-03-v1' }, at);
+  const parent = createPaymentOrder(user.id, { autoRenew: true, consentVersion: '2026-12-27-v1' }, at);
   processRobokassaResult(callbackParams(parent), at);
   const dueAt = new Date(db.prepare('SELECT next_charge_at FROM payment_recurring WHERE user_id=?').get(user.id).next_charge_at);
   let child;

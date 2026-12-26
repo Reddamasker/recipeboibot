@@ -63,7 +63,7 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.equal(page.headers['referrer-policy'],'no-referrer');
   assert.match(terms.text,/href="\/offer.html"/);
   assert.match(terms.text,/href="\/privacy.html"/);
-  assert.match(terms.text,/mailto:damasker83@gmail.com/);
+  assert.match(terms.text,/mailto:support@dishfinder.ru/);
   assert.doesNotMatch(terms.text,/тестов|без списания/i);
 });
 test('anonymous step reports require the public origin and reject extra parameters without changing funnel counts',async()=>{

@@ -30,7 +30,7 @@ def check():
     require(not root.exists() and not root.is_symlink(), 'existing static help')
     require(hashlib.sha256(site.read_bytes()).hexdigest()==original, 'unexpected proxy version')
     require(site==Path('/etc/nginx/sites-enabled/dishfinder.ru').resolve(), 'unexpected proxy file')
-    require('Написать в поддержку'.encode() in page and b'mailto:damasker83@gmail.com' in page, 'contact missing')
+    require('Написать в поддержку'.encode() in page and b'mailto:support@dishfinder.ru' in page, 'contact missing')
     require(all(tag not in page.lower() for tag in [b'<script',b'<iframe',b'<form',b'<img',b'url(']), 'not standalone')
     require('proxy_pass' not in location and location.count('location = /help')==2,'unsafe location')
     # Staging: the proxy has no route to a backing service. Only a local

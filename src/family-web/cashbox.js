@@ -152,7 +152,7 @@ async function startFamilyCashbox(params,{priceRub,live,request,panel,pay,back,r
       bar.style.cssText='padding:0 6px;font-size:12px;gap:4px';
       contact.style.cssText='display:grid;align-content:center;font-size:11px;line-height:1.25';
       const address=document.createElement('span');
-      address.textContent='damasker83@gmail.com';
+      address.textContent='support@dishfinder.ru';
       contact.append('Нужна помощь',address);
       contact.onclick=()=>{if(stop('leave'))void onHelp();};
       bar.append(contact);

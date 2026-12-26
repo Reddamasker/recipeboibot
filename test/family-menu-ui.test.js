@@ -83,7 +83,7 @@ test('both calendars calculate four weeks inside the app, before a purchase, kee
     a.advance(1);
     assert.match(a.main.innerHTML,/За 4 недели/);
     assert.match(a.main.innerHTML,/200 ₽ за 30 дней/);
-    assert.ok(a.main.innerHTML.includes('mailto:damasker83@gmail.com'));
+    assert.ok(a.main.innerHTML.includes('mailto:support@dishfinder.ru'));
     assert.ok(a.main.innerHTML.includes('https://dishfinder.ru/help'));
     assert.doesNotMatch(a.main.innerHTML,/на сайте|демонстрация|data-fm="recipe"/);
     const purchase=unified.estimate.purchase;
@@ -352,7 +352,7 @@ test('paid weeks and store groups in Telegram and MAX persist per-order checks a
   for(const platform of ['telegram','max']){
     const storage=new Map();
     const a=ui({platform,storage,prices,access});
-    assert.ok(a.main.innerHTML.includes('mailto:damasker83@gmail.com'));
+    assert.ok(a.main.innerHTML.includes('mailto:support@dishfinder.ru'));
     assert.ok(a.main.innerHTML.includes('https://dishfinder.ru/help'));
     assert.equal(a.main.innerHTML.match(/data-fm="paid-week"/g).length,4);
     a.click('groceries');

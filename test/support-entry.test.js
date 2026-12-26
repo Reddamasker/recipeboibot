@@ -32,7 +32,7 @@ test.after(()=>{globalThis.fetch=network;db.close();rmSync(dir,{recursive:true,f
 const look=id=>requests.findLast(row=>String(row.chat_id)===String(id));
 const buttons=row=>row.reply_markup.inline_keyboard.flat();
 const callback=(row,text)=>buttons(row).find(button=>button.text===text)?.callback_data;
-const mail=/damasker83@gmail\.com/;
+const mail=/support@dishfinder\.ru/;
 let seq=0;
 function buyer(id){
   const from={id,first_name:'Покупатель'}, chat={id,type:'private'};

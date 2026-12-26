@@ -11,7 +11,7 @@ import {setupSupportEvents, supportAction} from './support-events.js';
 import '../public/family-menu-data.js';
 
 setupSupportEvents(db);
-export const supportEmail = 'damasker83@gmail.com';
+export const supportEmail = 'support@dishfinder.ru';
 export const backupContact = '\n\nЕсли бот не отвечает, напишите на '+supportEmail+'.\nПомощь — https://dishfinder.ru/help';
 export const helpRow = [{text:'Нужна помощь',callback_data:'support:open'}];
 const weekRow = [{text:'Получить неделю в чате',callback_data:'support:week'}];

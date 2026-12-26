@@ -385,7 +385,7 @@
         <small class="fm-tag fm-type-${j}">${menus[j]}${recipe?(card.fromCatalog?' · Каталог':' · Моё'):''}</small>${meta}</span>`,'fm-recipe',key)}
         ${button('swap',art('swap'),'fm-swap',`${key} title="Заменить блюдо" aria-label="Заменить — ${fullDays[index]}, ${menus[j]}"`)}</article>`;
     }
-    const helpContact='<p class="fm-fine" style="overflow-wrap:anywhere"><a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с оплатой и доступом</a><br>Если бот не отвечает, напишите на <a href="mailto:damasker83@gmail.com">damasker83@gmail.com</a></p>';
+    const helpContact='<p class="fm-fine" style="overflow-wrap:anywhere"><a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Помощь с оплатой и доступом</a><br>Если бот не отвечает, напишите на <a href="mailto:support@dishfinder.ru">support@dishfinder.ru</a></p>';
     function offerLink() {
       if(paid)return '<p class="fm-fine">Семейный доступ до '+new Date(access.expiresAt).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})+'</p>'+helpContact;
       if(unified)return '';
