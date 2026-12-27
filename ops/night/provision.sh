@@ -19,6 +19,7 @@ test "$(stat -c '%u' "$app")" = 0
 if [ -e "$config/role" ]; then test "$(cat "$config/role")" = "$role"; fi
 printf '%s\n' "$role" > "$config/role"
 base64 -d peer.b64 > peer
+printf '\n' >> peer
 ssh-keygen -l -f peer >/dev/null
 python3 -B test_night.py >&2
 python3 -B test_automatic.py >&2

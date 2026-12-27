@@ -193,12 +193,14 @@ class Automatic(unittest.TestCase):
 
     def test_timer_verification_checks_date_and_state(self):
         plan = dict(kind="watch",slot=self.day+"-auto",date=self.day,trialOnly=False)
-        self.run.side_effect = [b"",b"enabled",b"active",b"waiting",b"next",b"0"]
+        self.run.side_effect = [b"",b"enabled",b"active",b"waiting",b"next",b"0",b""]
         with self.assertRaises(RuntimeError):
             p.arm(self.temp,plan,"a"*64)
+        self.assertTrue((self.temp/"cancelled").exists())
+        self.run.assert_called_with("systemctl","disable","--now","recipeboibot-night-watch-20261228auto.timer")
         epoch = int(a.start(self.day).timestamp())+180
         self.run.side_effect = [b"",b"enabled",b"active",b"waiting",b"next",str(epoch).encode()]
-        p.arm(self.temp,plan,"a"*64)
+        p.arm(self.temp/"separate",plan,"a"*64)
 
 
 if __name__=="__main__":

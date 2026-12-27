@@ -242,6 +242,17 @@ def rehearse(dest, plan):
 
 def arm(dest, plan, fingerprint):
     require(plan["trialOnly"] is False, "cannot arm rehearsal")
+    try:
+        verify_install(dest, plan, fingerprint)
+    except Exception:
+        # Even if the enable command succeeded but the readback failed, close this slot.
+        if not (dest/"started").exists() and now() < a.start(plan["date"]):
+            n.save(dest/"cancelled", b"unverified timer\n")
+            run("systemctl", "disable", "--now", unit(plan)+".timer")
+        raise
+
+
+def verify_install(dest, plan, fingerprint):
     run("python3", "-I", "-B", "install.py", "arm", fingerprint, cwd=dest)
     timer = unit(plan) + ".timer"
     for field, value in (("UnitFileState", "enabled"), ("ActiveState", "active"), ("SubState", "waiting")):
@@ -331,11 +342,8 @@ def prepare(auth, trial):
         return
     require(a.validate(auth, now()) == base, "authorization changed")
     n.verify_origin()
-    try:
-        arm(dest, plan, proof)
-    except Exception:
-        n.claim(dest/"cancelled")
-        raise
+    require([r for r in a.candidates(now()) if r["date"] == auth["date"]] == [auth], "conflicting approvals")
+    arm(dest, plan, proof)
     n.log("both timers confirmed for " + auth["date"])
 
 
