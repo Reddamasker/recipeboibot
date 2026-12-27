@@ -135,6 +135,13 @@ def prepare_build(repo, dest, rev, trial):
             "archive mismatch")
     for key in ("test/support-desk.test.js", "test/family-fulfillment.test.js", "test/ops-monitor.test.js"):
         require((repo/key).is_file(), "missing required suite")
+    # Several suites open data/*.sqlite relative to cwd. Give them only ephemeral in-memory
+    # storage. The checkout and every source remain read-only, even for the test user.
+    (repo/"data").mkdir()
+    container += ["--tmpfs=/repo/data:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+    run(*container, image, "node", "-e",
+        "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/probe.sqlite');"
+        "db.exec('CREATE TABLE probe(id INTEGER)');db.close()")
     started = time.time()
     with (dest / "full.log").open("xb") as log:
         run(*container, image, "timeout", "-k", "15s", "45m", "node", "--test",

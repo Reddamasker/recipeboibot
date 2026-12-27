@@ -56,6 +56,8 @@ jobs:
                           print(line[:200])
                   if (root/'full.log').exists():
                       for line in (root/'full.log').read_text(errors='replace').splitlines():
+                          if re.match(r'^\s*(?:Error|AssertionError|TypeError|PermissionError|OSError|[A-Z_]{4,}:)',line):
+                              print(line[:180])
                           if line.startswith(('not ok ', '# fail ', '# skipped ', '✖ ', 'ℹ fail ', 'ℹ skipped ')):
                               print(line[:140])
                   raise RuntimeError('control failed')
