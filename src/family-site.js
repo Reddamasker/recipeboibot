@@ -41,10 +41,13 @@ export function validateMenuSettings(body) {
 export function validatedFamilyMenu(body,prices,now=Date.now()) {
   const {counts,shops,store,limit,home,excluded,noOven,style,plan,devices}=validateMenuSettings(body);
   if(!prices || prices.region!=='Москва')bad('Цены недоступны');
-  const E=globalThis.FamilyMenuEngine.withPrices(prices,now);
+  // Match /catalog's Moscow rotation even if the last crawl was last week.
+  // Never replace individual observation dates with this clock.
+  const current={...prices,asOf:new Date(now).toISOString()};
+  const E=globalThis.FamilyMenuEngine.withPrices(current,now);
   if(body.comparison!==undefined){
     if(body.comparison!==1||shops[0]!==store||!Array.isArray(body.quote))bad();
-    const planner=globalThis.FamilySavings({...prices,asOf:new Date(now).toISOString()},now);
+    const planner=globalThis.FamilySavings(current,now);
     let report;
     try{ report=planner.calculate({...E.fresh(),counts,shops,store,limit,home,excluded,noOven,style,...(devices?{devices}:{})}); }
     catch{bad('Для этих условий не получается собрать меню');}

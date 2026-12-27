@@ -81,15 +81,49 @@ test('every complete pair preserves quantities, discounts, trip counts and the c
   }
   assert(split&&switches&&unchanged);
 });
-test('a stale or absent price is never a free purchase, even in a mixed cart',()=>{
+test('one outdated purchase marks a mixed basket without marking unused stores or pantry stock',()=>{
+  const data=structuredClone(prices),plan=plans[0];
+  const k=Object.keys(E.need(plan)).find(key=>!FamilyMenuData.items[key].split);
+  const old={...data.stores[6].items[k],cost:100,age:'01.01.2020'};
+  data.stores[7].items={[k]:old};
+  const s=FamilySavings(data,now), home={};
+  const r=s.routes(plan,home,[6,7]);
+  assert.equal(r.winner.other,7);
+  assert.ok(r.winner.cost>0 && r.winner.cost<r.main.cost);
+  assert.deepEqual(r.winner.staleDates,[old.age]);
+  assert.deepEqual(r.main.staleDates,[]);
+  assert.deepEqual(s.compare([plan],home,[6,7]).staleDates,[old.age]);
+  assert.deepEqual(s.routes(plan,{[k]:999999},[6,7]).winner.staleDates,[]);
+  data.stores[7].items[k]={...old,cost:1000000};
+  assert.deepEqual(FamilySavings(data,now).compare([plan],home,[6,7]).staleDates,[]);
+});
+
+test('an absent price is never a free purchase, even in a mixed cart',()=>{
   const data=structuredClone(prices),k=Object.keys(E.need(plans[0]))[0];
-  data.stores[7].items[k]={...data.stores[6].items[k],cost:1,age:'01.01.2020'};
+  delete data.stores[7].items[k];
   const s=FamilySavings(data,now);
   assert(s.routes(plans[0],{},[7,6]).missing);
   const r=s.routes(plans[0],{},[6,7]);
   assert.equal(r.coverage[1].cost,null);
   assert(r.winner.rows.find(v=>v.k===k).purchases.every(p=>p.store===6));
 });
+test('a pre-change paid list without observation dates never picks up new prices, dates or warnings',()=>{
+  const report=S.calculate(state), bundle=S.pack(report);
+  for(const [,,p] of bundle.products){delete p.age;delete p.stale;}
+  const payload=JSON.parse(JSON.stringify({state:{...report.weeks[0].plan,shops:state.shops},bundle}));
+  const original=JSON.stringify(payload);
+  const newer=structuredClone(prices);
+  for(const shop of newer.stores)for(const p of Object.values(shop.items))p.cost+=11111;
+  const reader=FamilyReceipt(FamilySavings(newer,now+45*86400000),payload);
+  for(const [i,w] of report.weeks.entries()){
+    const b=reader.basket(reader.initial(i),i);
+    assert.equal(b.cost,w.chosen.cost);
+    assert.deepEqual(b.staleDates,[]);
+    assert.ok(b.rows.every(r=>r.packs.every(p=>!p.age)));
+  }
+  assert.equal(JSON.stringify(payload),original);
+});
+
 test('a paid quote survives catalogue loss with the original amounts, packs and per-meal shares',()=>{
   const report=S.calculate(state);
   const payload=JSON.parse(JSON.stringify({state:{...report.weeks[0].plan,shops:state.shops},bundle:S.pack(report)}));

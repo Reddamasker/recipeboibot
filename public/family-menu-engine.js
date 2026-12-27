@@ -161,10 +161,11 @@
     } catch { return ''; }
   }
   const validCost = value => Number.isSafeInteger(value) && value>0 && value<=100000000;
-  function normalize(item, raw, snapshot, today, demo) {
+  function normalize(item, raw, today, demo) {
     if (!raw || typeof raw!=='object') return {issue:'unavailable'};
     const label = typeof raw.label==='string' ? raw.label.trim().slice(0,200) : '';
-    const day = raw.age ? timeForDay(raw.age) : snapshot;
+    // asOf is a catalogue clock, never evidence of a product's observation date.
+    const day = timeForDay(raw.age);
     const size = Number.isSafeInteger(raw.size) && raw.size>=0 && raw.size<=10000000 &&
       (raw.size!==0 || item.unit==='г') ? raw.size : null;
     const pack = {label, size, u:sourceURL(raw.u), age:demo ? raw.age : dayLabel(day), cost:validCost(raw.cost) ? raw.cost : null};
@@ -173,12 +174,25 @@
     }
     if (size===0 && Number.isSafeInteger(raw.minQty) && raw.minQty>0 && raw.minQty<=10000000) pack.minQty=raw.minQty;
     const issue = !pack.u || !label ? 'source' : !pack.cost ? 'price' :
-      !demo && (day===null || day>today) ? 'date' : !demo && today-day>7 ? 'stale' : size===null ? 'size' : null;
-    return {pack:Object.freeze(pack), issue};
+      !demo && (day===null || day>today) ? 'date' : size===null ? 'size' : null;
+    const stale = !demo && !issue && today-day>7;
+    if (stale) pack.stale=true;
+    return {pack:Object.freeze(pack), issue, stale};
   }
-  function coverage(required, found, stale) {
-    const status = found===required ? 'complete' : found>0 ? 'partial' : stale>0 ? 'stale' : 'unavailable';
-    return { required, found, stale, status, missing:found!==required };
+  function staleDates(packs) {
+    return [...new Set(packs.filter(p=>p?.stale).map(p=>p.age))].sort((a,b)=>timeForDay(a)-timeForDay(b));
+  }
+  function priceWarning(result) {
+    const dates=result?.staleDates;
+    if(!dates?.length)return '';
+    const known='Есть устаревшие цены от '+dates.join(', ')+'. Проверьте их в магазине.';
+    return result.missing ? known : 'Итог ориентировочный. '+known;
+  }
+  function coverage(rows) {
+    const required=rows.length, valid=rows.filter(r=>!r.issue), found=valid.length;
+    const status = found===required ? 'complete' : found>0 ? 'partial' : 'unavailable';
+    const old=valid.filter(r=>r.stale);
+    return {required,found,stale:old.length,staleDates:staleDates(old.map(r=>r.pack)),status,missing:found!==required};
   }
 
   // Snapshot normalization belongs to one mount. Never mix live prices with
@@ -197,11 +211,11 @@
       const store = prices?.stores?.[i];
       const available = store?.name===name ? store.items : null;
       return Object.fromEntries(Object.entries(products).map(([k,item])=>
-        [k,normalize(item, demo ? item.s?.[i] : available?.[k],snapshot,today,demo)]));
+        [k,normalize(item, demo ? item.s?.[i] : available?.[k],today,demo)]));
     });
     const availability = catalog.map(store=>{
       const values = Object.entries(store).filter(([k])=>!products[k].extra).map(([,row])=>row);
-      return coverage(values.length,values.filter(row=>!row.issue).length,values.filter(row=>row.issue==='stale').length);
+      return coverage(values);
     });
     const info = { demo, date:dayLabel(snapshot), region:typeof prices?.region==='string'?prices.region.slice(0,100):'', availability };
 
@@ -229,14 +243,14 @@
       }
       const a = sum(first), b = sum(next);
       const missing = a===null || b===null;
-      return {k, pack, used, required, remaining, first, next, missing, issue:missing ? reason || 'price' : null,
+      return {k, pack, used, required, remaining, first, next, missing, stale:!!(remaining && !missing && pack?.stale), issue:missing ? reason || 'price' : null,
         a, b, excess: (first+next) * (size || 1) - remaining};
     }
 
     function basket(state, shop = state.store, groups = need(state)) {
       const rows = Object.keys(products).filter(k => groups[k]).map(k => line(k, groups[k], shop, state));
       const buy = rows.filter(r=>r.remaining>0);
-      const stats = coverage(buy.length,buy.filter(r=>!r.missing).length,buy.filter(r=>r.issue==='stale').length);
+      const stats = coverage(buy);
       // A missing price is unknown, even when other lines are priced. Zero is
       // reserved for a real empty trip or a week covered by the pantry.
       if (stats.missing) return {a:null,b:null,cost:null,rows,empty:!rows.length,...stats};
@@ -414,7 +428,10 @@
       // variety alone cannot reach the range. Never repeat within one day.
       for(const maxUses of [1,2]){
         const distinctPlan=maxUses===2 && cost<low ? state.plan.map(row=>row.slice()) : null;
-        for(let step=0;step<slots.length;step++){
+        // A sparse store can need a second pass over the same slots as pack
+        // rounding changes. Exhaust distinct options before allowing repeats.
+        const steps=slots.length*(maxUses===1 && availability[state.store]?.missing ? 2 : 1);
+        for(let step=0;step<steps;step++){
           const repair=!distance(cost);
           if(repair && !slots.some(({i,j})=>used(state.plan[i][j])>1))break;
           let best=null;
@@ -574,7 +591,7 @@
       return result;
     }
 
-    return Object.freeze({ suitable:(id,j)=>pool[j].includes(id)||fallback[j].includes(id), offer:(shop,key)=>catalog[shop]?.[key], equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, recommend, unavailableMeals, budgetRange, days, menus, stores, info, withPrices });
+    return Object.freeze({ staleDates, priceWarning, suitable:(id,j)=>pool[j].includes(id)||fallback[j].includes(id), offer:(shop,key)=>catalog[shop]?.[key], equipment, devices, validDevices, toggleDevice, cooking, stockUnit, fresh, need, basket, mealShares, pickDinner, choices, generate, recommend, unavailableMeals, budgetRange, days, menus, stores, info, withPrices });
   }
 
   globalThis.FamilyMenuEngine = withPrices();

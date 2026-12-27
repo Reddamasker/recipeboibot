@@ -129,7 +129,8 @@
     const cover = () => `<div class="fm-cover">${photo(11)}${photo(1)}${photo(7)}</div>`;
     const {demo, date, region, availability} = E.info;
     const priceScope = [region && esc(region), date].filter(Boolean).join(' · ');
-    const hasPrices = availability.some(a=>a.found || a.stale);
+    const hasPrices = availability.some(a=>a.found);
+    const warning = b => b?.staleDates?.length ? '<p class="fm-info" data-price-warning>'+esc(E.priceWarning(b))+'</p>' : '';
     const general = Object.values(prices?.stores?.[9]?.items || {}).some(p=>p?.general===true);
     const generalNote = '<p class="fm-fine fm-region">ВкусВилл показывает общие цены. Регион и наличие не подтверждены.</p>';
     const scopeNote = () => general && st.shops.includes(9) ? generalNote : '';
@@ -150,11 +151,11 @@
     const note = '<p class="fm-fine">' + (demo
       ? 'Цены для примера на 18.12.2026 есть только у «Пятёрочки» и «Перекрёстка». Адрес не учитывается.'
       : !hasPrices ? 'Сейчас цены недоступны. Для расчёта попробуй обновить цены позже.'
-      : (priceScope ? priceScope + '. ' : '') + 'Цена и наличие зависят от адреса. Данные старше семи дней в расчёт не входят.') + '</p>';
-    const shortStatus = b => b.status==='stale' ? 'Цены устарели' : b.status==='unavailable' ? 'Нет цен'
-      : b.missing ? 'Не все цены' : price(b.cost);
+      : (priceScope ? priceScope + '. ' : '') + 'Цена и наличие зависят от адреса. Если цене больше семи дней, покажем её дату.') + '</p>';
+    const shortStatus = b => b.status==='unavailable' ? 'Нет цен'
+      : b.missing ? 'Не все цены' : (b.staleDates?.length?'≈ ':'')+price(b.cost);
     const sourceIssue = {size:'Неизвестна фасовка',unavailable:'Нет данных о товаре',price:'Нет цены',
-      date:'Дата цены не подтверждена',source:'Не подтверждён источник',stale:'Цена устарела'};
+      date:'Дата цены не подтверждена',source:'Не подтверждён источник'};
     function coverageNote(b) {
       if (!b.missing) return '';
       if(personal&&b.partial>0)return '<p class="fm-shortfall">По известным ценам — '+price(b.partial)+'. Без цены — '+(b.required-b.found)+'. Итог за неделю пока неизвестен.</p>';
@@ -248,7 +249,7 @@
           ${button('all-shops',selection===stores.length?'Снять выбор':'Выбрать все','fm-text')}</div>
         <div class="fm-setup-grid fm-shops">${stores.map((shop, i) => {
           const info = availability[i];
-          const text = !info.found ? (info.stale?'Устарели':'Нет цен') : i===9 && general ? 'Общие цены' : '';
+          const text = !info.found ? 'Нет цен' : [i===9 && general && 'Общие цены',info.stale && 'Есть старые цены'].filter(Boolean).join(' · ');
           return button('shop',setupShopMark(i)+`<strong>${esc(shop)}</strong>${text?`<small>${text}</small>`:''}`+tick(st.shops.includes(i)),
             'fm-tile', `data-i="${i}" ${selected(st.shops.includes(i))}`);
         }).join('')}</div>` + (general ? generalNote : '') + note;
@@ -435,7 +436,7 @@
         <small>${balance<0?'Сверх на':'Остаток'} ${price(Math.abs(balance))}</small>
         <progress aria-label="Использовано из бюджета" value="${Math.min(b.cost,st.limit*100)}" max="${st.limit*100}"></progress>`;
       return storePills() +
-        `${scopeNote()}<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
+        `${scopeNote()}${warning(b)}<div class="fm-overview">${button('budget',budget,'fm-money'+(balance<0?' is-over':''))}
         ${button('groceries',`<span>${num(active,['продукт','продукта','продуктов'])}</span><strong>Список покупок</strong><b>${ico('basket')}Открыть</b>`,'fm-cart')}</div>
         ${personal&&!planned?'<button data-fm="edit" class="um-start">Составить меню на неделю</button>':''}
         ${unified?.additional?'<p class="fm-fine um-coverage">Дополнительные покупки вне меню не входят в бюджет.</p>':''}
@@ -450,7 +451,7 @@
       const b = currentBasket(), rec = receipt||custom(st)?null:E.pickDinner(st), shares = sharesFor(b);
       const served=personal?personal.manual.reduce((n,r)=>n+(Number(r.n)||0),0)+st.counts.reduce((n,row,i)=>n+row.reduce((v,count,j)=>v+(personal.cell(st,i,j)?count:0),0),0):sum(st.counts.flat());
       const top = `<div class="fm-cost-card"><h2 class="fm-title">${range(week)}</h2><p>${portions(served)} на неделю</p>${shopSummary()}</div>`;
-      return top +
+      return top + warning(b) +
         `<section class="fm-cost-card fm-breakdown"><h3>Две закупки</h3>
           ${b.missing?'<p class="fm-fine">Проверь, что нужно купить сейчас и к пятнице, в списке покупок.</p>':`<div><span>Сейчас</span><strong>${price(b.a)}</strong></div><div><span>К пятнице</span><strong>${price(b.b)}</strong></div>`}
           ${button('groceries','К списку покупок'+ico('chevron'),'fm-text')}</section>` +
@@ -473,7 +474,7 @@
           <div><small>Порции</small><strong>${n}</strong></div>
           <div><small>Доля корзины</small><strong>${cost==null?'Нет цены':price(cost)}</strong></div>
         </div>
-        <div class="fm-directions">
+        ${warning(currentBasket())}<div class="fm-directions">
           <div class="fm-toggle-group" aria-label="Раздел рецепта">
             ${button('ingredients','Ингредиенты','',selected(!showGuide))}
             ${button('instructions','Приготовление','',selected(showGuide))}
@@ -487,12 +488,12 @@
       if(personal)personal.choose(candidate,day,meal,id);else candidate.plan[day][meal] = id;
       if(receipt){
         const a=currentBasket(),b=currentBasket(candidate),missing=a.missing||b.missing;
-        return [{shop:'Вся неделя',amount:shortStatus(b),diff:missing?null:b.cost-a.cost,missing,i:st.store}];
+        return [{shop:'Вся неделя',amount:shortStatus(b),warning:warning(b),diff:missing?null:b.cost-a.cost,missing,i:st.store}];
       }
       return st.shops.map(i=>{
         const a = shopBasket(st,i), b = shopBasket(candidate,i);
         const missing = a.missing || b.missing;
-        return { shop:stores[i], amount:shortStatus(b), diff:missing ? null : b.cost-a.cost, missing, i };
+        return { shop:stores[i], amount:shortStatus(b), warning:warning(b), diff:missing ? null : b.cost-a.cost, missing, i };
       });
     }
     function swap() {
@@ -519,7 +520,7 @@
       if (target===null) return '';
       const rows = changePreview(target).sort((a,b)=>Number(b.i===st.store)-Number(a.i===st.store));
       return '<h3>Неделя после замены</h3>' + rows.map(row=>
-        `<div><span>${row.shop}</span><strong>${row.amount}</strong><small class="${row.diff<0?'less':'more'}">${row.missing?'':adjustment(row.diff)}</small></div>`).join('');
+        `<div><span>${row.shop}</span><strong>${row.amount}</strong><small class="${row.diff<0?'less':'more'}">${row.missing?'':adjustment(row.diff)}</small></div>${row.warning}`).join('');
     }
     function purchaseId(row, part) {
       return [row.locations?.[part]??st.store,part,row.k,part ? row.next : row.first].join('-');
@@ -530,12 +531,12 @@
       const item = items[k], n = trip ? row.next : row.first, cost = trip ? row.b : row.a;
       const label = pack.size ? `${n} × ${qty(pack.size,item.unit)}` : qty(n,item.unit);
       const id = purchaseId(row,trip), done = checked.has(id);
-      const shown = missing ? issue==='stale'?'Устарела':'Нет цены' : price(cost);
+      const shown = missing ? 'Нет цены' : price(cost);
       const packUnit = pack.size===0 ? '1 кг' : pack.size ? qty(pack.size,item.unit) : '';
-      const amount = pack.cost && (!issue || issue==='stale' || issue==='size') ?
-        `<p>${issue==='stale'?'Было ':''}${price(pack.cost)}${packUnit?' за '+packUnit:''}${pack.min?' · от '+pack.min+(pack.size?' шт.':' кг')+' по '+price(pack.rate):''}</p>` : '';
+      const amount = pack.cost && (!issue || issue==='size') ?
+        `<p>${price(pack.cost)}${packUnit?' за '+packUnit:''}${pack.min?' · от '+pack.min+(pack.size?' шт.':' кг')+' по '+price(pack.rate):''}</p>` : '';
       return `<article class="fm-product">
-        ${button('check',tick(done)+`<span>${esc(item.name)}<small>${label}</small></span>`,'fm-check',`data-key="${esc(id)}" ${selected(done)}`)}
+        ${button('check',tick(done)+`<span>${esc(item.name)}<small>${label}</small>${pack.stale?`<small>Цена устарела · ${esc(pack.age)}</small>`:''}</span>`,'fm-check',`data-key="${esc(id)}" ${selected(done)}`)}
         <details data-open="${k}"><summary aria-label="${esc(item.name)} — ${shown}. Подробнее">${shown}${ico('down')}</summary>
           <div class="fm-line-detail"><strong>${esc(pack.label || item.name)}</strong>
               <p>На неделю нужно ${qty(required,item.unit)}${used?', дома есть '+qty(used,item.unit):''}. Не хватает ${qty(remaining,item.unit)}.${excess?' После покупки останется '+qty(excess,item.unit)+'.':''}</p>
@@ -561,7 +562,7 @@
       const done = rows.filter(r=>checked.has(purchaseId(r,trip))).length+unpriced.filter(r=>checked.has(r.id)).length;
       const total=rows.length+unpriced.length;
       const atHome = b.rows.filter(r=>r.used);
-      return storePills() + scopeNote() + coverageNote(b) +
+      return storePills() + scopeNote() + warning(b) + coverageNote(b) +
         `<div class="fm-trips">${[b.a,b.b].map((v,i)=>button('trip',`<span>${i?'К пятнице':'Сейчас'}</span>${b.missing?'':`<strong>${price(v)}</strong>`}`,'',`data-i="${i}" ${selected(trip===i)}`)).join('')}</div>
         ${total?`<div class="fm-shopping-progress"><p aria-live="polite">Куплено ${done} из ${total}</p><progress value="${done}" max="${total}"></progress></div>`:'<p class="fm-info">Для этой закупки ничего не нужно.</p>'}
         ${personal?button('lookup','Найти продукт в магазинах','um-find'):''}
@@ -579,7 +580,7 @@
         }).join('')}
         ${atHome.length ? `<details class="fm-details" data-open="home"><summary>Уже есть дома${ico('down')}</summary>
         ${atHome.map(r=>`<p>${esc(items[r.k].name)} · ${qty(r.used,items[r.k].unit)}</p>`).join('')}</details>` : ''}
-        ${b.original?'<p class="fm-fine">Цены на '+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}${unified?.extra()||''}`;
+        ${b.original?'<p class="fm-fine">'+(b.staleDates.length?'Расчёт на ':'Цены на ')+esc(bundle.date)+'. В магазине они могут отличаться.</p>':note}${offerLink()}${unified?.extra()||''}`;
     }
     function calculate() {
       if(!estimating||busy)return;
@@ -587,7 +588,7 @@
       const now=Date.now();
       try {
         estimate.settings=copy({state:st,adults,kids});delete estimate.report;
-        if(!prices?.asOf||!hasPrices)throw Error('Сейчас нет свежих цен. Попробуй обновить цены.');
+        if(!prices?.asOf||!hasPrices)throw Error('Сейчас нет подтверждённых цен. Попробуй обновить цены.');
         const planner=FamilySavings({...prices,asOf:new Date(now).toISOString()},now);
         // Keep private calendar entries, notes and product marks out of the order.
         const {counts,limit,home,excluded,noOven,style,devices,store}=st;
@@ -625,7 +626,7 @@
       const shop=cart=>[cart.id,cart.other].filter(Number.isInteger).map(i=>esc(stores[i])).join(' + ');
       const difference=n=>n>limit?'Сверх бюджета на '+price(n-limit):n===limit?'Ровно по бюджету':'Останется '+price(limit-n);
       const cost=unified.priceRub, test=unified.testQuote;
-      return `<div class="um-estimate"><span>Продукты на первую неделю</span><strong>${price(first.cost)}</strong>
+      return `<div class="um-estimate"><span>Продукты на первую неделю</span><strong>${price(first.cost)}</strong>${warning(report)}
         <p>${shop(first)}</p><p>Бюджет ${qty(st.limit,'₽')} · ${difference(first.cost)}</p></div>
         <div class="um-weeks">${weeks.map(({chosen},i)=>`<div><span>Неделя ${i+1}<small>${shop(chosen)}</small></span><b>${price(chosen.cost)}${chosen.cost>limit?`<small>+${price(chosen.cost-limit)} к бюджету</small>`:''}</b></div>`).join('')}
         <div><b>За 4 недели</b><b>${price(total)}</b></div></div>

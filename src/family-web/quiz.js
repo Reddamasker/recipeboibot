@@ -98,7 +98,7 @@
   window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,nearby,live=false}={}) {
     const current=document.getElementById('family-quiz');
     if(current?.open) return;
-    const timestamp=Date.parse(prices?.asOf);
+    const timestamp=typeof familyPageMode!=='undefined'&&familyPageMode==='offline'?Date.now():Date.parse(prices?.asOf);
     const E=FamilyMenuEngine.withPrices(prices??null,Number.isFinite(timestamp)?timestamp:Date.now());
     const {items,dishes,minutes}=FamilyMenuData;
     const {availability,date,region}=E.info;
@@ -171,12 +171,12 @@
       const sample=preview&&!preview.missing?money(preview.cost)+' за неделю':'Меню и список покупок';
       return `<div class="fq-sample"><div>${[0,5,11,9,10,7].map(photo).join('')}</div>
           <div><small>${label(family(),'человек','человека','человек')} · пример недели</small><strong>${sample}</strong>
-          <span>${preview&&!preview.missing?E.stores[state.store]+' · ':''}${O.schedule(state.counts)}</span></div></div>`+
+          <span>${preview&&!preview.missing?E.stores[state.store]+' · ':''}${O.schedule(state.counts)}</span></div></div>${warning(preview)}`+
         title('Где покупаете продукты?','Выберите одну или несколько сетей. Покажем стоимость там, где есть цены на всю корзину.')+
         (live?'<p class="fq-fine">Для улучшения подбора сохраняем шаги и параметры анкеты на 30 дней. <a href="/privacy.html#family-steps" target="_blank" rel="noopener noreferrer">Какие данные</a></p>':'')+
         `<div class="fq-between"><strong aria-live="polite">Выбрано ${state.shops.length} из ${E.stores.length}</strong><button type="button" class="fq-link" data-fq="all">${state.shops.length===E.stores.length?'Снять выбор':'Выбрать все'}</button></div>
         <div class="fq-stores">${E.stores.map((name,i)=>{
-          const a=availability[i], warning=!a.found?(a.stale?'Устарели':'Нет цен'):general(i)?'Общие цены':'';
+          const a=availability[i], warning=!a.found?'Нет цен':[general(i)&&'Общие цены',a.stale&&'Есть старые цены'].filter(Boolean).join(' · ');
           return tile('shop:'+i,mark(i)+`<b>${name}</b>${warning?`<small>${warning}</small>`:''}`,state.shops.includes(i));
         }).join('')}</div>
         <p class="fq-fine">${[esc(region),date].filter(Boolean).join(' · ')}${date||region?'. ':''}Цены и наличие зависят от адреса. Общие цены указаны без привязки к городу.</p>`;
@@ -251,7 +251,8 @@
             <summary>${name}${icon('down')}</summary>${allowed.map(row).join('')}</details>`:'';
         }).join('')}</div>`;
     }
-    const short=b=>!b.missing?money(b.cost):b.status==='stale'?'Цены устарели':!b.found?'Нет цен':'Неполная корзина';
+    const warning=b=>b?.staleDates?.length?'<p class="fq-fine" data-price-warning>'+esc(E.priceWarning(b))+'</p>':'';
+    const short=b=>!b.missing?(b.stale?'≈ ':'')+money(b.cost):!b.found?'Нет цен':'Неполная корзина';
     // Each store has its own budget-adjusted menu. Show the exact amount
     // that selecting that store will open, including after switching back.
     const offers=new Map();
@@ -321,7 +322,7 @@
       if(over)card+='<p class="fq-over">Выше бюджета на '+money(cart.cost-budget)+'</p>';
       return `<div data-family-result class="fq-summary">
         <section class="fq-highlight"><h2 id="fq-title" tabindex="-1">${heading}</h2>
-          <strong>${money(saving?amount:cart.cost)}</strong><p>${intro}</p></section>
+          <strong>${money(saving?amount:cart.cost)}</strong><p>${intro}</p>${warning(report)}</section>
         <section class="fq-receipt">${card}</section></div>
         <section class="fq-extras" aria-labelledby="fq-extras-heading">
           <h3 id="fq-extras-heading">Что ещё получаете в боте</h3>
@@ -360,7 +361,7 @@
       if(cart.cost>state.limit*100)note+=' Покупки на первую неделю дороже бюджета на '+money(cart.cost-state.limit*100)+'.';
       return `<div data-family-result class="fq-wall">
         <div class="fq-art">${calendar?wall.calendar:wall.shopping}${title(heading)}<p>${intro}</p></div>
-        <div class="fq-estimate"><strong>${label} <b>${value}</b></strong><p>${note}</p></div></div>`;
+        <div class="fq-estimate"><strong>${label} <b>${value}</b></strong><p>${note}</p>${warning(report)}</div></div>`;
     }
     function result(){
       if(wall&&quote)return screen(choosePrice());
@@ -382,7 +383,7 @@
               return `<option value="${j}" ${i===j?'selected':''} ${plan?'':'disabled'}>${E.stores[j]} · ${plan?short(E.basket(plan)):'Нет подходящих блюд'}</option>`;
             }).join('')}</select>${icon('down')}</label>`
           :`<div class="fq-network">${mark(i)}${E.stores[i]}</div>`}
-          <strong>${short(b)}</strong>
+          <strong>${short(b)}</strong>${warning(b)}
           <p class="${diff<0?'fq-excess':''}">${b.missing?'Цен на всю корзину пока нет. Для расчёта выберите другой магазин.':
             !b.required?'Продуктов дома хватает на все блюда.':diff<0?'Выше бюджета на '+money(-diff):
             'В пределах бюджета · останется '+money(diff)}</p>

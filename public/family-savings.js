@@ -11,11 +11,14 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
     const n=pack.size?Math.ceil(need/pack.size):Math.max(need,pack.minQty||0);
     const rate=pack.min&&n>=(pack.size?pack.min:1000*pack.min)?pack.rate:pack.cost;
     const cost=pack.size?n*rate:Math.round(n*rate/1000);
+    if(!Number.isSafeInteger(cost)||cost<=0)return null;
     return {n,qty:n*(pack.size||1),cost,store,trip,pack};
   }
   function line(row,start,early,late) {
     const first=portion(early.pack,start,early.id,0);
-    const next=portion(late.pack,row.remaining-(first?.qty||0),late.id,1);
+    const rest=row.remaining-(first?.qty||0);
+    const next=portion(late.pack,rest,late.id,1);
+    if((start>0&&!first)||(rest>0&&!next))return null;
     const purchases=[first,next].filter(Boolean);
     return {k:row.k,used:row.used,required:row.required,purchases,
       excess:purchases.reduce((s,p)=>s+p.qty,0)-row.remaining,
@@ -26,7 +29,7 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
     const state={...plan,home}, demand=engine.need(state);
     const baskets=new Map(ids.map(i=>[i,engine.basket(state,i)]));
     const base=ids[0], basket=baskets.get(base);
-    const coverage=ids.map(id=>{const b=baskets.get(id);return {id,cost:b.cost,found:b.found,required:b.required}});
+    const coverage=ids.map(id=>{const b=baskets.get(id);return {id,cost:b.cost,found:b.found,required:b.required,staleDates:b.staleDates}});
     if(basket.missing)return {missing:true,coverage,rows:basket.rows.filter(r=>r.missing)};
     const rows=basket.rows.map(r=>{
       const start=D.items[r.k].split?Math.max(0,demand[r.k][0]-r.used):r.remaining;
@@ -48,7 +51,7 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
         const mix=rows.map(({r,normal,start,at},n)=>{
           if(!r.remaining||second.rows[n].missing)return normal;
           const split=line(r,start,at(when?base:id),at(when?id:base));
-          return split.cost<normal.cost?split:normal;
+          return split && split.cost<normal.cost?split:normal;
         });
         const stores=new Set(mix.flatMap(r=>r.purchases.map(p=>p.store)));
         if(stores.size===2)pairs.push({id:base,other:id,when,rows:mix,cost:total(mix)});
@@ -57,6 +60,9 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
     const byCost=(a,b)=>a.cost-b.cost;
     const single=singles.sort(byCost)[0];
     const winner=[single,...pairs].sort(byCost)[0];
+    for(const cart of new Set([main,single,winner])){
+      cart.staleDates=engine.staleDates(cart.rows.flatMap(r=>r.purchases.map(p=>p.pack)));
+    }
     return {main,single,winner,coverage,missing:false};
   }
   function carry(previous,cart){
@@ -89,7 +95,9 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
       a=carry(a,baseline); b=carry(b,chosen);
     }
     const amount=weeks.length===4?weeks.reduce((s,w)=>s+w.delta,0):null;
-    return {weeks,amount,missing:false};
+    // Only the two actual routes enter the four-week difference.
+    const staleDates=[...new Set(weeks.flatMap(w=>[...w.baseline.staleDates,...w.chosen.staleDates]))];
+    return {weeks,amount,missing:false,staleDates};
   }
 
   function calculate(state) {
@@ -109,8 +117,8 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
         const key=row.k+'-'+p.store;
         if(!ids.has(key)){
           ids.set(key,products.length);
-          const {size,label,cost,min,rate,minQty}=p.pack;
-          products.push([row.k,p.store,{size,label,cost,min,rate,minQty}]);
+          const {size,label,cost,min,rate,minQty,age,stale}=p.pack;
+          products.push([row.k,p.store,{size,label,cost,min,rate,minQty,age,stale}]);
         }
         return [ids.get(key),p.trip,p.n,p.cost];
       }));
@@ -154,7 +162,8 @@ globalThis.FamilyReceipt = function familyReceipt(planner,payload) {
     const a=rows.reduce((n,r)=>n+r.a,0),b=rows.reduce((n,r)=>n+r.b,0);
     const stores=[...new Set(rows.flatMap(r=>r.locations).filter(Number.isInteger))];
     const required=rows.filter(r=>r.remaining>0).length;
-    return {rows,a,b,cost:a+b,original,stores,required,found:required,missing:false,status:'complete'};
+    const staleDates=E.staleDates(rows.flatMap(r=>r.packs));
+    return {rows,a,b,cost:a+b,original,stores,required,found:required,missing:false,status:'complete',staleDates};
   }
   return {initial,same,basket};
 };

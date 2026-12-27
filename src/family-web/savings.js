@@ -25,7 +25,7 @@
     state.store=id;
     state.shops=[id,...state.shops.filter(k=>k!==id&&k!==old),...(switched&&old!==id?[old]:[])];
   };
-  function render(state,result,date) {
+  function render(state,result) {
     const multi=state.shops.length>1;
     if(result.missing)return '<h3>Не хватает цен для сравнения</h3><p>Выберите другой основной магазин. В сети «'+name(state.store)+'» нет цен на часть списка.</p>';
     const {weeks,amount}=result, w=weeks[0], cart=w.chosen, base=w.baseline;
@@ -48,6 +48,7 @@
     const diff=state.limit*100-cart.cost;
     const panel=`<div class="receipt-line cap"><span>Продукты на неделю</span><span>${w.plan.counts.flat().reduce((s,n)=>s+n,0)} порц.</span></div>
       <div class="week-price">${money(cart.cost)}</div>
+      ${result.staleDates.length?`<p class="note" data-price-warning>${esc(E.priceWarning(result))}</p>`:''}
       <p class="route">${label(cart.id)}${paired?' + '+label(cart.other):''}</p>
       <p class="route-note">${explanation}</p>
       ${multi&&w.delta>0?row('Только «'+name(state.store)+'»',money(base.cost))+row('Экономия за неделю',money(w.delta),'positive'):''}
@@ -57,8 +58,8 @@
     const month=multi&&amount!==null?`<details data-month><summary>Расчёт за четыре недели</summary>
       <div class="by-week"><span>Неделя</span><span>${name(state.store)}</span><span>По плану</span><span>Разница</span>
       ${weeks.map((x,i)=>'<span>'+(i+1)+'</span><span>'+money(x.baseline.cost)+'</span><span>'+money(x.chosen.cost)+'</span><b>'+money(x.delta)+'</b>').join('')}</div>
-      <p>Меню меняется каждую неделю. Учитываем остатки продуктов, которые можно хранить. Для всех недель используем цены на ${esc(date)}.</p></details>`:'';
-    const compare=multi?`<details><summary>Цены по магазинам за неделю</summary>${w.coverage.map(c=>row(label(c.id),c.cost===null?c.found+' из '+c.required+' цен':money(c.cost))).join('')}
+      <p>Меню меняется каждую неделю. Учитываем остатки продуктов, которые можно хранить. Для всех недель используем последние известные цены.</p></details>`:'';
+    const compare=multi?`<details><summary>Цены по магазинам за неделю</summary>${w.coverage.map(c=>row(label(c.id),c.cost===null?c.found+' из '+c.required+' цен':(c.staleDates.length?'≈ ':'')+money(c.cost))+(c.cost!==null&&c.staleDates.length?'<small>Устаревшие цены от '+esc(c.staleDates.join(', '))+'</small>':'')).join('')}
       ${paired?'<hr>'+row(title(cart),money(cart.cost),'positive'):''}
       <p>Сравниваем покупки для одинаковых блюд и порций. В одной сети может быть дешевле купить весь список.</p></details>`:'';
     const drivers=cart.rows.map((r,i)=>({name:D.items[r.k].name,delta:base.rows[i].cost-r.cost})).filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta);
@@ -91,7 +92,7 @@
     if(refresh)plans=S.planWeeks(state);
     const report=S.compare(plans,state.home,state.shops);
     $('#shops').innerHTML=controls(state,'inline');
-    $('#result').innerHTML=render(state,report,S.engine.info.date);
+    $('#result').innerHTML=render(state,report);
     $('#context').textContent='Пример на троих · '+FamilyOptions.schedule(state.counts)+' · Бюджет на неделю '+money(state.limit*100);
     if(edited||report.missing)return;
     const first=report.weeks[0];
@@ -101,6 +102,11 @@
     $('#ex-both').textContent=money(first.chosen.cost);
     $('#ex-gain').textContent=money(first.delta);
     $('#ex-month').textContent='≈ '+money(Math.round(report.amount/100)*100);
+    // Keep the installed landing shell compatible during a rolling update.
+    $('#ex-warning')?.remove?.();
+    const warning=E.priceWarning(report);
+    if(warning)$('#ex-month').parentElement?.insertAdjacentHTML('afterend',
+      '<p class="fine" id="ex-warning" data-price-warning>'+esc(warning)+'</p>');
     $('#sample').hidden=false;
   }
   function adjust(id,primary,fromHero=false){

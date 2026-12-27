@@ -6,7 +6,7 @@ import seed from './menu-offers-20261220.json' with {type:'json'};
 import { setTimeout as wait } from 'node:timers/promises';
 import { publicCatalogClient } from './family-vkusvill.js';
 import { moscowDate } from './family-price-parser.js';
-import { readOfferPage } from './family-prices.js';
+import { priceDay, readOfferPage } from './family-prices.js';
 import '../public/family-menu-data.js';
 import '../public/menu-products.js';
 const {supplemental,normalize}=globalThis.MenuProducts;
@@ -84,21 +84,38 @@ export async function collectMarket({open=publicCatalogClient,read=readOfferPage
   return rows;
 }
 
-let offers=seed;
+// A failed or partial refresh must not replace a confirmed pack with an
+// undated value, even when reloading the separate personal-menu cache.
+export function mergeMenuOffers(previous, incoming, now=Date.now()){
+  const today=priceDay(moscowDate(now)), result={9:{},11:{}};
+  for(const rows of [previous,incoming])for(const shop of [9,11]){
+    for(const [key,p] of Object.entries(rows?.[shop]||{})){
+      const date=priceDay(p?.age);
+      if(!Object.hasOwn(supplemental,key)||!Number.isFinite(date)||date>today||
+          typeof p.label!=='string'||typeof p.u!=='string')continue;
+      const pack=packFor(key,{name:p.label,cost:p.cost,url:p.u,unit:p.size===0?'кг':'шт'},shop,p.age);
+      const old=result[shop][key];
+      if(pack && pack.size===p.size && (!old||priceDay(old.age)<=date))result[shop][key]=pack;
+    }
+  }
+  return result;
+}
+let offers=mergeMenuOffers(null,seed);
 export function withMenuOffers(feed){
   if(!feed)return feed;
-  return {...feed,stores:feed.stores.map((s,i)=>offers[i]?{...s,items:{...s.items,...offers[i]}}:s)};
+  const merged=mergeMenuOffers(offers,{9:feed.stores[9]?.items,11:feed.stores[11]?.items});
+  return {...feed,stores:feed.stores.map((s,i)=>merged[i]?{...s,items:{...s.items,...merged[i]}}:s)};
 }
 export function scheduleMenuOffers(database,log){
   const file=path.join(path.dirname(database),'menu-offers.json');
   async function tick(){
     try{
       const cached=await fs.readFile(file,'utf8').then(JSON.parse).catch(()=>null);
-      if(cached?.rows?.[9]&&cached.rows[11])offers=cached.rows;
+      if(cached?.rows)offers=mergeMenuOffers(offers,cached.rows);
       if(cached?.day!==moscowDate()){
         const rows=await collectMarket();
         if(Object.values(rows).some(group=>Object.keys(group).length)){
-          for(const shop of [9,11])offers[shop]={...offers[shop],...rows[shop]};
+          offers=mergeMenuOffers(offers,rows);
           await fs.writeFile(file+'.tmp',JSON.stringify({day:moscowDate(),rows:offers}),{mode:0o600});
           await fs.rename(file+'.tmp',file);
         }

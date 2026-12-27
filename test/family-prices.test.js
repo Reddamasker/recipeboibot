@@ -44,15 +44,36 @@ test('history and comparison rows keep their own date, city, currency, pack and 
   assert.equal(moscowDate(Date.parse('2026-12-17T21:00:00Z')),'18.12.2026');
 });
 
-test('stale prices never enter totals, a failed refresh cannot redate an old item', async () => {
+test('a failed refresh preserves the last valid price and date without inventing missing prices', async () => {
   const [item] = parseComparison(table(loose),'p',url);
   const old = buildPrices([item],null,now);
   const next = buildPrices([{...item,age:'17.12.2026',cost:3},{...item,age:'31.02.2026'},{...item,age:'31.12.2027'}],old,now+8*86400000);
   assert.equal(next.stores[0].items.p.age,'18.12.2026');
   const engine=globalThis.FamilyMenuEngine.withPrices(next,now+8*86400000);
-  assert.equal(engine.info.availability[0].status,'stale');
+  assert.equal(engine.info.availability[0].status,'partial');
+  assert.equal(engine.info.availability[0].stale,1);
+  const oldOnly=engine.basket(engine.fresh(),0,{p:[1000,0]});
+  assert.equal(oldOnly.cost,item.cost);
+  assert.deepEqual(oldOnly.staleDates,['18.12.2026']);
   assert.equal(engine.basket(engine.fresh()).missing,true);
   await assert.rejects(readOfferPage('https://localhost/private'),/Unsupported/);
+});
+
+test('a later valid observation replaces a price, invalid observations cannot overwrite it or manufacture dates',()=>{
+  const [p]=parseComparison(table(loose),'p',url),later=now+8*86400000;
+  const first=buildPrices([p],null,now);
+  const second=buildPrices([{...p,cost:6499,age:'26.12.2026'}],first,later);
+  assert.equal(second.stores[0].items.p.cost,6499);
+  for(const invalid of [{age:null},{age:''},{age:'31.02.2026'},{age:'27.12.2026'},{u:''},{size:-1},{cost:0},{cost:1.5},{cost:null}]){
+    const row={...p,age:'26.12.2026',...invalid};
+    assert.deepEqual(buildPrices([row],second,later).stores[0].items,second.stores[0].items);
+    const bad=structuredClone(second);
+    bad.stores[0].items.p=row;
+    const e=FamilyMenuEngine.withPrices(bad,later);
+    const b=e.basket(e.fresh(),0,{p:[1000,0]});
+    assert.equal(b.cost,null);
+    assert.deepEqual(b.staleDates,[]);
+  }
 });
 
 test('read-only public catalog checks the exact SKU and keeps regional uncertainty in the feed', async()=>{
@@ -92,5 +113,9 @@ test('atomic refresh keeps a usable file on total failure and never uses offline
   assert.ok(Object.keys(data.stores[0].items).every(k=>globalThis.FamilyMenuData.items[k].extra || ['h','l'].includes(k)));
   await assert.rejects(refreshFamilyPrices(database,async()=>'',0),/No family/);
   assert.deepEqual(await readFamilyPrices(database),data);
+  await assert.rejects(refreshFamilyPrices(database,async u=>u===url?table(pack).replace('18.12.2026','31.02.2026'):'',0),/No family/);
+  assert.deepEqual(await readFamilyPrices(database),data);
+  await refreshFamilyPrices(database,async u=>u===url?table(loose).replace('18.12.2026',moscowDate()):'',0);
+  assert.deepEqual((await readFamilyPrices(database)).stores[12].items.p,data.stores[12].items.p);
   assert.deepEqual(await readdir(dir),['family-menu-prices.json']);
 });

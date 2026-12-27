@@ -76,18 +76,18 @@ export async function collectPrices(read = readOfferPage, now = Date.now(), paus
   return {offers:[...gathered,...special,...general], total, failed, special:special.length};
 }
 
-const day = value => {
+export const priceDay = value => {
   if (typeof value !== 'string' || !/^\d\d\.\d\d\.\d{4}$/.test(value)) return NaN;
   const iso = value.split('.').reverse().join('-'), t = Date.parse(iso);
   return Number.isFinite(t) && new Date(t).toISOString().startsWith(iso) ? t : NaN;
 };
 export function buildPrices(rows, previous, now = Date.now()) {
-  const today = day(moscowDate(now));
+  const today = priceDay(moscowDate(now));
   const result = {asOf:new Date(now).toISOString(),region:'Москва',stores:stores.map(name=>({name,items:{}}))};
   // Keep the last dated observation across failures. The engine marks items older
   // than seven Moscow calendar days as stale, irrespective of snapshot time.
   function consider({shop,k,size,cost,label,age,u,minQty}, old=false) {
-    const date = day(age);
+    const date = priceDay(age);
     if (!Number.isInteger(shop) || !stores[shop] || !Object.hasOwn(products,k) ||
         !Number.isSafeInteger(size) || size<0 || size>10000 || (!size && !soldByWeight.has(k)) ||
         !Number.isSafeInteger(cost) || cost<=0 || cost>10000000 || !allowed(u) ||
@@ -95,11 +95,11 @@ export function buildPrices(rows, previous, now = Date.now()) {
         (minQty!==undefined && (!Number.isSafeInteger(minQty) || minQty<1 || minQty>100000))) return;
     const items = result.stores[shop].items;
     const current = items[k];
-    if (current && (date<day(current.age) || date===day(current.age) &&
+    if (current && (date<priceDay(current.age) || date===priceDay(current.age) &&
       (old || cost/(size||1000)>=current.cost/(current.size||1000)))) return;
     items[k] = {size,cost,label,age,u,...(shop===9 && new URL(u).host==='vkusvill.ru' ? {general:true} : {}),...(minQty ? {minQty} : {})};
   }
-  for (const row of rows) consider(row);
+  for (const row of rows) if (row) consider(row);
   if (previous?.region==='Москва') {
     for (const [shop,store] of result.stores.entries()) {
       const prev = previous.stores?.[shop];
@@ -115,13 +115,14 @@ export function buildPrices(rows, previous, now = Date.now()) {
 // or overwrite newer offers. The next daily refresh uses the regular sources.
 export function withExtraPrices(snapshot, now=Date.now()) {
   if (snapshot?.region!=='Москва' || snapshot.stores?.length!==stores.length) return snapshot;
-  const today=day(moscowDate(now));
-  const available=buildPrices([...extraOffers,...fishOffers].filter(row=>today-day(row.age)<=7*86400000),null,now);
+  const available=buildPrices([...extraOffers,...fishOffers],null,now);
+  const validated=buildPrices([],snapshot,now);
   return {...snapshot,stores:snapshot.stores.map((store,i)=>{
     if (store?.name!==stores[i] || !store.items) return store;
     const items={...store.items};
     for (const [k,offer] of Object.entries(available.stores[i].items)) {
-      if (!items[k] || day(items[k].age)<day(offer.age)) items[k]=offer;
+      const prior=validated.stores[i].items[k];
+      if (!prior || priceDay(prior.age)<priceDay(offer.age)) items[k]=offer;
     }
     return {...store,items};
   })};
@@ -138,10 +139,21 @@ export async function readFamilyPrices(database) {
 export async function refreshFamilyPrices(database, read = readOfferPage, pause = 500) {
   const {offers,total,failed,special} = await collectPrices(read,Date.now(),pause);
   if (!offers.length) throw new Error('No family prices collected');
-  const snapshot = buildPrices(offers,await readFamilyPrices(database));
+  const now=Date.now();
+  const valid=buildPrices(offers,null,now);
+  if (!valid.stores.some(s=>Object.keys(s.items).length)) throw new Error('No family prices validated');
   const target = file(database), tmp = target+'.'+randomUUID()+'.tmp';
+  const readCurrent=()=>readFile(target,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e;return null;});
+  const original=await readCurrent();
+  const previous=original===null?null:JSON.parse(original);
+  if(original!==null && (previous?.region!=='Москва' || previous.stores?.length!==stores.length ||
+      stores.some((name,i)=>previous.stores[i]?.name!==name || !previous.stores[i].items)))
+    throw Error('Cannot safely merge the previous family prices');
+  const snapshot = buildPrices(offers,withExtraPrices(previous,now),now);
   try {
     await writeFile(tmp,JSON.stringify(snapshot),{flag:'wx',mode:0o600});
+    const current=await readCurrent();
+    if (current!==original) throw Error('Family prices changed during refresh');
     await rename(tmp,target);
   } finally { await rm(tmp,{force:true}); }
   return {total,failed,special,offers:offers.length,items:snapshot.stores.map(s=>Object.keys(s.items).length)};

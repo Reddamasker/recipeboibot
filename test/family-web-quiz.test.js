@@ -333,6 +333,24 @@ test('existing monthly and weekly assignments survive the transition to blocks a
     assert.doesNotMatch(second.body.innerHTML,/<details|Вернитесь|вернитесь|пример из меню/);
   }
 });
+test('an outdated Samokat quote remains actionable on the test and both live screens',async()=>{
+  const now=Date.parse('2026-12-26T00:00:00+03:00');
+  const data={...withExtraPrices(prices,now),asOf:new Date(now).toISOString()};
+  for(const variant of ['test','shopping','calendar']){
+    const q=form({prices:data,initialShop:12,live:variant!=='test'},true,{
+      familyPageMode:variant==='test'?'test':'live',familyPaywall:{shopping:'BASKET',calendar:'WEEK'},
+      localStorage:{getItem:()=>JSON.stringify({variant,expires:Date.now()+60000})}
+    });
+    q.next(7);
+    assert.ok(q.body.innerHTML.includes('Итог ориентировочный. Есть устаревшие цены от 18.12.2026'));
+    assert.equal(q.events.filter(x=>x==='calculated').length,1);
+    q.consent.checked=true;q.click('pay');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(q.orders.length,1);
+    assert.equal(q.orders[0].quote[0][1],540900);
+  }
+});
+
 test('test site always shows Shopping, keeps sandbox wording and ignores any stored A/B choice',async()=>{
   const data={...withExtraPrices(prices,Date.parse(prices.asOf)),maxAvailable:true};
   let reads=0;

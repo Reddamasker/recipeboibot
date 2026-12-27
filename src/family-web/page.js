@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
-  const D=FamilyMenuData, E=FamilyMenuEngine.withPrices(snapshot,Date.parse(snapshot.asOf)), state=E.fresh();
+  const D=FamilyMenuData, E=FamilyMenuEngine.withPrices(snapshot), state=E.fresh();
   const names=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
   const rub=n=>Number.isSafeInteger(n)?(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽':'—';
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -28,7 +28,7 @@
     $('#split').textContent=b.missing?(alternatives.length?'Полный расчёт доступен для магазинов '+alternatives.map(name=>'«'+name+'»').join(', ')+'.':'Не хватает цен. Проверьте другой набор блюд в анкете.'):
       `Сейчас ${rub(b.a)} · К пятнице ${rub(b.b)}`;
     $('#region').textContent=(shop===9?'Общие цены «ВкусВилла». Город и наличие не подтверждены.':
-      shop===12?'«Самокат», Москва, Театральная площадь, 1.':'Москва.')+' Расчёт на 18.12.2026, без доставки и домашних запасов.';
+      shop===12?'«Самокат», Москва, Театральная площадь, 1.':'Москва.')+' Расчёт на 18.12.2026, без доставки и домашних запасов. '+E.priceWarning(b);
     $('#dishes').innerHTML=state.plan[day].map((id,i)=>`<button type="button" class="dish" data-dish="${id}">
       <img src="${pictures[id]}" alt=""><span><small>${E.menus[i]} · ${D.minutes[id]} мин</small><b>${D.dishes[id][0]}</b></span>
       <strong>${rub(costs?.[i])}</strong>${icon('chevron')}</button>`).join('');

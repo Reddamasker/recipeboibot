@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {packFor,searchMarket,lookupMarket,withMenuOffers} from '../src/menu-market.js';
+import {packFor,searchMarket,lookupMarket,withMenuOffers,mergeMenuOffers} from '../src/menu-market.js';
 import '../public/family-menu-engine.js';
 import '../public/week-recipes.js';
 const date=Date.parse('2026-12-20T12:00:00Z');
@@ -74,12 +74,24 @@ test('additional products use one pack calculation, missing costs stay unknown a
   assert.ok(partial.partial>0);assert.equal(partial.unknown[0].text,'30 г');
   assert.equal(x.generate({...one(),excluded:['m'],allowIncomplete:true},0).picks['0-1'],'');
 });
-test('public market offers reject blends, stale prices and untrusted links and handle empty results',async()=>{
+test('public market offers retain dated packs and reject blends and untrusted links',async()=>{
   const product={name:'Фарш из говядины и свинины, 360 г',unit:'шт',cost:31800,url:'https://vkusvill.ru/goods/meat-1/'};
   assert.equal(packFor('mince',product,9,'20.12.2026'),undefined);
   assert.equal(packFor('cream20',{...product,name:'Сливки 10%, 200 мл'},9,'20.12.2026'),undefined);
   assert.equal(packFor('cream20',{...product,name:'Сливки 20%, 200 мл',url:'https://evil.test/goods/test/'},9,'20.12.2026'),undefined);
-  assert.equal(FamilyMenuEngine.withPrices(prices,date+9*86400000,0,MenuProducts.catalog).offer(9,'cream20').issue,'stale');
+  const now=date+9*86400000;
+  const late=FamilyMenuEngine.withPrices(prices,now,0,MenuProducts.catalog);
+  const old=late.offer(9,'cream20');
+  assert.equal(old.issue,null);
+  assert.equal(old.stale,true);
+  const cream=prices.stores[9].items.cream20, cached={9:{cream20:cream}};
+  const merge=change=>mergeMenuOffers(cached,{9:{cream20:{...cream,...change}}},now)[9].cream20;
+  for(const bad of [{cost:0},{age:null},{age:'30.12.2026'},{age:'01.01.2010',cost:2},{u:'https://example.test/'}])
+    assert.deepEqual(merge(bad),cream);
+  assert.equal(merge({age:'29.12.2026',cost:4599}).cost,4599);
+  const b=late.basket(late.fresh(),9,{cream20:[cream.size,0]});
+  assert.equal(b.cost,cream.cost);
+  assert.deepEqual(b.staleDates,[cream.age]);
   const rpc=async(method,params)=>{
     assert.equal(method,'tools/call');assert.deepEqual(params.arguments,{q:'Пармезан',limit:10});
     return {content:[{text:JSON.stringify({ok:true,data:{meta:{personalized:false},items:[]}})}]};

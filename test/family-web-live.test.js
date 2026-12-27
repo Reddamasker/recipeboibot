@@ -18,7 +18,7 @@ Object.assign(process.env,{
   ROBOKASSA_PASSWORD1:'test-only-p1',ROBOKASSA_PASSWORD2:'test-only-p2',
   ROBOKASSA_HASH_ALGORITHM:'md5',ROBOKASSA_TEST:'false',PAYMENT_TAX:'none',YANDEX_METRIKA_COUNTER_ID:'114158743'
 });
-const {familySiteRoute}=await import('../src/family-site.js');
+const {familySiteRoute,validatedFamilyMenu}=await import('../src/family-site.js');
 const {db}=await import('../src/db.js');
 const {moscowDate}=await import('../src/family-price-parser.js');
 test.after(()=>{db.close();rmSync(directory,{recursive:true,force:true});});
@@ -27,6 +27,59 @@ feed.asOf=new Date().toISOString();
 for(const store of feed.stores)for(const item of Object.values(store.items))item.age=moscowDate();
 writeFileSync(path.join(directory,'family-menu-prices.json'),JSON.stringify(feed));
 writeFileSync(path.join(directory,'family-sales.ready'),'isolated');
+
+test('26 December Moscow: original Samokat data, single and split orders match server down to kopecks',async()=>{
+  const now=Date.parse('2026-12-26T00:00:00+03:00');
+  const {withExtraPrices}=await import('../src/family-prices.js');
+  const raw=withExtraPrices(snapshot,now);
+  const catalog={...raw,asOf:new Date(now).toISOString()};
+  const S=FamilySavings(catalog,now), E=S.engine;
+  const items=Object.values(snapshot.stores[12].items);
+  assert.equal(items.length,21);
+  assert.ok(items.every(p=>p.age==='18.12.2026'&&p.u.startsWith('https://samokat.ru/')));
+  const before=FamilyMenuEngine.withPrices(raw,now-1).basket(E.fresh(),12);
+  const after=E.basket(E.fresh(),12);
+  assert.deepEqual([before.cost,before.stale,after.cost,after.found,after.stale],[711300,0,711300,21,21]);
+  assert.deepEqual(after.staleDates,['18.12.2026']);
+  for(const shops of [[12],[12,6]]){
+    const report=S.calculate({...E.fresh(),store:12,shops}), quote=S.quote(report);
+    const order={adults:2,kids:1,comparison:1,state:{...report.weeks[0].plan,shops},quote,basketCost:quote[0][1]};
+    assert.equal(order.basketCost,shops.length===1?540900:405500);
+    assert.equal(report.amount,shops.length===1?0:579100);
+    const approved=validatedFamilyMenu(order,raw,now);
+    assert.deepEqual(approved.bundle,S.pack(report));
+    assert.deepEqual(approved.bundle.weeks.map(w=>w.list.reduce((s,p)=>s+p[3],0)),quote.map(q=>q[1]));
+    assert.throws(()=>validatedFamilyMenu({...order,basketCost:order.basketCost+1},raw,now),{status:400});
+    const receipt=FamilyReceipt(FamilySavings(null,now+30*86400000),JSON.parse(JSON.stringify(approved)));
+    assert.equal(receipt.basket(receipt.initial(0),0).cost,order.basketCost);
+    assert.deepEqual(receipt.basket(receipt.initial(0),0).staleDates,['18.12.2026']);
+  }
+  const ordinary=FamilyMenuEngine.withPrices(catalog,now);
+  const state=ordinary.generate({...ordinary.fresh(),store:12,shops:[12]});
+  const body={adults:2,kids:1,state,basketCost:ordinary.basket(state).cost};
+  assert.deepEqual(validatedFamilyMenu(body,raw,now).state.plan,state.plan);
+  const bad=structuredClone(raw);
+  bad.stores[12].items={};
+  assert.throws(()=>validatedFamilyMenu(body,bad,now),{status:400});
+});
+
+test('Lavka on 27 December: use the 20 confirmed base prices, never price the missing item at zero',async()=>{
+  const now=Date.parse('2026-12-27T10:00:00+03:00');
+  const {withExtraPrices}=await import('../src/family-prices.js');
+  const raw=withExtraPrices(snapshot,now);
+  const S=FamilySavings({...raw,asOf:new Date(now).toISOString()},now), E=S.engine;
+  const store=E.stores.indexOf('Яндекс Лавка'), shops=[store];
+  assert.deepEqual(E.info.availability[store],{
+    required:21,found:20,stale:20,staleDates:['18.12.2026'],status:'partial',missing:true
+  });
+  assert.equal(E.basket(E.fresh(),store,{f:[100,0]}).cost,null);
+  const report=S.calculate({...E.fresh(),store,shops}), quote=S.quote(report);
+  assert.equal(quote.length,4);
+  assert.ok(quote.every(q=>q[1]>0));
+  assert.ok(report.weeks.every(w=>w.winner.staleDates.includes('18.12.2026')));
+  const order={adults:2,kids:1,comparison:1,state:{...report.weeks[0].plan,shops},quote,basketCost:quote[0][1]};
+  assert.deepEqual(validatedFamilyMenu(order,raw,now).bundle,S.pack(report));
+});
 
 async function route(pathname,body,headers={}){
   const req={method:body?'POST':'GET',headers:{host,origin,'content-type':'application/json',...headers}};

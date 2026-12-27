@@ -29,7 +29,7 @@ test('both Mini Apps ship the family planner in the existing menu, before the wo
 });
 
 // Drive the shipped event handlers without a platform token or a DOM dependency.
-function ui({ platform='telegram', id=12, storage=new Map(), prices, access, unified }={}) {
+function ui({ platform='telegram', id=12, storage=new Map(), prices, access, unified, now }={}) {
   const events=[], handlers={}, controls={}, back={};
   const empty = {focus(){},scrollIntoView(){},closest(){return this;},setAttribute(){}};
   const main={
@@ -40,6 +40,7 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
   const ctx=vm.createContext({
     document:{addEventListener(){},removeEventListener(){}},
     scrollTo(){}, scrollY:0, URL,
+    ...(now?{Date:class extends Date {static now(){return now;}}}:{}),
     RecipePlatform:{sdk:{BackButton:{
       show(){back.visible=true;},hide(){back.visible=false;},
       onClick(fn){back.fn=fn;},offClick(fn){assert.equal(back.fn,fn);back.fn=null;}
@@ -60,6 +61,28 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
   const input=(props)=>handlers.input({target:{dataset:{},checkValidity:()=>true,...props}});
   return {main,events,click,advance,input,back,destroy,controls,storage,read};
 }
+
+test('Telegram and MAX allow an estimate and checkout with all 21 Samokat prices older than seven days',()=>{
+  const now=Date.parse('2026-12-26T00:00:00+03:00');
+  const prices=JSON.parse(fs.readFileSync(new URL('../src/family-web/moscow-20261218.json',import.meta.url)));
+  let quote;
+  for(const platform of ['telegram','max']){
+    const unified={page:'setup',canPlan:false,priceRub:200,week:Date.UTC(2026,11,28),count:0,
+      drawn(){},share(){},day:()=>'',extra:()=>'',estimate:{},testQuote:true};
+    const a=ui({platform,prices,now,unified});
+    for(const i of [0,1,12])a.click('shop',{i:String(i)});
+    a.advance(7);
+    assert.ok(a.main.innerHTML.includes('Итог ориентировочный. Есть устаревшие цены от 18.12.2026'));
+    assert.ok(a.main.innerHTML.includes('data-fm="pay"'));
+    const order=unified.estimate.purchase;
+    assert.equal(order.state.store,12);
+    assert.equal(order.basketCost,540900);
+    assert.equal(order.quote.length,4);
+    assert.equal(JSON.stringify(order.quote),quote??=JSON.stringify(order.quote));
+    assert.deepEqual(a.events.slice(-2),[['estimate','visible'],['offer','visible']]);
+    a.destroy();
+  }
+});
 
 test('both calendars calculate four weeks inside the app, before a purchase, keeping personal entries intact',async()=>{
   const {moscowDate}=await import('../src/family-price-parser.js');
@@ -180,7 +203,7 @@ test('general catalog prices are marked before selection and in the week, budget
   a.destroy();
 });
 
-test('shopping details keep product, price and warnings without item-level links or dates', () => {
+test('shopping warns with the actual outdated date without links or dates for fresh items', () => {
   const age=new Date().toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
   const prices={asOf:new Date().toISOString(),region:'Москва',stores:[]};
   const pack={label:'Хлопья 400 г',size:400,cost:2699,u:'https://shop.example/oats',age};
@@ -200,7 +223,7 @@ test('shopping details keep product, price and warnings without item-level links
   assert.doesNotMatch(details.join(''),/\d\d\.\d\d\.\d{4}/);
   assert.doesNotMatch(a.main.innerHTML,/shop\.example|href=/);
   assert.match(a.main.innerHTML,/Неизвестна фасовка/);
-  assert.match(a.main.innerHTML,/Цена устарела/);
+  assert.match(a.main.innerHTML,/Цена устарела · 01\.01\.2000/);
   assert.doesNotMatch(a.main.innerHTML,/javascript:|5ka\.ru|perekrestok\.ru/);
   a.destroy();
 });

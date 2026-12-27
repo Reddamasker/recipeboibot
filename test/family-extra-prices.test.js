@@ -56,19 +56,29 @@ test('extra offers are actual priced SKUs or Moscow comparison rows with no synt
   assert.equal(parseComparison(uncertain,'pepper',offers[0].u).length,0);
 });
 
-test('dated supplements preserve the control week, prefer refreshed prices and expire independently',()=>{
+test('dated supplements preserve the control week, prefer refreshed prices and stay usable after seven days',()=>{
   const copy=structuredClone(control);
   const feed=withExtraPrices(copy,now);
   assert.deepEqual(copy,control);
   assert.equal(feed.asOf,control.asOf);
   assert.equal(withExtraPrices(null,now),null);
   assert.deepEqual(withExtraPrices(copy,now-3*day),copy);
-  assert.deepEqual(withExtraPrices(copy,now+9*day),copy);
+  const late=withExtraPrices(copy,now+9*day);
+  assert.deepEqual(late.stores[6].items.cheese,feed.stores[6].items.cheese);
+  const e=engine.withPrices(late,now+9*day);
+  for(const row of offers){
+    const value=e.offer(row.shop,row.k);
+    assert.ok(!value.issue && value.stale && value.pack.cost>0,row.k);
+  }
+  for(const cost of [0,null,'19000']){
+    copy.stores[6].items.cheese={...feed.stores[6].items.cheese,age:'19.12.2026',cost};
+    assert.deepEqual(withExtraPrices(copy,now+day).stores[6].items.cheese,feed.stores[6].items.cheese);
+  }
   const fresh={...feed.stores[6].items.cheese,age:'19.12.2026',cost:19900};
   copy.stores[6].items.cheese=fresh;
   assert.deepEqual(withExtraPrices(copy,now+day).stores[6].items.cheese,fresh);
   const expanded=engine.withPrices(feed,now), before=engine.withPrices(control,now);
-  assert.deepEqual(expanded.info.availability.map(row=>row.found),[21,21,21,16,13,9,21,21,21,21,11,20,21]);
+  assert.deepEqual(expanded.info.availability.map(row=>row.found),[21,21,21,16,15,9,21,21,21,21,14,20,21]);
   assert.equal(expanded.basket(expanded.fresh(),0).cost,502488);
   assert.equal(expanded.basket(expanded.fresh(),2).cost,549962);
   for(const i of expanded.stores.keys()){

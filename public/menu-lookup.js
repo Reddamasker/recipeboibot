@@ -37,13 +37,13 @@
           const item=engine.offer(shop,k);
           if(!item||item.issue)continue;
           const pack=item.pack,measure=pack.size?pack.size+' '+P.catalog[k].unit:'кг';
-          found.push(product(pack.u,pack.label,pack.cost,D.stores[shop]+' · '+measure+' · '+pack.age+(shop===9?' · общая цена':'')));
+          found.push(product(pack.u,pack.label,pack.cost,D.stores[shop]+' · '+measure+' · '+(pack.stale?'Цена устарела · ':'')+pack.age+(shop===9?' · общая цена':'')));
         }
         if(found.length)hits.push(...found);
         else if(shops.includes(shop))gaps.push(D.stores[shop]);
       }
       local.innerHTML=`<h3>Цены из каталогов</h3><p>${hits.length?'Сначала выбранные магазины. Цена за упаковку или килограмм.':prices?'В наших данных нет точной цены. Это не означает, что товара нет в продаже.':'Не удалось загрузить цены.'}</p>
-        ${gaps.length&&hits.length?`<p>Нет свежей цены · ${esc(gaps.join(', '))}</p>`:''}${hits.join('')}`;
+        ${gaps.length&&hits.length?`<p>Нет цены · ${esc(gaps.join(', '))}</p>`:''}${hits.join('')}`;
     }
     input.oninput=refresh;
     submit.onclick=async()=>{
