@@ -1,0 +1,49 @@
+name: Night release control (no deployment)
+on:
+  push:
+    branches: [codex/server-night-approval]
+    paths: ['ops/night/**', '.github/workflows/night-control.yml']
+permissions: {}
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Fetch the public control and the pinned runner without credentials
+        run: |
+          set -eu
+          git init -q
+          git remote add origin https://github.com/Reddamasker/recipeboibot.git
+          git fetch --no-tags origin "$GITHUB_SHA" refs/pull/8/head:refs/remotes/origin/pr8
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse origin/pr8)" = 5a88faa9e8b15ad9a7cedc9ad667299528f2f6c9
+          git worktree add --detach "$RUNNER_TEMP/fixture" origin/pr8
+      - name: Verify the two runners and validate the calendars
+        run: |
+          set -eu
+          python3 -B ops/night/test_night.py
+          python3 -B ops/night/test_automatic.py
+          systemd-analyze calendar '*-*-* *:00/5:00 Europe/Moscow'
+          bash -n ops/night/provision.sh
+          node --check ops/night/bootstrap.mjs
+      - name: Run the offline suite and build the control image without production access
+        run: |
+          set -eu
+          docker build --iidfile "$RUNNER_TEMP/image" - < ops/night/verify.Dockerfile
+          cd ops/night
+          python3 -B - <<'PY'
+          import os, pathlib, automatic as p
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          repo = root/'fixture'
+          p.CONFIG = root
+          p.ENV.update(HOME=str(root))
+          base = '19e0782d9ca2c8f9e18cb7cef1507e9ae71c2b46'
+          p.verify_history(repo,p.PR8,base,True,[p.a.BLOCKED]*3,p.pinned_inputs(p.HERE,'HEAD'))
+          # A standalone checkout is necessary for the read-only Docker mount.
+          import subprocess
+          subprocess.run(['git','clone','--local','--no-hardlinks',str(repo),str(root/'standalone')],check=True)
+          source=root/'standalone'
+          p.git(source,'checkout','--detach',p.PR8)
+          result=p.prepare_build(source,root,p.PR8,True)
+          print('PR #8',p.PR8,result['passed'],'tests',result['checksum'],result['expectedSource'],result['candidate'])
+          PY

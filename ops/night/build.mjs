@@ -1,0 +1,24 @@
+// Run only in the isolated build container. No credentials or host service access.
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [revision,archive]=process.argv.slice(2);
+const load=name=>import(pathToFileURL(resolve('scripts',name)));
+const {assertRevision,checkReleaseInputs,archiveSourceHash,checkInventory,sourceHash}=await load('release-bundle.js');
+assertRevision(revision);
+const expected=checkReleaseInputs(revision);
+const tar=process.platform==='win32'?resolve(process.env.SystemRoot,'System32','tar.exe'):'tar';
+const paths=execFileSync(tar,['-tzf',archive],{encoding:'utf8',maxBuffer:8*1024*1024}).trimEnd().split(/\r?\n/);
+checkInventory(paths);
+assert.deepEqual(paths.filter(p=>!p.endsWith('/')).sort(), expected.sort());
+const expectedSource=archiveSourceHash(archive);
+assert.equal(expectedSource,sourceHash());
+const checksum=createHash('sha256').update(readFileSync(archive)).digest('hex');
+const {presentation}=await load('deploy-family-landing.mjs');
+const pages={};
+for(const mode of ['test','live']) pages[mode]={mode,revision,apply:false,rollback:false,...presentation(mode)};
+assertRevision(revision);
+process.stdout.write(JSON.stringify({expectedSource,checksum,pages}));
