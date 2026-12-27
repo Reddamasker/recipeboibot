@@ -29,7 +29,7 @@ test('both Mini Apps ship the family planner in the existing menu, before the wo
 });
 
 // Drive the shipped event handlers without a platform token or a DOM dependency.
-function ui({ platform='telegram', id=12, storage=new Map(), prices, access, unified, now }={}) {
+function ui({ platform='telegram', id=12, storage=new Map(), prices, access, unified, now, scrollTo=()=>{} }={}) {
   const events=[], handlers={}, controls={}, back={};
   const empty = {focus(){},scrollIntoView(){},closest(){return this;},setAttribute(){}};
   const main={
@@ -39,7 +39,7 @@ function ui({ platform='telegram', id=12, storage=new Map(), prices, access, uni
   };
   const ctx=vm.createContext({
     document:{addEventListener(){},removeEventListener(){}},
-    scrollTo(){}, scrollY:0, URL,
+    scrollTo, scrollY:0, URL,
     ...(now?{Date:class extends Date {static now(){return now;}}}:{}),
     RecipePlatform:{sdk:{BackButton:{
       show(){back.visible=true;},hide(){back.visible=false;},
@@ -123,6 +123,21 @@ test('both calendars calculate four weeks inside the app, before a purchase, kee
     c.advance(7);assert.match(c.main.innerHTML,/Обновить цены/);
     assert.doesNotMatch(c.main.innerHTML,/data-fm="pay"|Рассчитать на сайте/);
     assert.deepEqual(c.events.at(-1),['estimate','error']);c.destroy();
+  }
+});
+
+test('only entering groceries resets scroll, including after a workspace refresh in Telegram and MAX',()=>{
+  for(const platform of ['telegram','max']){
+    const unified={page:'groceries',week:Date.UTC(2026,11,28),count:1,drawn(){},share(){},
+      extra:()=>'<p>Свои покупки</p>',day:()=>''};
+    let position=1800;
+    const scrollTo=(_,y)=>{position=y;};
+    for(const opening of [false,true]){
+      const app=ui({platform,unified:{...unified,opening},scrollTo});
+      assert.equal(app.main.dataset.page,'groceries');
+      assert.equal(position,opening?0:1800);
+      app.destroy();
+    }
   }
 });
 

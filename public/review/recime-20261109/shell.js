@@ -98,12 +98,24 @@
     return '';
   }
   function workspaceStarted(){if(!ui.workspace&&!ui.workspaceLoading&&!ui.workspaceError)void ensureWorkspace().catch(()=>{});observeWorkspace();}
+  function applyGroceryCheck(itemId){
+    // Saving is asynchronous. Keep the current viewport, including any scrolling
+    // or navigation that happened after the tap.
+    if(ui.section!=='groceries'||!root.classList.contains('review-shell'))return true;
+    const item=ui.workspace.groceries.items.find(row=>row.id===itemId);
+    if(!item||!GroceriesReference.updateCheck(root,item))return false;
+    // The embedded list can have its own quantities for mixed recipe sources.
+    const extra=ui.menuExtras?.items.find(row=>row.id===itemId);
+    if(extra)extra.checked=item.checked;
+    return true;
+  }
   async function mutate(flow,fields){
     if(ui.saving)throw new Error('Дождись завершения предыдущего действия.');
     if(ui.uncertain&&ui.uncertain.id!==flow.id)throw new Error('Сначала повтори неподтверждённое сохранение.');
     if(!ui.workspace)await ensureWorkspace();
     if(!flow.payload)flow.payload={operationId:flow.id,expectedVersion:ui.workspace.version,action:flow.action,...fields};
     if(flow.started===null){flow.started=performance.now();flow.startedWall=Date.now();actionEvent(flow,'started');}
+    let redraw=true;
     ui.saving=true;root.setAttribute('aria-busy','true');
     try{
       let result;
@@ -117,19 +129,21 @@
         // Repeat the exact operation, including its idempotency key and workspace version.
         result=await workspaceRequest(flow.payload);
       }
+      const singleCheck=flow.action==='groceries.setChecked'&&!ui.uncertain&&!ui.workspaceError&&!result.operation?.replayed;
       applyWorkspace(result);ui.uncertain=null;flow.done=true;
+      if(singleCheck&&ui.workspace===result)redraw=!applyGroceryCheck(flow.payload.itemId);
       if(flow.action==='collections.archiveRecipe'){
         const id=flow.payload.recipeId;
         state.recipes=state.recipes.filter(recipe=>recipe.id!==id);
         if(new URLSearchParams(location.search).get('recipe')===id)closeDetailRoute();
       }
-      redrawWorkspace();requestAnimationFrame(()=>actionEvent(flow,'success'));return result;
+      requestAnimationFrame(()=>actionEvent(flow,'success'));return result;
     }catch(error){
       actionEvent(flow,error.cancelled?'cancelled':'error');
       if(error.uncertain){ui.uncertain=flow;error.message='Связь прервалась. Сохранение могло пройти. Нажми «Повторить сохранение», чтобы получить результат без дубля.';}
       else {flow.payload=null;flow.failed=true;if(error.status===409){flow.conflict=true;await ensureWorkspace(true).catch(()=>{});error.message=error.code==='PLAN_SLOT_OCCUPIED'?'В одном из выбранных дней уже появилось блюдо. Закрой форму и составь план заново по обновлённым данным.':'Данные изменились на другом устройстве. Мы загрузили свежую версию. Закрой форму и открой её заново, чтобы проверить изменения.';}}
-      redrawWorkspace();throw error;
-    }finally{ui.saving=false;root.setAttribute('aria-busy','false');redrawWorkspace();}
+      throw error;
+    }finally{ui.saving=false;root.setAttribute('aria-busy','false');if(redraw)redrawWorkspace();}
   }
   async function canEdit(){
     if(ui.saving){toast('Сохраняем изменения…');return false;}

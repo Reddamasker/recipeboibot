@@ -7,6 +7,39 @@ vm.runInNewContext(fs.readFileSync(new URL('../public/review/recime-20261109/gro
 const {categorize,groupItems,formatAmount,render}=context.window.GroceriesReference;
 const plain=value=>JSON.parse(JSON.stringify(value));
 
+test('checking and unchecking a separate grocery preserves the live list, scroll, and shared quantities',async()=>{
+  const shell=fs.readFileSync(new URL('../public/review/recime-20261109/shell.js',import.meta.url),'utf8');
+  const code=shell.slice(shell.indexOf('  function applyWorkspace('),shell.indexOf('  async function canEdit('))+
+    shell.slice(shell.indexOf('  function groceryShareText('),shell.indexOf('  async function shareGroceries('));
+  const item={id:'rice',name:'Рис',quantity:500,unit:'г',checked:true};
+  const extra={...item,quantity:200},ui={section:'groceries',workspace:{version:1,groceries:{items:[item]}},
+    menuExtras:{items:[extra],sources:[]},grocerySort:'name'};
+  const attrs={},icon={},events=[];
+  const row={classList:{toggle:(name,on)=>{attrs[name]=on;}}};
+  const button={dataset:{itemId:item.id},closest:()=>row,querySelector:()=>icon,setAttribute:(k,v)=>{attrs[k]=v;}};
+  let scroll=3200,resolve;
+  const h={ui,GroceriesReference:context.window.GroceriesReference,oneMenu:()=>true,performance,
+    root:{classList:{contains:()=>true},setAttribute(){},querySelectorAll:()=>[button]},
+    groceries(){scroll=0;},recipesPage(){},planner(){},discover(){},
+    actionEvent:(_,result)=>events.push(result),requestAnimationFrame:cb=>cb(),
+    workspaceRequest:()=>new Promise(done=>{resolve=done;})};
+  vm.runInNewContext(code,h);
+  for(const checked of [false,true]){
+    const flow={id:'flow',action:'groceries.setChecked',started:null};
+    const pending=h.mutate(flow,{itemId:item.id,checked});
+    const position=scroll+=150; // The shopper kept scrolling during the request.
+    resolve({version:ui.workspace.version+1,groceries:{items:[{...item,checked}]}});
+    await pending;
+    assert.equal(scroll,position);
+    assert.equal(attrs['aria-checked'],String(checked));
+    assert.equal(attrs['aria-label'],checked?'Снять отметку: Рис':'Отметить купленным: Рис');
+    assert.equal(attrs['is-checked'],checked);
+    assert.equal(Boolean(icon.innerHTML),checked);
+    assert.equal(h.groceryShareText(),'Список покупок\n\nРис — 200 г'+(checked?' (куплено)':''));
+  }
+  assert.deepEqual(events,['started','success','started','success']);
+});
+
 test('sharing and copying groceries produce readable lines with the checked status', async () => {
   const shell = fs.readFileSync(new URL('../public/review/recime-20261109/shell.js', import.meta.url), 'utf8');
   const code = shell.slice(shell.indexOf('  const oneMenu='), shell.indexOf('  function calendar(')) +

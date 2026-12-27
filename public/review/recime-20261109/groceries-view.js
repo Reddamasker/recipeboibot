@@ -66,9 +66,20 @@
     const details = [status,Number.isSafeInteger(source.excludedCount)&&source.excludedCount>0?'Исключено продуктов: '+source.excludedCount:''].filter(Boolean).join('. ');
     return `<article class="gv-source-card"><button type="button" class="gv-source-open" data-review="shopping-source" data-source-id="${esc(source.id)}" aria-label="${esc(title)}${details?'. '+esc(details):''}">${image?`<img class="gv-source-image" src="${esc(image)}" alt="" loading="lazy" draggable="false">`:`<span class="gv-source-image gv-source-placeholder">${icon('recipe')}</span>`}<span class="gv-source-text"><strong>${esc(title)}</strong>${status?`<small>${esc(status)}</small>`:''}</span></button><button type="button" class="gv-source-remove" data-review="shopping-remove-source" data-source-id="${esc(source.id)}" aria-label="Убрать продукты рецепта: ${esc(title)}">${icon('close')}</button></article>`;
   }
+  const checkLabel = item => (item.checked ? 'Снять отметку: ' : 'Отметить купленным: ') + (item.name ?? '');
+  function updateCheck(root,item) {
+    const button = [...root.querySelectorAll('[data-review="check-item"]')].find(el => el.dataset.itemId === item.id);
+    if (!button) return false;
+    const checked = item.checked === true;
+    button.closest('.gv-item').classList.toggle('is-checked',checked);
+    button.setAttribute('aria-checked',String(checked));
+    button.setAttribute('aria-label',checkLabel(item));
+    button.querySelector('span').innerHTML = checked ? icon('check') : '';
+    return true;
+  }
   function itemRow(item) {
     const checked = item.checked === true, name = String(item.name ?? '');
-    return `<article class="gv-item${checked?' is-checked':''}" data-item-id="${esc(item.id)}"><button type="button" class="gv-item-details" data-review="item-actions" data-item-id="${esc(item.id)}" aria-label="${item.manual?'Изменить продукт: ':'Действия с продуктом: '}${esc(name)}"><span class="gv-item-name">${esc(name)}</span><span class="gv-item-amount">${esc(formatAmount(item))}</span>${item.comment?`<span class="gv-item-comment">${esc(item.comment)}</span>`:''}</button><button type="button" class="gv-check" role="checkbox" aria-checked="${checked}" aria-label="${checked?'Снять отметку: ':'Отметить купленным: '}${esc(name)}" data-review="check-item" data-item-id="${esc(item.id)}"><span>${checked?icon('check'):''}</span></button></article>`;
+    return `<article class="gv-item${checked?' is-checked':''}" data-item-id="${esc(item.id)}"><button type="button" class="gv-item-details" data-review="item-actions" data-item-id="${esc(item.id)}" aria-label="${item.manual?'Изменить продукт: ':'Действия с продуктом: '}${esc(name)}"><span class="gv-item-name">${esc(name)}</span><span class="gv-item-amount">${esc(formatAmount(item))}</span>${item.comment?`<span class="gv-item-comment">${esc(item.comment)}</span>`:''}</button><button type="button" class="gv-check" role="checkbox" aria-checked="${checked}" aria-label="${esc(checkLabel(item))}" data-review="check-item" data-item-id="${esc(item.id)}"><span>${checked?icon('check'):''}</span></button></article>`;
   }
   function render({items = [],sources = [],loading = false,noticeHtml = '',recipesCollapsed = false,sortMode = 'aisle', embedded = false} = {}) {
     const groups = groupItems(items,sources,sortMode), sortLabel = {aisle:'Категории',name:'По названию',recipe:'По рецептам'}[sortMode] || 'Категории';
@@ -78,5 +89,5 @@
     return `<section class="gv-view"><header class="gv-header"><h1>Список покупок</h1><div class="gv-header-actions"><button type="button" class="gv-round" data-review="shopping-share" aria-label="Поделиться списком" ${loading||!items.length?'disabled':''}>${icon('share')}</button><button type="button" class="gv-round" data-review="shopping-more" aria-label="Ещё действия" aria-haspopup="dialog">${icon('more')}</button></div></header>${rail}<div class="gv-toolbar"><p>${loading&&!items.length?'Загружаем…':items.length+' '+plural(items.length)}</p><button type="button" class="gv-sort" data-review="shopping-sort" aria-haspopup="dialog" ${loading?'disabled':''}>${icon('sort')}<span>${sortLabel}</span></button></div>${noticeHtml?`<div class="gv-notice">${noticeHtml}</div>`:''}<main class="gv-panel" aria-busy="${Boolean(loading)}">${content}</main>${!items.length&&!loading?'<img class="gv-empty-arrow" src="/review/recime-20261109/arrow.svg" alt="">':''}<button type="button" class="gv-add" data-review="shopping-add" aria-label="Добавить продукт" ${loading?'disabled':''}>${icon('plus')}</button></section>`;
   }
   // State changes belong to the shell's existing delegated action handler.
-  window.GroceriesReference = Object.freeze({render,categorize,groupItems,formatAmount,categories});
+  window.GroceriesReference = Object.freeze({render,updateCheck,categorize,groupItems,formatAmount,categories});
 })();
