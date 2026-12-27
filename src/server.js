@@ -6,6 +6,8 @@ import { getFamilyAccess, familyMaxAvailable, claimMaxFamilyOrder, getMaxFamilyO
 import { familyBridgePath, maxMenuPrices, receiveFamilyBridge } from './family-max-bridge.js';
 import { hasMaxFamilyAccess, resolveMaxFamily, startMaxPurchase, pendingMaxPurchase } from './max-family-access.js';
 import { familySiteRoute, createMenuPurchase, menuPaymentFrame, validateMenuSettings } from './family-site.js';
+import {verifiedMailOrigin,deliveryEvent,mailSettings} from './family-mail-provider.js';
+import {markMailEvent} from './family-mail.js';
 import { samokatMetadata, samokatPath } from './samokat-client.js';
 import { generatedCatalog, getSearchOffer } from './db.js';
 import { ownerSurveyReport } from './owner-survey.js';
@@ -886,6 +888,14 @@ async function handleRequest(request, response) {
       else if(request.method==='POST'&&url.pathname==='/api/family-menu/steps')rateLimit('family-steps:'+clientIp(request),90);
       else if(request.method==='POST'&&url.pathname==='/api/family-menu/price-assignment')rateLimit('family-price:'+clientIp(request),30);
       else rateLimit(`${robokassaResult ? 'payment' : dishPhoto ? 'dish-photo' : 'ip'}:${clientIp(request)}`, robokassaResult || dishPhoto ? 600 : 90);
+      if(url.pathname==='/api/family-menu/mail-delivery'){
+        const settings=familyCheckoutMode()==='live'&&mailSettings();
+        if(!settings?.hook||request.headers.host!=='dishfinder.ru'||request.method!=='POST')return json(response,404,{ok:false});
+        const event=deliveryEvent(await bodyText(request,65536),request.headers,settings.hook);
+        if(!event)return json(response,401,{ok:false});
+        const ok=markMailEvent(db,event);
+        return json(response,ok?200:503,{ok});
+      }
       if (url.pathname.startsWith('/family-menu') || url.pathname.startsWith('/api/family-menu/')) {
         if (await familySiteRoute(request,response,url,{json,bodyJson,limit:()=>rateLimit('family-checkout:'+clientIp(request),10)})) return;
       }
@@ -1243,12 +1253,12 @@ async function handleRequest(request, response) {
           else {
             const params = Object.fromEntries(new URLSearchParams(body));
             const destination = callbackDestination(params, config);
-            acknowledgement = destination ? await relayRobokassaResult(destination, body, params) : processRobokassaResult(params);
+            acknowledgement = destination ? await relayRobokassaResult(destination, body, params) : processRobokassaResult(params,new Date(),verifiedMailOrigin(request));
           }
         } else {
           const params = Object.fromEntries(url.searchParams);
           const destination = callbackDestination(params, config);
-          acknowledgement = destination ? await relayRobokassaResult(destination, url.searchParams.toString(), params) : processRobokassaResult(params);
+          acknowledgement = destination ? await relayRobokassaResult(destination, url.searchParams.toString(), params) : processRobokassaResult(params,new Date(),verifiedMailOrigin(request));
         }
         securityHeaders(response);
         response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });

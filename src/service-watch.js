@@ -35,6 +35,11 @@ export function serviceIssues({telegram,max,orders,ready,routes},now=Date.now(),
     if(orders.unavailable!==false)issues.push('Данные о показе оплаченного меню неполные');
     if(Number.isSafeInteger(orders.missingLink)&&orders.missingLink>0)
       purchase('Прошло 10 минут после оплаты, ссылка на меню не сформирована. Проверьте заказ и статус возврата',orders.missingKeys,orders.missingLink);
+    if(orders.mail?.stale)issues.push('Остановлена проверка отправки ссылок на почту');
+    if(orders.mail?.blocked>0)
+      purchase('Нет подтверждения доставки письма с доступом к меню. Проверьте заказ',orders.mail.keys,orders.mail.blocked);
+    if(orders.mail?.unclaimed>0)
+      purchase('Прошло 10 минут после приёма письма в Resend. Меню ещё не активировано, доставка неизвестна',orders.mail.unclaimedKeys,orders.mail.unclaimed);
     if(orders.urgent)issues.push('Ошибка выдачи оплаченного меню, нужен разбор');
     if(orders.due)purchase('Проверьте заказы без подтверждения открытия меню в отчёте после оплаты',orders.dueKeys,orders.due);
   }

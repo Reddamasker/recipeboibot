@@ -3,6 +3,7 @@ import { scheduleMenuOffers } from './menu-market.js';
 import { scheduleFamilyPrices } from './family-prices.js';
 import { familyCheckoutMode } from './family-checkout.js';
 import {startFulfillment} from './family-fulfillment.js';
+import {startFamilyMail} from './family-mail.js';
 import {exchangeFulfillment} from './family-fulfillment-max.js';
 import { processQueuedImport, deliverQueuedImport } from './telegram.js';
 import { assertConfig, config } from './config.js';
@@ -43,6 +44,7 @@ const importWorker=startImportWorker(processQueuedImport,deliverQueuedImport);
 const stopVideoNutrition = startVideoNutritionWorker();
 const server = createServer();
 const stopFulfillment=familyCheckoutMode()==='live'?startFulfillment(db,exchangeFulfillment,log):null;
+const stopMail=familyCheckoutMode()==='live'?startFamilyMail(db,log):null;
 startNewUserInterviews();
 const maxWorker = config.botPlatform === 'max' ? startMaxWorker(handleChatUpdate, { botId: maxBotId, onError: detail => log('warn', 'max_update_failed', detail) }) : null;
 server.listen(config.port, '0.0.0.0', () => {
@@ -77,7 +79,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   stopTrialReminderScheduler();
   stopTrialWelcomeScheduler(); stopDirectScheduler(); stopFeedbackScheduler(); stopBillingScheduler(); stopNotificationScheduler();
   const deadline = setTimeout(() => process.exit(1), 80000); deadline.unref();
-  await Promise.all([stopFulfillment?.(),stopResearch(), stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([stopMail?.(),stopFulfillment?.(),stopResearch(), stopTelegramPolling(), importWorker.stop(), maxWorker?.stop(), new Promise(resolve => server.close(resolve))]);
   stopImportFailureCleanup();
   clearTimeout(deadline); process.exit(0);
 });

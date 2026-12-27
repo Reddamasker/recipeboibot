@@ -15,6 +15,8 @@ import { setupFamilyAttribution, linkFamilyVisit } from './family-web/attributio
 import {recordPriceOrder} from './family-price-experiment.js';
 import { setupFamilyLinks, recordOrderEdition } from './family-link-stats.js';
 import { recordFamilyBasket } from './family-details.js';
+import {setupFamilyMail,enrollMail,recordMailPayment,mailJobForCode,checkedMailRecovery} from './family-mail.js';
+import {currentSettlement} from './family-mail-provider.js';
 
 // All three databases use a single merchant. Preserve every existing test
 // invoice in [900B, 1T) and reserve a separate, lower range for live orders.
@@ -76,6 +78,7 @@ if (enabled) {
 }
 
 if (live) {
+  setupFamilyMail(db);
   setupFamilyAttribution(db);
   setupFamilyLinks(db);
 }
@@ -125,7 +128,7 @@ function publicState(row, at) {
 }
 
 // The route validates the planner's full schema before passing in a normalized payload.
-export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub, botOwner, paywallConsent=false} = {}, at = new Date()) {
+export function createFamilyCheckout({payload, consent, checkoutKey, platform='telegram', adVisit, orderClick, measurement, edition, basketCost, priceReceipt, offerRub, botOwner, paywallConsent=false, mailFallback=false} = {}, at = new Date()) {
   const mode = familyCheckoutMode();
   if (!mode) throw error('Семейная оплата недоступна', 503);
   if (!['telegram','max'].includes(platform)) throw error('Проверьте мессенджер');
@@ -159,6 +162,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
       db.prepare(`INSERT INTO family_web_orders
         (inv_id,id,mode,browser_hash,payload_json,amount_kopeks,consent_version,consent_text,created_at)
         VALUES(?,?,?,?,?,?,?,?,?)`).run(invId,id,mode,hash,data,PRICE,botOwner?'family-bot-'+mode+'-20261221-v1':
+          live&&mailFallback?'family-live-mail-20261227-v1':
           paywallConsent?(live?'family-live-20261222-v5':'family-test-20261222-v4'):live?'family-live-20261221-v4':'family-test-20261221-v3',
           botOwner ? (live?'Принимаю условия доступа и публичную оферту. 200 ₽ за 30 дней, без автопродления. Доступ в этом аккаунте.':
             'Тестовая оплата в этом аккаунте. 200 ₽ за 30 дней, без списания и автопродления.') :
@@ -173,6 +177,7 @@ export function createFamilyCheckout({payload, consent, checkoutKey, platform='t
         else db.prepare('UPDATE family_web_orders SET user_id=? WHERE id=?').run(botOwner.id,id);
       }
       if (live && !botOwner) {
+        if(mailFallback)enrollMail(db,id);
         try { recordPriceOrder(db,id,priceReceipt,at); }
         catch { console.warn('family_price_metric_failed'); }
         try { recordFamilyBasket(db,id,basketCost,at); }
@@ -225,13 +230,20 @@ function markPaid(invId, mode, evidence, at, amount) {
 }
 
 // Called by billing.js only after its ResultURL password or JWS certificate check.
-export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws}, at = new Date()) {
+export function confirmSignedFamilyPayment({invId,amount,signatureHash,contour,jws,payerMail}, at = new Date()) {
   const mode=familyCheckoutMode();
   if ((mode !== 'test' && mode !== 'live') || !Number.isSafeInteger(amount) ||
       !Number.isSafeInteger(invId) || invId < invoiceFloor || invId >= invoiceCeiling ||
       (jws !== true && contour !== (live ? 'production' : 'test')) ||
       !/^[0-9a-f]{64}$/.test(signatureHash)) throw error('Неверное подтверждение семейной оплаты');
-  transaction(() => markPaid(invId, mode, signatureHash, at, amount));
+  transaction(()=>{
+    markPaid(invId, mode, signatureHash, at, amount);
+    if(live){
+      // The payment always wins. A broken mail queue must not roll it back.
+      try{recordMailPayment(db,invId,jws?null:payerMail,+at);}
+      catch{console.warn('family_mail_callback_failed');}
+    }
+  });
   return 'OK'+invId;
 }
 
@@ -263,6 +275,24 @@ export function prepareFamilyRecovery({orderKey,ownerApproved,verifiedPayer,paym
     return {code,until};
   });
 }
+export async function redeemFamilyMail(code,checkoutKey,check=currentSettlement){
+  const unavailable=()=>error('Ссылка недоступна. Обратитесь в поддержку',404);
+  if(!live)throw unavailable();
+  const next=browserHash(checkoutKey);
+  const job=mailJobForCode(db,code);
+  if(!job||job.redeemed_at&&job.browser_hash!==next)throw unavailable();
+  const state=await check(job.inv_id);
+  if(state==='unknown')throw error('Не удалось проверить платёж. Повторите попытку',503);
+  if(state!=='success')throw unavailable();
+  return transaction(()=>{
+    const at=new Date();
+    const id=checkedMailRecovery(db,code,next,at);
+    if(!id)throw unavailable();
+    recordDeliveryStep(db,fulfillmentKey(id),'restored',at.toISOString());
+    return {id};
+  });
+}
+
 export function recoverFamilyOrder(code,checkoutKey,at=new Date()){
   const unavailable=()=>error('Проверьте код восстановления или обратитесь в поддержку',404);
   if(!live||typeof code!=='string'||!/^[A-Za-z0-9_-]{24}$/.test(code))throw unavailable();

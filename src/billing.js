@@ -379,10 +379,10 @@ export function paymentReturnDocument(kind, orderId) {
 
 const parameter = (params, name) => params[name] ?? params[name.toLowerCase()] ?? params[name.toUpperCase()];
 
-function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, opKey, contour, jws = false }, at = new Date()) {
+function confirmRobokassaPayment({ outSum, invId, signatureHash, paymentMethod, opKey, contour, jws = false, payerMail }, at = new Date()) {
   assertInvoiceNamespace(invId);
   if (config.botPlatform === 'telegram' && invId >= LIVE_FAMILY_INVOICE_FLOOR) {
-    return confirmSignedFamilyPayment({invId, amount: parseAmount(outSum), signatureHash, contour, jws}, at);
+    return confirmSignedFamilyPayment({invId, amount: parseAmount(outSum), signatureHash, contour, jws, payerMail}, at);
   }
   const order = db.prepare('SELECT * FROM payment_orders WHERE inv_id=?').get(invId);
   if (!order || parseAmount(outSum) !== order.amount_kopeks) throw error('Заказ или сумма не совпадают', 400);
@@ -434,7 +434,7 @@ function grantPaidPeriod(current, timestamp, at) {
   }
 }
 
-export function processRobokassaResult(params, at = new Date()) {
+export function processRobokassaResult(params, at = new Date(), trustedAddress = false) {
   if (!config.robokassaConfigured) throw error('Оплата не настроена', 404);
   const outSum = String(parameter(params, 'OutSum') || '');
   const invId = Number(parameter(params, 'InvId'));
@@ -451,6 +451,8 @@ export function processRobokassaResult(params, at = new Date()) {
     invId,
     contour,
     signatureHash: createHash('sha256').update(received.toLowerCase()).digest('hex'),
+    payerMail:trustedAddress===true&&Object.keys(params).filter(k=>k.toLowerCase()==='email').length===1
+      ? (parameter(params,'EMail')??params.Email):null,
     paymentMethod: parameter(params, 'PaymentMethod'),
     opKey: parameter(params, 'OpKey')
   }, at);

@@ -5,7 +5,7 @@ import {familyPriceRub} from './family-order-pricing.js';
 import {assignFamilyPrice} from './family-price-experiment.js';
 import {config} from './config.js';
 import {readFamilyPrices} from './family-prices.js';
-import {recoverFamilyOrder,recordFamilyRedirect,createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
+import {redeemFamilyMail,recoverFamilyOrder,recordFamilyRedirect,createFamilyCheckout,familyCheckoutMode,familyCheckoutStatus,familyMaxAvailable,familyWebOrigin,verifyFamilyWidgetOrder} from './family-checkout.js';
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
@@ -16,6 +16,8 @@ import {familyWidgetScript,recordFamilyWidget} from './family-widget.js';
 import {db} from './db.js';
 import {rateLimit} from './rate-limit.js';
 import {supportAction} from './support-events.js';
+import {mailReady} from './family-mail.js';
+import {mailPage} from './family-mail-page.js';
 import '../public/family-menu-data.js';
 import '../public/family-menu-engine.js';
 import '../public/family-savings.js';
@@ -67,7 +69,7 @@ export function validatedFamilyMenu(body,prices,now=Date.now()) {
 }
 
 const endpoint='/api/family-menu/';
-const validMethods=new Set(['catalog','events','price-assignment','checkout','status','support','recovery','redirect','attribution','steps','widget','widget-event','widget.js']);
+const validMethods=new Set(['catalog','events','price-assignment','checkout','status','support','recovery','mail-access','redirect','attribution','steps','widget','widget-event','widget.js']);
 let cached,frame;
 function page(html) {
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
@@ -104,6 +106,7 @@ export const familyTerms=live=>`<!doctype html><html lang="ru"><meta charset="ut
 <p>${live?'Разовый платёж 200 ₽':'Разовый тестовый платёж 200 ₽'} открывает семейное меню, рецепты, замены блюд и список покупок на 30 дней с подтверждения оплаты для одной семьи в одном аккаунте выбранного мессенджера. ${live?'Автопродления нет.':'Автопродления и реального списания нет.'} Продукты и доставка оплачиваются отдельно в магазине. В стоимость входят импорт рецептов из соцсетей по доступным ссылкам, подбор блюд по продуктам и личная книга рецептов с поиском. Дополнительная подписка для них не нужна.</p>
 <p>Прогноз зависит от наличия и цен по адресу. Перед покупкой проверьте чек, состав товаров и рецепты. Исключения в анкете не гарантируют отсутствие аллергенов.</p>
 <p>Для переноса меню сохраняются параметры подбора. При заказе в мини-приложении доступ откроется в том же аккаунте. При заказе на сайте после подтверждения оплаты откроется выбранный мессенджер. Запустите бота в нужном аккаунте. Не пересылайте ссылку. Доступ закрепится за первым открывшим её аккаунтом в выбранном мессенджере. Ссылка действует 15 минут. Получить новую можно в той же вкладке.</p>
+${live?'<p>Если на экране оплаты указана отправка на почту, проверьте адрес в кассе. Если через 3 минуты после подтверждения оплаты доступ ещё не активирован, отправим через Resend письмо со ссылкой для восстановления. Она действует 24 часа или до активации. Если письма нет, проверьте папку «Спам» и напишите в поддержку.</p>':''}
 ${live?'<p>Услугу оказывает ИП Спасский Никита Алексеевич на условиях <a href="/offer.html">публичной оферты</a>. Если не удалось получить меню или вы хотите отказаться от услуги, напишите на <a href="mailto:support@dishfinder.ru">support@dishfinder.ru</a>. Укажите дату и номер платежа из чека. Не отправляйте реквизиты карты или ссылку на меню.</p>':''}
 <p><a href="/privacy.html">Конфиденциальность</a> · <a href="/family-menu/">Вернуться на сайт</a></p></html>`;
 
@@ -147,7 +150,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const path=url.pathname;
   const measure=path==='/family-menu/measure-v1';
   const isolated=measure||path==='/family-menu/metrics-frame';
-  const site=isolated||['/family-menu','/family-menu/','/family-menu/terms'].includes(path);
+  const site=isolated||['/family-menu','/family-menu/','/family-menu/terms','/family-menu/access'].includes(path);
   const api=path.startsWith(endpoint)&&path.slice(endpoint.length);
   if(!site&&!validMethods.has(api))return false;
   const reply=(status,data)=>{json(res,status,data);return true;};
@@ -169,7 +172,10 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   const ads=mode==='live'&&config.yandexMetrikaCounterId===familyCounter;
   if(site){
     if(!['GET','HEAD'].includes(req.method))return reply(405,{error:'Метод не поддерживается'});
-    if(isolated) {
+    if(path==='/family-menu/access'){
+      if(mode!=='live'||url.search)return reply(404,{error:'Не найдено'});
+      sendPage(req,res,page(mailPage));
+    }else if(isolated) {
       if(!ads||url.search)return reply(404,{error:'Не найдено'});
       frame??=page((await import('./family-web/build.mjs')).counterFrame());
       sendPage(req,res,frame,measure?'measure':'frame');
@@ -187,14 +193,18 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='catalog'&&req.method==='GET'){
     const prices=await readFamilyPrices(config.databasePath);
     // This date is the observation clock for freshness, each quote keeps its own date.
-    return prices?reply(200,{...prices,maxAvailable:maxReady(),asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
+    return prices?reply(200,{...prices,maxAvailable:maxReady(),mailFallback:mode==='live'&&mailReady(db),asOf:new Date().toISOString()}):reply(503,{error:'Цены временно недоступны'});
   }
   if(req.method!=='POST')return reply(405,{error:'Метод не поддерживается'});
   if(req.headers.origin!==origin.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return reply(403,{error:'Откройте страницу семейного меню'});
-  if(api==='checkout'||api==='recovery')limit();
+  if(api==='checkout'||api==='recovery'||api==='mail-access')limit();
   const data=await bodyJson(req,api==='checkout'?9400:api==='support'?12800:api==='steps'?4096:1024);
   if(!object(data))return reply(400,{error:'Некорректный запрос'});
+  if(api==='mail-access'){
+    if(mode!=='live'||Object.keys(data).some(k=>!['checkoutKey','code'].includes(k)))return reply(404,{error:'Недоступно'});
+    return reply(200,await redeemFamilyMail(data.code,data.checkoutKey));
+  }
   if(api==='recovery'){
     if(mode!=='live'||Object.keys(data).some(k=>!['checkoutKey','code'].includes(k)))return reply(404,{error:'Недоступно'});
     return reply(200,recoverFamilyOrder(data.code,data.checkoutKey));
@@ -279,9 +289,12 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if((mode==='live')!==(data.checkoutMode==='live'))bad('Обновите страницу для проверки условий доступа');
   if(data.offerRub!==familyPriceRub)bad('Цена изменилась. Обновите страницу для проверки условий доступа.');
   if(data.consent!==true)bad('Подтвердите условия доступа');
+  if(data.mailFallback===true&&(mode!=='live'||!mailReady(db)))
+    return reply(503,{error:'Почта временно недоступна. Обновите страницу для проверки условий доступа.'});
   const payload=validatedFamilyMenu(data,await readFamilyPrices(config.databasePath));
   if(data.platform==='max'&&!maxReady())return reply(503,{error:'Выдача в MAX временно недоступна'});
   return reply(200,createFamilyCheckout({payload,consent:true,offerRub:data.offerRub,checkoutKey:data.checkoutKey,platform:data.platform,basketCost:data.basketCost,
+    mailFallback:mode==='live'&&data.mailFallback===true,
     paywallConsent:(mode==='live'||mode==='test')&&data.comparison===1&&data.consentVersion==='paywall-v1',
     priceReceipt:mode==='live'&&data.comparison===1?data.priceReceipt:undefined,
     measurement:ads?data.measurement:undefined,adVisit:ads?data.adVisit:undefined,orderClick:ads?data.orderClick:undefined,edition:mode==='live'?data.edition:undefined}));

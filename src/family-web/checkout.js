@@ -313,7 +313,7 @@
           if(live)try{edition=window.familyLinkEdition?.();orderClick=window.familyOrderSource?.();measurement=window.familyFunnel?.client();}catch{}
           stage='checkout_network';
           const order=await request(base+'checkout',{...data,offerRub:200,basketCost,checkoutKey:key,
-            ...(live?{checkoutMode:'live',orderClick,edition,measurement,priceReceipt}:{})});
+            ...(live?{checkoutMode:'live',orderClick,edition,measurement,priceReceipt,...(prices.mailFallback===true?{mailFallback:true}:{})}:{})});
           stage='checkout_invalid';
           if(!validOrder(order,order?.id)||order.priceRub!==200||(order.platform||'telegram')!==data.platform)throw Error('Неверный заказ');
           detail('created');
@@ -395,7 +395,7 @@
         if(generation===run)$('#pay-title').textContent='Код не принят. Проверьте код и соединение';
       }
     };
-    panel(recoveryLabel,'Если вкладка заказа потеряна, напишите в поддержку с адреса, указанного при оплате. После проверки получите одноразовый код. Не сообщайте данные карты, пароли и банковские коды. Повторно платить не нужно.',
+    panel(recoveryLabel,'Если при оплате была указана отправка на почту, проверьте входящие и папку «Спам». Если письма нет, напишите в поддержку с адреса, указанного при оплате. После проверки получите одноразовый код. Не сообщайте данные карты, пароли и банковские коды. Повторно платить не нужно.',
       [['Открыть заказ',submit],['Как связаться с поддержкой',()=>location.assign('/help')],back],true);
     $('#pay-actions').prepend(field);
   }

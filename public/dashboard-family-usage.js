@@ -69,6 +69,17 @@
         d.restoredAt?'Восстановление '+time(d.restoredAt):null,
         d.chatAt?'Мессенджер принял ответ '+time(d.chatAt):d.chatFailedAt?'Ошибка отправки '+time(d.chatFailedAt):'Отправка ответа не подтверждена'
       ].filter(Boolean).join(' · '),'panel-note'));
+      if(d.mail){
+        const m=d.mail;
+        const state={waiting:'ожидает отправки',sending:'проверяем отправку',accepted:'передано в Resend',
+          delivered:'принято почтовым сервером',failed:'ошибка',cancelled:'отправка отменена',redeemed:'ссылка использована'};
+        box.append(el('p',['Письмо с доступом — '+(state[m.state]||'нет данных'),
+          m.acceptedAt&&!m.receipts?'доставка неизвестна':null,
+          m.attempts?'проверок '+m.attempts:null,m.firstAttempt?'первая отправка '+time(m.firstAttempt):null,
+          m.acceptedAt?'принято к отправке '+time(m.acceptedAt):null,m.deliveredAt?'доставка '+time(m.deliveredAt):null,
+          m.failedAt?'сбой '+time(m.failedAt):null,m.redeemedAt?'восстановление '+time(m.redeemedAt):null
+        ].filter(Boolean).join(' · '),m.state==='failed'?'usage-error':'panel-note'));
+      }
       box.append(el('p',states[d.state]+(d.requestedAt?' · запрос '+time(d.requestedAt):'')+
         (d.visibleAt?' · показ '+time(d.visibleAt):'')+(d.dueAt?' · ручная проверка с '+time(d.dueAt):''),
         ['error','unavailable'].includes(d.state)?'usage-error':'panel-note'));

@@ -276,14 +276,47 @@ function pendingCards(db,w,now){
 export function fulfillmentCases(db,{now=Date.now(),limit=50,offset=0}={}){
   return pendingCards(db,worker(db),now).slice(offset,offset+Math.min(250,limit));
 }
+function hasMail(db){
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='family_access_mail'").get();
+}
+function mailEvidence(db,id){
+  const row=db.prepare(`SELECT state,attempts,first_attempt,accepted_at,delivered_at,failed_at,redeemed_at,receipts
+    FROM family_access_mail WHERE order_id=?`).get(id);
+  if(!row)return null;
+  const time=n=>n?stamp(n):null;
+  return {state:row.state,attempts:row.attempts,receipts:!!row.receipts,firstAttempt:time(row.first_attempt),
+    acceptedAt:time(row.accepted_at),deliveredAt:time(row.delivered_at),
+    failedAt:time(row.failed_at),redeemedAt:time(row.redeemed_at)};
+}
+// Independent of the fulfillment scan. An unhealthy mail worker must be visible
+// even if no browser returned to ask for a messenger link.
+export function mailHealth(db,now=Date.now(),privateAlerts=false){
+  if(!hasMail(db))return null;
+  const worker=db.prepare('SELECT * FROM family_mail_health WHERE singleton=1').get();
+  const unresolved=db.prepare(`SELECT j.order_id,j.state,j.receipts FROM family_access_mail j
+    JOIN family_web_orders o ON o.id=j.order_id
+    WHERE o.paid_at IS NOT NULL AND o.claimed_at IS NULL AND o.user_id IS NULL
+      AND o.expires_at>? AND j.redeemed_at IS NULL AND j.state!='cancelled'
+      AND (j.state='failed' OR (j.state='accepted' AND j.accepted_at<=?)
+        OR (j.state IN ('waiting','sending') AND o.paid_at<=?))`)
+    .all(stamp(now),now-10*minute,stamp(now-5*minute));
+  const unclaimed=unresolved.filter(row=>row.state==='accepted'&&!row.receipts);
+  const blocked=unresolved.filter(row=>row.state!=='accepted'||row.receipts);
+  return {stale:!worker||now-worker.last_check>90000||worker.last_check>now+30000||
+      Boolean(worker.was_ready&&!worker.ready),ready:!!worker?.ready,blocked:blocked.length,unclaimed:unclaimed.length,
+    ...(privateAlerts?{keys:blocked.map(row=>fulfillmentKey(row.order_id)),
+      unclaimedKeys:unclaimed.map(row=>fulfillmentKey(row.order_id))}:{})};
+}
+
 export function fulfillmentSummary(db,now=Date.now(),privateAlerts=false){
   const w=worker(db),enabled=!!w?.is_primary,items=pendingCards(db,w,now);
   const due=items.filter(c=>c.dueAt&&c.dueAt<=stamp(now));
   const missing=items.filter(c=>c.source==='site'&&!c.claimedAt&&!c.issuedAt&&now-Date.parse(c.paidAt)>=10*minute);
   // Only the private host probe needs stable keys to distinguish overlapping cases.
+  const mail=enabled?mailHealth(db,now,privateAlerts):null;
   const alertKeys=privateAlerts?{dueKeys:due.map(c=>c.key),missingKeys:missing.map(c=>c.key)}:{};
   return {enabled,stale:enabled&&stopped(w,now),unavailable:enabled&&(!!w.incomplete||items.some(c=>c.state==='unavailable')),
-    lastSuccessAt:w?.success_at||null,due:due.length,missingLink:missing.length,...alertKeys,
+    lastSuccessAt:w?.success_at||null,due:due.length,missingLink:missing.length,...alertKeys,...(mail?{mail}:{}),
     urgent:items.filter(c=>c.state==='error').length,open:items.length};
 }
 
@@ -327,6 +360,10 @@ export function addFulfillmentReport(db,report,params,{start,end,now=Date.now()}
     const row=db.prepare('SELECT * FROM family_delivery_orders WHERE key=?').get(item.key);
     if(row){
       item.delivery=card(db,row,now,summary.stale);
+      if(row.source==='site'&&summary.mail){
+        const mail=mailEvidence(db,row.local_order);
+        if(mail)item.delivery.mail=mail;
+      }
       if(row.claimed_at && row.claimed_at<w.since_at && !row.visible_at && !row.error_at && !row.complaint_at)
         Object.assign(item.delivery,{state:'historical',dueAt:null});
     }
