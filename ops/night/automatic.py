@@ -48,7 +48,7 @@ def git(repo, *args):
 
 
 def pinned_inputs(repo, revision):
-    return hashlib.sha256(run("git", "ls-tree", "-r", "-z", revision, "--", *PROTECTED, cwd=repo)).hexdigest()
+    return hashlib.sha256(run("git", "ls-tree", "--full-tree", "-r", "-z", revision, "--", *PROTECTED, cwd=repo)).hexdigest()
 
 
 def checkout(repo, auth, base, trial, live):

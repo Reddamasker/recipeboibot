@@ -45,6 +45,22 @@ jobs:
           subprocess.run(['git','clone','--local','--no-hardlinks',str(repo),str(root/'standalone')],check=True)
           source=root/'standalone'
           p.git(source,'checkout','--detach',p.PR8)
+          def ci_run(*args, cwd=p.HERE, limit=90, data=None, output=subprocess.PIPE):
+              # Public, isolated runner without application credentials. Do not dump the test log.
+              import re
+              job=subprocess.run(args,cwd=cwd,env=p.ENV,timeout=limit,input=data,stdout=output,stderr=subprocess.PIPE)
+              if job.returncode:
+                  print('failed:',args[0],job.returncode)
+                  for line in job.stderr.decode('utf8','replace').splitlines()[-25:]:
+                      if re.search(r'Error|not found|denied|fatal|^#\d+ ERROR|failed|ENOENT|EACCES',line,re.I):
+                          print(line[:200])
+                  if (root/'full.log').exists():
+                      for line in (root/'full.log').read_text(errors='replace').splitlines():
+                          if line.startswith(('not ok ', '# fail ', '# skipped ', '✖ ', 'ℹ fail ', 'ℹ skipped ')):
+                              print(line[:140])
+                  raise RuntimeError('control failed')
+              return (job.stdout or b'').strip()
+          p.run=ci_run
           result=p.prepare_build(source,root,p.PR8,True)
           print('PR #8',p.PR8,result['passed'],'tests',result['checksum'],result['expectedSource'],result['candidate'])
           PY
