@@ -159,9 +159,15 @@ def page_id(mode):
     return match[1]
 
 
+def suffix(day):
+    # The cancelled PR7 directory and its unit names are permanently reserved.
+    # Other dates use the original layout for storage monitoring and retention.
+    return "-auto" if day == "2026-12-28" else ""
+
+
 def ticket(auth, result, trial):
     return dict(authorization=auth, trialOnly=trial, slot=auth["date"] +
-                ("-trial-" + secrets.token_hex(6) if trial else "-auto"),
+                ("-trial-" + secrets.token_hex(6) if trial else suffix(auth["date"])),
                 date=auth["date"], revision=auth["revision"], passed=result["passed"], testAt=result["testAt"],
                 previousMonitor=n.digest(n.MON),
                 beacon={e:[secrets.token_hex(24), secrets.token_hex(32)] for e in EVENTS})
@@ -271,7 +277,7 @@ def verify_ticket(info):
             and 0 <= time.time()-info["testAt"] < 86400, "stale observer plan")
     day = info["date"]
     require(a.start(day) > now() and auth["date"] == day and auth["revision"] == info["revision"]
-            and re.fullmatch(day + (r"-trial-[a-f0-9]{12}" if trial else "-auto"), info["slot"]),
+            and re.fullmatch(day + (r"-trial-[a-f0-9]{12}" if trial else suffix(day)), info["slot"]),
             "invalid observer slot")
     require(info["previousMonitor"] == n.digest(n.MON) and set(info["beacon"]) == set(EVENTS),
             "observer monitor or events changed")

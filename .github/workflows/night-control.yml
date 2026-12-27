@@ -1,11 +1,12 @@
 name: Night release control (no deployment)
 on:
-  push:
-    branches: [codex/server-night-approval]
+  pull_request:
+    types: [opened, synchronize, reopened]
     paths: ['ops/night/**', '.github/workflows/night-control.yml']
 permissions: {}
 jobs:
   control:
+    if: github.head_ref == 'codex/server-night-approval' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:

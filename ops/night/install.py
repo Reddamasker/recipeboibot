@@ -61,12 +61,13 @@ def main():
     slot = plan.get("slot", day)
     if "slot" in plan:
         trial = plan["trialOnly"]
-        check(type(trial) is bool and re.fullmatch(day + (r"-trial-[a-f0-9]{12}" if trial else "-auto"), slot),
+        suffix = "-auto" if day == "2026-12-28" else ""
+        check(type(trial) is bool and re.fullmatch(day + (r"-trial-[a-f0-9]{12}" if trial else suffix), slot),
               "invalid automatic slot")
         check(not trial or sys.argv[1] == "rehearse", "simulation cannot arm")
         check(plan["authorization"]["pr"] > 7 and plan["authorization"]["revision"] == plan["revision"]
               and plan["authorization"]["date"] == day, "authorization mismatch")
-        if not trial:
+        if not trial and suffix:
             legacy = D.parent.parent / day / role
             old = "recipeboibot-night-" + role + "-" + day.replace("-", "") + ".timer"
             check(not legacy.exists() or (legacy / "cancelled").exists(), "manual slot occupied")
