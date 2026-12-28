@@ -1107,6 +1107,8 @@
       if(!unified.value&&local?.week===week)unified.save(snapshot());
       if(page==='setup'||page==='estimate'){editing=planned?snapshot():null;beginSetup();}
       else if(page==='groceries'&&unified.opening){page='week';openSection('groceries');}
+      // Rebuilding an already open list (e.g. after a version conflict) is not navigation.
+      else if(page==='groceries'&&unified.opening===false)draw(false);
       else draw();
     }else if (saved) draw(); else beginSetup();
     return () => {
