@@ -41,11 +41,23 @@ test('26 December Moscow: original Samokat data, single and split orders match s
   const after=E.basket(E.fresh(),12);
   assert.deepEqual([before.cost,before.stale,after.cost,after.found,after.stale],[711300,0,711300,21,21]);
   assert.deepEqual(after.staleDates,['18.12.2026']);
+  // Keep the 26 Dec independent weeks as a pricing control. The new
+  // monthly selection changes only the food and packs in weeks 2–4.
+  const prior=Array.from({length:4},(_,index)=>
+    FamilyMenuEngine.withPrices(catalog,now,index).generate({...E.fresh(),store:12,shops:[12]}));
+  const historical=S.compare(prior,{},[12,6]);
+  assert.equal(historical.amount,579100);
+  assert.deepEqual(S.quote(historical).map(q=>q.slice(0,2)),
+    [[540900,405500],[505200,330000],[520300,383400],[494600,363000]]);
   for(const shops of [[12],[12,6]]){
     const report=S.calculate({...E.fresh(),store:12,shops}), quote=S.quote(report);
     const order={adults:2,kids:1,comparison:1,state:{...report.weeks[0].plan,shops},quote,basketCost:quote[0][1]};
     assert.equal(order.basketCost,shops.length===1?540900:405500);
-    assert.equal(report.amount,shops.length===1?0:579100);
+    assert.deepEqual(report.weeks[0].plan.plan,prior[0].plan);
+    assert.deepEqual(quote.map(q=>q[0]),[540900,519800,526000,535800]);
+    if(shops.length===2)assert.deepEqual(quote.map(q=>q[1]),[405500,339500,388000,383800]);
+    assert.equal(report.amount,shops.length===1?0:605700);
+    assert.equal(report.amount,quote.reduce((sum,[base,chosen])=>sum+base-chosen,0));
     const approved=validatedFamilyMenu(order,raw,now);
     assert.deepEqual(approved.bundle,S.pack(report));
     assert.deepEqual(approved.bundle.weeks.map(w=>w.list.reduce((s,p)=>s+p[3],0)),quote.map(q=>q[1]));
