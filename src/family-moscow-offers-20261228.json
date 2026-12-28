@@ -1,0 +1,15 @@
+[
+  {"shop":3,"k":"u","size":1000,"cost":4999,"label":"Лук репчатый 1 кг","age":"28.12.2026","u":"https://inflationindex.ru/"},
+  {"shop":3,"k":"a","size":1000,"cost":10990,"label":"Яблоки Гольден 1 кг","age":"28.12.2026","u":"https://inflationindex.ru/"},
+  {"shop":3,"k":"pork","size":400,"cost":25000,"label":"Стейк Сочный свиной Мираторг охлажденный 400 г","age":"28.12.2026","u":"https://shopoclick.ru/items/produkty/myaso-i-ptica/myaso/svinina-steyk-miratorg-400-g"},
+  {"shop":5,"k":"broccoli","size":0,"cost":18550,"label":"Брокколи заморож. вес.","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/konservirovannaya-i-zamorozhennaya-produktsiya/polufabrikati/brokkoli-zamorozh.-ves..htm"},
+  {"shop":5,"k":"cauliflower","size":0,"cost":17050,"label":"Капуста цветная быстрозам, бланш. вес","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/konservirovannaya-i-zamorozhennaya-produktsiya/polufabrikati/kapusta-tsvetnaya-bistrozam,-blansh.-ves-.htm"},
+  {"shop":5,"k":"beet","size":500,"cost":8350,"label":"Свекла вареная в/у 500 г ООО Агроник","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/bakaleya-i-drugie-produkti/gastronomiya/svekla-varenaya-vu-500-g-ooo-agronik.htm"},
+  {"shop":5,"k":"pork","size":0,"cost":35000,"label":"Окорок свиной бк. фас. вес","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/myasnaya-i-ribnaya-produktsiya/yaytso,-myaso,-ptitsa/myaso/okorok-svinoy-bk.-fas.-ves.htm"},
+  {"shop":5,"k":"tuna","size":240,"cost":11016,"label":"Тунец натуральный №5 240г ТУ Ключ","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/konservirovannaya-i-zamorozhennaya-produktsiya/konservatsiya/krupnie-proizvoditeli-ribnaya-k-ya2/tunets-naturalniy-5-240g-tu-klyuch.htm"},
+  {"shop":5,"k":"beans","size":400,"cost":6350,"label":"Фасоль белая в собственном соку 400г ж/б, ТУ Промконсервы ,г. Рудня","age":"28.12.2026","u":"https://msk-kvesisskaya.svetoforonline.ru/konservirovannaya-i-zamorozhennaya-produktsiya/konservatsiya/fasol-belaya-v-sobstvennom-soku-400g-zhb,-tu-promkonservi-,g.-rudnya-.htm"},
+  {"shop":5,"k":"o","size":400,"cost":5350,"label":"Хлопья овсяные \"Вышний город\" быстрого приготовления, пак 400 г","age":"28.12.2026","u":"https://msk-kvesisskaya.svetoforonline.ru/bakaleya-i-drugie-produkti/gastronomiya/hlopya-ovsyanie-vishniy-gorod-bistrogo-prigotovleniya,-pak-400-g.htm"},
+  {"shop":5,"k":"mushroom","size":1000,"cost":15450,"label":"Шампиньоны замороженные фасованные, 1 кг","age":"28.12.2026","u":"https://msk-dom.svetoforonline.ru/konservirovannaya-i-zamorozhennaya-produktsiya/polufabrikati/shampinoni-zamorozhennie-fasovannie,-1-kg.htm"},
+  {"shop":3,"k":"p","size":1000,"cost":8999,"label":"Картофель Белорусский / Бэби, упаковка 1 кг","age":"28.12.2026","u":"https://mos.proshoper.ru/actions/diksi/moskva/340231/"},
+  {"shop":3,"k":"pepper","size":0,"cost":31999,"label":"Перец красный, 1 кг","age":"07.12.2026","u":"https://mos.proshoper.ru/actions/diksi/moskva/338859/"}
+]
