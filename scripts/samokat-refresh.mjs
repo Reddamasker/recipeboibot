@@ -21,7 +21,7 @@ export async function mergeSamokat({config,offers,buildPrices,apply=false}) {
   const {randomUUID}=await import('node:crypto');
   if(!config.testContour || config.botPlatform!=='telegram' || config.testBotUsername!=='recipeboi_test_bot' ||
      path.dirname(config.databasePath)!=='/app/data')throw Error('Test Telegram only');
-  if(!offers.length || offers.length>21 || offers.some(o=>o.shop!==12 || !/^https:\/\/samokat\.ru\/product\/[a-z0-9-]+$/.test(o.u)))throw Error('Unexpected source');
+  if(!offers.length || offers.length>42 || new Set(offers.map(o=>o.k)).size!==offers.length || offers.some(o=>o.shop!==12 || !/^https:\/\/samokat\.ru\/product\/[a-z0-9-]+$/.test(o.u)))throw Error('Unexpected source');
   const file=path.join(path.dirname(config.databasePath),'family-menu-prices.json');
   const original=await fs.readFile(file,'utf8'), feed=JSON.parse(original);
   if(feed.region!=='Москва' || !Number.isFinite(Date.parse(feed.asOf)) ||

@@ -46,6 +46,14 @@ export async function collectSamokat(catalog,now=Date.now()) {
       const current=products.find(x=>x.id===p.id && x.slug===p.slug && x.name===p.name &&
         x.netContentUnit===p.unit && x.quantity>0 && x.adult===false);
       if(!current || !Number.isFinite(current.price) || current.price<=0 || current.price>100000)continue;
+      // The can is labelled in ml. Require an independent mass in grams from the same SKU.
+      if(p.checkWeight){
+        const detail=await catalog('showcase_get_product',{showcaseId,product:p.id});
+        const item=detail?.product||detail;
+        if(item?.id!==p.id || item.slug!==p.slug || item.name!==p.name ||
+          item.adult!==false || !(item.quantity>0) || item.price!==current.price ||
+          !item.attributes?.some(a=>a.name==='Вес' && a.unit==='г' && Number(a.value)===p.size))continue;
+      }
       offers.push({shop:12,k,size:p.size,cost:Math.round(current.price*100),label:p.name,
         age:moscowDate(now),u:'https://samokat.ru/product/'+p.slug});
     }
