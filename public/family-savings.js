@@ -75,10 +75,12 @@ globalThis.FamilySavings = function familySavings(prices,now=Date.now()) {
   function planWeeks(state) {
     const primary=state.store;
     const request={...state,shops:[primary]};
-    return weekly.map((e,n)=>{
-      const plan=e.generate({...request,home:n?{}:{...state.home}});
-      return {...plan,home:{},store:primary,shops:[primary]};
-    });
+    const plans=[];
+    for(const [n,e] of weekly.entries()){
+      const plan=e.generate({...request,home:n?{}:{...state.home}},0,plans);
+      plans.push({...plan,home:{},store:primary,shops:[primary]});
+    }
+    return plans;
   }
   function compare(plans,home,ids) {
     let a={...home},b={...home};

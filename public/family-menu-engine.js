@@ -377,15 +377,7 @@
       }
     }
 
-    // The target applies to the actual grocery bill, not the sum of portions.
-    // Reprice only the affected products, using the same two trips, discounts,
-    // minimum quantities and pantry deductions as basket(). No extra packages.
-    function fitBudget(state,previous) {
-      const current=basket(state);
-      const {low,high,cap}=budgetRange(state.limit);
-      const distance=cost=>Math.max(0,low-cost,cost-high);
-      if(current.missing || !current.cost || !distance(current.cost))return;
-
+    function weekChanges(state) {
       const slots=[];
       const options=menus.map((_,j)=>eligible(state,j,true));
       const uses=new Map(), proteins=new Map();
@@ -423,6 +415,45 @@
       }
       const used=id=>uses.get(variant[id])||0;
       const proteinLimit=Math.ceil(slots.length/4);
+      function without(cost,slot,old){
+        let subtotal=cost;
+        for(const [k] of portions[old])subtotal-=price(k,totals[k]);
+        change(old,slot,-1);
+        for(const [k] of portions[old])subtotal+=price(k,totals[k]);
+        return subtotal;
+      }
+      function replacing(subtotal,slot,id){
+        let trial=subtotal;
+        for(const [k,q] of portions[id]){
+          const qty=totals[k]??=[0,0];
+          trial-=price(k,qty);
+          qty[slot.trip]+=slot.count*q;
+          trial+=price(k,qty);
+          qty[slot.trip]-=slot.count*q;
+        }
+        return trial;
+      }
+      function replace(slot,id){
+        const old=state.plan[slot.i][slot.j];
+        record(old,-1);
+        record(id,1);
+        change(old,slot,-1);
+        change(id,slot,1);
+        state.plan[slot.i][slot.j]=id;
+      }
+      return {slots,options,used,proteins,proteinLimit,preference,change,without,replacing,replace};
+    }
+
+    // The target applies to the actual grocery bill, not the sum of portions.
+    // Reprice only the affected products, using the same two trips, discounts,
+    // minimum quantities and pantry deductions as basket(). No extra packages.
+    function fitBudget(state,previous) {
+      const current=basket(state);
+      const {low,high,cap}=budgetRange(state.limit);
+      const distance=cost=>Math.max(0,low-cost,cost-high);
+      if(current.missing || !current.cost || !distance(current.cost))return;
+
+      const {slots,options,used,proteins,proteinLimit,preference,change,without,replacing,replace}=weekChanges(state);
       let cost=current.cost;
       // Seek distinct recipes first. Allow at most a second occurrence if
       // variety alone cannot reach the range. Never repeat within one day.
@@ -438,20 +469,10 @@
           for(const slot of slots){
             const {i,j}=slot,old=state.plan[i][j];
             if(repair && used(old)<2)continue;
-            let subtotal=cost;
-            for(const [k] of portions[old])subtotal-=price(k,totals[k]);
-            change(old,slot,-1);
-            for(const [k] of portions[old])subtotal+=price(k,totals[k]);
+            const subtotal=without(cost,slot,old);
             for(const id of options[j]){
               if(id===old || used(id)>=maxUses || state.plan[i].some((n,s)=>s!==j && state.counts[i][s] && photos[n]===photos[id]))continue;
-              let trial=subtotal;
-              for(const [k,q] of portions[id]){
-                const qty=totals[k]??=[0,0];
-                trial-=price(k,qty);
-                qty[slot.trip]+=slot.count*q;
-                trial+=price(k,qty);
-                qty[slot.trip]-=slot.count*q;
-              }
+              const trial=replacing(subtotal,slot,id);
               if(!Number.isFinite(trial) || (trial>cap && trial>=cost))continue;
               const gap=distance(trial);
               if(repair ? gap || used(id) : gap>=distance(cost) && !(cost>cap && trial<=cap))continue;
@@ -460,7 +481,7 @@
               // Prefer a change of protein and fresh choices on a redo. Keep
               // these penalties bounded so they cannot prevent a budget fit.
               const overuse=meats[id].some(k=>!meats[old].includes(k) && proteins.get(k)>=proteinLimit);
-              const varietyCost=cap*(Number(overuse)+Number(previous.has(variant[id])))/10;
+              const varietyCost=cap*(Number(overuse)+(previous.get(variant[id])||0))/10;
               const rank=[Number(trial>cap),Number(gap>0),gap+varietyCost,repeats,Number(adjacent),preference(id)-preference(old),
                 Math.abs(2*trial-low-high)];
               if(!best || better(rank,best.rank))best={slot,id,cost:trial,rank};
@@ -468,12 +489,7 @@
             change(old,slot,1);
           }
           if(!best)break;
-          const {slot,id}=best,old=state.plan[slot.i][slot.j];
-          record(old,-1);
-          record(id,1);
-          change(old,slot,-1);
-          change(id,slot,1);
-          state.plan[slot.i][slot.j]=id;
+          replace(best.slot,best.id);
           cost=best.cost;
         }
         // If even repeats cannot reach the target, keep the varied week.
@@ -482,7 +498,56 @@
       spreadMeals(state);
     }
 
-    function generate(state, seed = 0) {
+    // Count each recipe family once per active week. Break frequency
+    // ties against the immediately preceding week. Never persist history.
+    function monthHistory(weeks){
+      const history=new Map();
+      for(const [index,week] of weeks.entries()){
+        const seen=new Set();
+        week.plan.forEach((day,i)=>day.forEach((id,j)=>{
+          if(week.counts[i][j])seen.add(variant[id]);
+        }));
+        for(const key of seen)history.set(key,(history.get(key)||0)+2+Number(index===weeks.length-1));
+      }
+      return history;
+    }
+
+    // Only the active meals of this quote count. Keep the first week and
+    // never trade a valid budget or a distinct meal this week for novelty.
+    function rotateRepeats(state,history){
+      const current=basket(state);
+      if(current.missing || !current.cost)return;
+      const rankOf=id=>history.get(variant[id])||0;
+      const {low,high,cap}=budgetRange(state.limit);
+      const distance=cost=>Math.max(0,low-cost,cost-high);
+      const {slots,options,used,proteins,proteinLimit,preference,change,without,replacing,replace}=weekChanges(state);
+      const priority=slot=>rankOf(state.plan[slot.i][slot.j]);
+      slots.sort((a,b)=>priority(b)-priority(a));
+      let cost=current.cost;
+      // A replacement may free up a pack for a previously blocked slot.
+      for(let pass=0;pass<2;pass++)for(const slot of slots){
+        const {i,j}=slot,old=state.plan[i][j];
+        if(!rankOf(old))continue;
+        const subtotal=without(cost,slot,old);
+        let best=null;
+        for(const id of options[j]){
+          if(used(id) || rankOf(id)>=rankOf(old) || preference(id)>preference(old))continue;
+          if(meats[id].some(k=>!meats[old].includes(k) && proteins.get(k)>=proteinLimit))continue;
+          const trial=replacing(subtotal,slot,id);
+          if(!Number.isFinite(trial) || trial>Math.max(cost,cap) || distance(trial)>distance(cost))continue;
+          const adjacent=[i-1,i+1].some(d=>state.counts[d]?.[j] && sharesMeat(state.plan[d][j],id));
+          const rank=[rankOf(id),preference(id),distance(trial),Number(adjacent),trial];
+          if(!best || better(rank,best.rank))best={id,cost:trial,rank};
+        }
+        change(old,slot,1);
+        if(best){
+          replace(slot,best.id);
+          cost=best.cost;
+        }
+      }
+    }
+
+    function generate(state, seed = 0, earlierWeeks = []) {
       if (!validDevices(devices(state))) throw Error('Выберите хотя бы один прибор для готовки.');
       if (!Array.isArray(state.counts) || state.counts.length !== 7
         || state.counts.some(r => !Array.isArray(r) || r.length !== 3 || r.some(n => !Number.isInteger(n) || n < 0 || n > 30))
@@ -499,9 +564,18 @@
       if(selected.missing.length)throw Error('Для этих условий не хватает блюд ('+selected.missing.join(', ').toLowerCase()+'). Проверьте технику, исключения и расписание.');
       next.store=selected.store;
       const used = new Map();
-      const previous=new Set();
+      const history=monthHistory(earlierWeeks);
+      // Preserve the usual priced fallback for incomplete shops and the
+      // explicit time/ingredient preferences. All get the final swap pass.
+      const rotateFirst=history.size && !availability[next.store].missing &&
+        next.style!=='quick' && next.style!=='simple';
+      const previous=new Map();
+      if(rotateFirst){
+        // Three prior weeks carry about the same weight as a manual redo.
+        for(const [key,score] of history)previous.set(key,score/6);
+      }
       if(seed)state.plan?.forEach((row,i)=>row.forEach((id,j)=>{
-        if(next.counts[i][j])previous.add(variant[id]);
+        if(next.counts[i][j])previous.set(variant[id],1);
       }));
       next.plan.forEach((day, i) => day.forEach((original, j) => {
         if (!next.counts[i][j]) return;
@@ -512,7 +586,7 @@
         const rotation = rotationFor(i,j,seed,candidates.length);
         const order = candidates.slice(rotation).concat(candidates.slice(0, rotation));
         const score = id => {
-          const penalty=(used.get(variant[id])||0)*200 + (previous.has(variant[id])?100:0);
+          const penalty=(used.get(variant[id])||0)*200 + (previous.get(variant[id])||0)*100;
           if (next.style === 'quick') return penalty + minutes[id];
           if (next.style === 'simple') return penalty + portions[id].length;
           return penalty - (!seed && (i+cycle)%2===0 && next.style==='any' && id===original ? 1 : 0);
@@ -535,11 +609,30 @@
         for(const store of new Set([...complete,...alternatives])) {
           const request={...state,store,shops:[store]};
           if(unavailableMeals(request).length)continue;
-          const trial=generate(request,seed);
+          const trial=generate(request,seed,earlierWeeks);
           if(!basket(trial).missing)return {...trial,shops:next.shops};
         }
       }
       fitBudget(next,previous);
+      if(history.size){
+        // A tight budget can force the solver to repeat meals. Keep the
+        // normal week if it meets more of the family's constraints.
+        if(rotateFirst){
+          const {low,high,cap}=budgetRange(state.limit);
+          const quality=week=>{
+            const {cost,missing}=basket(week);
+            const ids=week.plan.flatMap((day,i)=>day.filter((_,j)=>week.counts[i][j]));
+            const repeats=ids.length-new Set(ids.map(id=>variant[id])).size;
+            return [Number(missing),Number(cost>cap),Math.max(0,cost-cap),repeats,Math.max(0,low-cost,cost-high)];
+          };
+          const score=quality(next);
+          if(score.some(Boolean)){
+            const regular=generate(state,seed);
+            if(better(quality(regular),score))next.plan=regular.plan;
+          }
+        }
+        rotateRepeats(next,history);
+      }
       return next;
     }
 
