@@ -184,8 +184,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
       sendPage(req,res,page(mode!=='preview'?terms.replace('</h1>','</h1><p>Для проверки работы кассы мы до 30 дней храним этапы оплаты по заказу, время в видимом окне, ошибки и выбранную причину закрытия. Ответ добровольный. Реквизиты карты и содержимое полей кассы в этот журнал не попадают.</p>'):terms));
     }
     else {
-      const berry=mode==='preview'?process.env.FAMILY_BERRY_PREVIEW==='1':undefined;
-      if(cached?.mode!==mode||cached.berry!==berry||!config.production)cached={mode,berry,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads,berry}))};
+      if(cached?.mode!==mode||!config.production)cached={mode,document:page((await import('./family-web/build.mjs')).build({online:true,mode,ads}))};
       const returning=url.searchParams.has('return')||url.searchParams.has('failed');
       sendPage(req,res,cached.document,ads?(returning?'ads':'public'):'page',mode==='live'||mode==='test');
     }

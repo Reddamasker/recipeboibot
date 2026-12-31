@@ -291,8 +291,7 @@
   let continued=window.familyResumeQuiz;
   function begin(prices,source) {
     let key=null,previous='';
-    const initial=continued?{initialShop:continued.initialShop,nearby:continued.nearby,
-      ...(window.familyBerryStock?{initialCount:continued.initialCount,initialStock:continued.initialStock}:{})}:window.FamilyComparison?.selection();
+    const initial=continued?{initialShop:continued.initialShop,nearby:continued.nearby}:window.FamilyComparison?.selection();
     continued=null;
     window.startFamilyQuiz({prices,live,...initial,
       ...(source.hasAttribute('data-use-example')?{initialCount:Number($('#people').value),initialShop:Number($('#shop').value)}:{}),

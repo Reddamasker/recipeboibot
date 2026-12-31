@@ -12,9 +12,9 @@ const S=FamilySavings(prices,now),E=S.engine;
 const state={...E.fresh(),store:6,shops:[6,7]};
 const plans=S.planWeeks(state);
 const sum=(items,get)=>items.reduce((s,x)=>s+get(x),0);
-test('classic online page retains the actual checkout and has no demo unlock, recipes or net-access caption in the markup',()=>{
+test('online page retains the actual checkout and has no demo unlock, recipes or net-access caption in the markup',()=>{
   for(const mode of ['live','preview','test']){
-    const html=build({online:true,mode,ads:mode==='live',berry:false});
+    const html=build({online:true,mode,ads:mode==='live'});
     const markup=html.split('<script>')[0];
     assert.ok(markup.includes('<h1>Меню на троих<br>на всю неделю<br><em>за 4 744 ₽</em></h1>'));
     const lead=markup.match(/<p class="lede">([^<]+)<\/p>/)?.[1];
@@ -28,13 +28,13 @@ test('classic online page retains the actual checkout and has no demo unlock, re
     assert.doesNotMatch(markup,/data-dish|data-recipe|data-week|id="reader"/);
   }
 });
-test('mobile hero reserves the photo width for its absolutely positioned receipt in WebKit',()=>{
-  const html=build({online:true,mode:'live',berry:false});
+test('mobile hero reserves the square poster width in WebKit',()=>{
+  const html=build({online:true,mode:'live'});
   const mobile=html.split('@media(max-width:760px){')[1].split('@media')[0];
   const visual=mobile.match(/\.visual\s*\{([^}]+)\}/)?.[1];
   assert.match(visual,/(?:^|;)\s*width:\s*100%\s*(?:;|$)/);
   assert.match(visual,/(?:^|;)\s*min-width:\s*0\s*(?:;|$)/);
-  assert.match(visual,/aspect-ratio:\s*1\.2\b/);
+  assert.match(visual,/aspect-ratio:\s*1\b/);
 });
 test('four weeks rotate without ageing prices or spending stock repeatedly',()=>{
   const initial={...state,excluded:['f'],home:{v:1000},counts:Array.from({length:7},(_,i)=>[0,0,i<5?4:0])};

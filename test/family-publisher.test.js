@@ -16,11 +16,14 @@ test('family publisher requires an explicit action and scopes rollback to one si
 test('test and live describe the same package and render it once on a priced result',()=>{
   for(const mode of ['test','live']){
     const {template}=presentation(mode);
-    const hero=template.match(/<section class="hero wrap berry-hero">[\s\S]*?<\/section>/)?.[0];
+    const hero=template.match(/<section class="hero wrap">[\s\S]*?<\/section>/)?.[0];
     assert.ok(hero?.includes('Рассчитать для моей семьи'));
     assert.ok(hero.includes('Доступ на 30 дней за 200 ₽'));
-    assert.equal(hero.includes('class="hero-shop '),mode==='live');
-    assert.ok(template.includes('id="berry-stock"'));
+    assert.equal((template.match(/data-start-quiz/g)||[]).length,4);
+    for(const id of ['sample','ex-base','ex-both','ex-gain','ex-month','payment','resume-order','shops','result'])
+      assert.equal(template.split('id="'+id+'"').length,2,id);
+    assert.ok(template.includes('class="hero-shop '));
+    assert.doesNotMatch(template,/автопродлен|data-portion|data-pack|id="berry-pot"/i);
     assert.doesNotMatch(hero,/Расчёт бесплатный|200 ₽ за 30 дней|Сейчас оплата тестовая|Платёж разовый|\{\{payment-note\}\}/);
     assert.match(template,/Что входит в стоимость\?<\/summary><p>200 ₽ за 30 дней[^<]+В один платёж входят[^<]+импорт рецептов из соцсетей[^<]+личная книга рецептов/);
     const page=build({online:true,mode,ads:mode==='live'});

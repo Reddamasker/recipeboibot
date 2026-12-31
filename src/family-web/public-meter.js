@@ -31,10 +31,6 @@ function familyPublicMeter(click) {
        shops.every(v=>Number.isInteger(v)&&v>=0&&v<13)){
       privateMode=true;
       window.familyResumeQuiz={measurement:restored.measurement,nearby:shops,initialShop:shops[0],ack:restored.ack===true,at:restored.at};
-      if(window.familyBerryStock&&Number.isInteger(restored.portions)&&restored.portions>0&&restored.portions<=6){
-        window.familyResumeQuiz.initialCount=restored.portions;
-        window.familyResumeQuiz.initialStock=Object.keys(window.familyBerryStock(restored.stock));
-      }
     }
   }
   function start(visit){
@@ -81,13 +77,8 @@ function familyPublicMeter(click) {
   function openForm(){
     privateMode=true;
     if(!started)return false;
-    const example=window.FamilyComparison?.selection();
-    const shops=example?.nearby||[6,7];
+    const shops=window.FamilyComparison?.selection()?.nearby||[6,7];
     const handoff={type:marker,shops,measurement:window.familyFunnel?.handoff(),at:Date.now(),ack:ack&&!revoked};
-    if(window.familyBerryStock&&example){
-      handoff.portions=example.initialCount;
-      handoff.stock=Object.keys(window.familyBerryStock(example.initialStock));
-    }
     try{history.replaceState({familyHandoff:handoff},'',clean);}
     catch{
       // Navigation still isolates the form if a browser throttles history operations.

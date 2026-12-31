@@ -3,7 +3,7 @@
   const $=s=>document.querySelector(s), E=FamilyMenuEngine, D=FamilyMenuData;
   const name=i=>E.stores[i], mark=i=>FamilyStoreMark(i);
   const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-  const money=window.familyBerryMoney??(n=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽');
+  const money=n=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽';
   const row=(l,r,c='')=>'<div class="price-row '+c+'"><span>'+l+'</span><b>'+r+'</b></div>';
   const down='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const label=i=>'<span class="chain">'+mark(i)+name(i)+'</span>';
@@ -17,7 +17,7 @@
       ${storeIds.map(i=>'<option value="'+i+'" '+(i===primary?'selected':'')+'>'+name(i)+'</option>').join('')}</select>${down}</span></label>
       <div class="near-title"><div class="caption">Куда ещё удобно зайти?</div><small>Можно выбрать несколько сетей или оставить только основную. Для доставки сравниваем цены товаров без курьерских услуг.</small></div>
       <div class="neighbours" role="group" aria-label="Магазины рядом">${ids.map(i=>`<button type="button" class="pick" data-fq="nearby:${i}" data-near="${i}" aria-pressed="${state.shops.includes(i)}">${mark(i)}<span>${name(i)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg></button>`).join('')}</div>
-      ${area!=='inline'?'':'<p class="fine">При смене основного магазина заново подбираем меню под ваш бюджет. Во всех сравнениях блюда и порции одинаковые.</p>'}`;
+      ${area==='quiz'?'':'<p class="fine">При смене основного магазина заново подбираем меню под ваш бюджет. Во всех сравнениях блюда и порции одинаковые.</p>'}`;
   }
 
   function changePrimary(state,id){
@@ -87,15 +87,8 @@
     }
     $('.hero').dataset.shopTest=withPicker?'shop_picker':'shop_control';
   }
-  const berry=window.mountFamilyBerry?.(state,()=>{if(S)show()});
-  window.FamilyComparison={controls,changePrimary,render,setupHero,selection:()=>({initialShop:state.store,nearby:state.shops.slice(),...berry?.selection()})};
+  window.FamilyComparison={controls,changePrimary,render,setupHero,selection:()=>({initialShop:state.store,nearby:state.shops.slice()})};
   function show(refresh=false){
-    if(berry){
-      if(refresh||!$('#shops').firstChild)$('#shops').innerHTML=controls(state,'berry');
-      else $('#shops').querySelectorAll('[data-near]').forEach(b=>b.setAttribute('aria-pressed',state.shops.includes(+b.dataset.near)));
-      berry.render(S);
-      return;
-    }
     if(refresh)plans=S.planWeeks(state);
     const report=S.compare(plans,state.home,state.shops);
     $('#shops').innerHTML=controls(state,'inline');
@@ -134,13 +127,13 @@
     if(!S)return;
     try{
       show(primary);
-      if(!fromHero&&(!berry||primary))$('#shops '+(primary?'[data-primary]':'[data-near="'+id+'"]'))?.focus({preventScroll:true});
+      if(!fromHero)$('#shops '+(primary?'[data-primary]':'[data-near="'+id+'"]'))?.focus({preventScroll:true});
     }catch{unavailable();}
   }
   function unavailable(){
     window.familyLandingDiagnostic?.('sample_error');
     $('#context').textContent='Не удалось сравнить цены для примера.';
-    $('#result').textContent=berry?'Нажмите «Рассчитать для моей семьи», чтобы загрузить цены заново.':'Нажмите «Рассчитать своё меню», чтобы загрузить цены заново.';
+    $('#result').textContent='Нажмите «Рассчитать своё меню», чтобы загрузить цены заново.';
   }
   $('#shops').addEventListener('change',e=>{if(e.target.matches('[data-primary]'))adjust(Number(e.target.value),true)});
   $('#shops').addEventListener('click',e=>{const el=e.target.closest('[data-near]');if(el)adjust(Number(el.dataset.near),false)});
@@ -150,7 +143,7 @@
         if(!prices?.stores||prices.region!=='Москва')throw Error();
         S=FamilySavings(prices,Date.parse(prices.asOf));
         show(true);
-        if(!berry)window.familyLandingDiagnostic?.('sample_ready');
+        window.familyLandingDiagnostic?.('sample_ready');
       }).catch(unavailable);
   }
 })();

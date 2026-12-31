@@ -107,10 +107,6 @@ test('live HTML, CSP and contract are specific to the production site',async()=>
   assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='family_test_widget'").get().n,0);
   const [markup,script]=page.text.split('<script>');
   assert.ok(markup.includes('200 ₽ за 30 дней'));
-  assert.ok(markup.includes('id="berry-pot"')&&markup.includes('id="berry-stock"'));
-  assert.ok(markup.includes('class="hero-shop ')&&markup.includes('id="family-recording"'));
-  assert.ok(markup.includes('id="resume-order"')&&markup.includes('id="payment"'));
-  assert.doesNotMatch(markup,/автопродлен|id="ex-both"/i);
   assert.ok(!/тестов|без списания|\{\{/i.test(markup));
   const inline=script.split('</script>')[0];
   assert.doesNotThrow(()=>new Script(inline));

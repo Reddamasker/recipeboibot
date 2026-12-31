@@ -5,7 +5,7 @@
   const sections=['Магазины','Семья','Расписание','Бюджет','Вкусы','Исключения','Запасы'];
   const days=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
   const O=globalThis.FamilyOptions, groups=O.groups;
-  const money=window.familyBerryMoney??(n=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽');
+  const money=n=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽';
   const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const label=(n,one,few,many)=>n+' '+(n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many);
   const portions=n=>label(n,'порция','порции','порций');
@@ -32,7 +32,7 @@
   const track=event=>{try{window.familyTrack?.(event);}catch{/* Analytics never gates a step. */}};
 
   const priceKey=window.familyPaywall?'family-paywall-v1':'family-price-v2';
-  const shoppingTest=typeof familyPageMode!=='undefined'&&(familyPageMode==='test'||familyPageMode==='preview')&&!!window.familyPaywall;
+  const shoppingTest=typeof familyPageMode!=='undefined'&&familyPageMode==='test'&&!!window.familyPaywall;
   const arms=window.familyPaywall?['shopping','calendar']:['month','week'];
   let assignedPrice,firstReceipt,assignment;
   function readPrice(){
@@ -95,7 +95,7 @@
     return assignment;
   }
 
-  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,initialStock,nearby,live=false}={}) {
+  window.startFamilyQuiz = function startFamilyQuiz({prices=snapshot,onPay,initialShop,initialCount,nearby,live=false}={}) {
     const current=document.getElementById('family-quiz');
     if(current?.open) return;
     const timestamp=typeof familyPageMode!=='undefined'&&familyPageMode==='offline'?Date.now():Date.parse(prices?.asOf);
@@ -106,7 +106,6 @@
     const basis=i=>general(i)?'Общие цены без привязки к городу':esc(region||'Регион не указан');
     const address=i=>[basis(i),date].filter(Boolean).join(' · ');
     const state=E.fresh();
-    if(window.familyBerryStock)state.home=window.familyBerryStock(initialStock);
     state.store=Number.isInteger(initialShop)&&E.stores[initialShop]?initialShop:6;
     const comparison=window.FamilyComparison;
     const wall=(live||shoppingTest)&&comparison&&window.familyPaywall;
@@ -498,7 +497,7 @@
         payButton.before(note);
         payButton.setAttribute('aria-describedby',[(payButton.getAttribute('aria-describedby')||''),note.id].filter(Boolean).join(' '));
       }
-      if(canPay && (live||shoppingTest||typeof familyPageMode!=='undefined'&&familyPageMode==='test'))
+      if(canPay && (live||typeof familyPageMode!=='undefined'&&familyPageMode==='test'))
         bottom.innerHTML+='<p style="font-size:13px;line-height:1.35;margin:6px 0 0;text-align:center;overflow-wrap:anywhere"><a href="https://dishfinder.ru/help" target="_blank" rel="noopener noreferrer">Нужна помощь?</a> <a href="mailto:support@dishfinder.ru">support@dishfinder.ru</a></p>';
       priceObserver?.disconnect();
       if(canPay&&comparison&&window.familyPriceSeen){
