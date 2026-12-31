@@ -7,10 +7,11 @@ import { specialPrices, magnitCourgette, parseMagnitCourgette } from './family-p
 import { vkusvillOffers } from './family-vkusvill.js';
 import products from './family-price-sources.json' with { type: 'json' };
 import extraOffers from './family-extra-offers-20261218.json' with { type: 'json' };
+import moscowOffers from './family-moscow-offers-20261228.json' with {type:'json'};
 import fishOffers from './family-fish-offers-20261219.json' with { type: 'json' };
 
 // Static inventory. No user-provided address, product, cookie or URL leaves the bot.
-const history = {"200":"g","201":"g","224":"q","225":"q","236":"v","237":"v","247":"m","248":"m","258":"m","264":"w","294":"t","297":"t","398":"a","399":"a","415":"u","416":"u","565":"t"};
+const history = {"200":"g","201":"g","224":"q","225":"q","236":"v","237":"v","247":"m","248":"m","258":"m","264":"w","294":"t","297":"t","398":"a","399":"a","415":"u","416":"u","418":"u","565":"t"};
 const cenza = {grechka:'g',ris:'r','kurinaya-grudka':'c',yajca:'e',pomidory:'t',kartofel:'p','maslo-podsolnechnoe':'v',makarony:'q',
   chechevica:'l', morkov:'w', mintaj:'f', sol:'h', moloko:'m', smetana:'y', tvorog:'s', luk:'u', ogurcy:'cucumber', 'sladkij-perec':'pepper'};
 const lavka = {
@@ -21,11 +22,14 @@ const lavka = {
 };
 const hosts = new Set(['shopoclick.ru','vkusvill.ru','samokat.ru','cenza.io','inflationindex.ru','lavka.yandex.ru','msk-dom.svetoforonline.ru']);
 const soldByWeight = new Set([...'atzwpukcf','cucumber','pepper','beef']);
+// The leaflet and the second Moscow store are valid only for the pinned
+// product pages. Do not extend the general host or loose-product lists.
+const pinned = new Map(moscowOffers.filter(r=>!r.size || !hosts.has(new URL(r.u).host)).map(r=>[r.u,r]));
 const file = database => path.join(path.dirname(database),'family-menu-prices.json');
 const allowed = value => {
   try {
     const url = new URL(value);
-    return url.href===magnitCourgette || (url.protocol==='https:' && hosts.has(url.host) && !url.username && !url.password);
+    return url.href===magnitCourgette || pinned.has(value) || (url.protocol==='https:' && hosts.has(url.host) && !url.username && !url.password);
   } catch { return false; }
 };
 
@@ -88,8 +92,11 @@ export function buildPrices(rows, previous, now = Date.now()) {
   // than seven Moscow calendar days as stale, irrespective of snapshot time.
   function consider({shop,k,size,cost,label,age,u,minQty}, old=false) {
     const date = priceDay(age);
+    const source=pinned.get(u);
+    const exact=source && source.shop===shop && source.k===k && source.size===size && source.label===label;
+    if (source && !exact) return;
     if (!Number.isInteger(shop) || !stores[shop] || !Object.hasOwn(products,k) ||
-        !Number.isSafeInteger(size) || size<0 || size>10000 || (!size && !soldByWeight.has(k)) ||
+        !Number.isSafeInteger(size) || size<0 || size>10000 || (!size && !soldByWeight.has(k) && !exact) ||
         !Number.isSafeInteger(cost) || cost<=0 || cost>10000000 || !allowed(u) ||
         typeof label!=='string' || !label.trim() || label.length>200 || !Number.isFinite(date) || date>today ||
         (minQty!==undefined && (!Number.isSafeInteger(minQty) || minQty<1 || minQty>100000))) return;
@@ -115,7 +122,10 @@ export function buildPrices(rows, previous, now = Date.now()) {
 // or overwrite newer offers. The next daily refresh uses the regular sources.
 export function withExtraPrices(snapshot, now=Date.now()) {
   if (snapshot?.region!=='Москва' || snapshot.stores?.length!==stores.length) return snapshot;
-  const available=buildPrices([...extraOffers,...fishOffers],null,now);
+  // The Moscow batch was first verified on 28 December. Its older price
+  // for peppers must not leak into earlier historical calculations.
+  const batch=now>=Date.parse('2026-12-28T00:00:00+03:00') ? moscowOffers : [];
+  const available=buildPrices([...extraOffers,...fishOffers,...batch],null,now);
   const validated=buildPrices([],snapshot,now);
   return {...snapshot,stores:snapshot.stores.map((store,i)=>{
     if (store?.name!==stores[i] || !store.items) return store;

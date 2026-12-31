@@ -1,3 +1,5 @@
+import moscowOffers from './family-moscow-offers-20261228.json' with {type:'json'};
+
 // Public, store-specific product pages. These are product IDs and pack rules,
 // never cached prices. read() must respect the site's Windows-1251 charset.
 const shopUrl = 'https://msk-dom.svetoforonline.ru/';
@@ -17,11 +19,28 @@ const products = [
   ['y','0137248',dairy+'mestnie-proizvoditeli-molochnaya-pr-ya-markirovka1/smetana-ekomilk-mdzh-20-300-g-,-bzmzh-zao-ozeretskiy-molochniy-kombinat-ozeretskiy-molochniy-kombinat.htm',/^Сметана /i]
 ];
 
-function extract(html, [k, sku, path, match]) {
-  const title = html.match(/<title>([^<]+?)\s+Купить в магазине СВЕТОФОР город Москва, ул\. Домодедовская, д\.7к1<\/title>/i);
-  if (!title) return;
+// Pin each new product to its own branch and SKU. Use only its identity
+// and sale unit from the observation. Price and date must come from the page.
+const addresses = new Map([
+  [shopUrl,'ул. Домодедовская, д.7к1'],
+  ['https://msk-kvesisskaya.svetoforonline.ru/','ул 1-я Квесисская, д.18 (Бутырский рынок)']
+]);
+const skus={broccoli:'0002851',cauliflower:'0002567',beet:'0139892',pork:'0003052',
+  tuna:'0138295',beans:'0117173',o:'0135978',mushroom:'0139326'};
+for(const {shop,k,label,size,u} of moscowOffers){
+  if(shop!==5)continue;
+  const url=new URL(u), branch=url.origin+'/';
+  if(!addresses.has(branch)||!skus[k])throw Error('Unknown Moscow product');
+  products.push([k,skus[k],url.pathname.slice(1),label,branch,size]);
+}
+const productUrl=([,,path,,branch=shopUrl])=>branch+path;
+
+function extract(html, product) {
+  const [k,sku,,match,branch=shopUrl,expectedSize]=product;
+  const title = html.match(/<title>([^<]+?)\s+Купить в магазине СВЕТОФОР город Москва, ([^<]+)<\/title>/i);
+  if (!title || title[2]!==addresses.get(branch)) return;
   const label = title[1].replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
-  if (!match.test(label)) return;
+  if (typeof match==='string' ? label!==match : !match.test(label)) return;
   // Limit parsing to this address. The same page also displays other stores.
   const offer = html.match(/<div class="block_cena" itemprop="offers"[\s\S]{1,2500}?(?=<div class="cart">)/)?.[0];
   if (!offer || !offer.includes('itemprop="priceCurrency" content="RUB"') ||
@@ -37,7 +56,13 @@ function extract(html, [k, sku, path, match]) {
   const unit = text.match(/руб\.\/(кг|шт)\./)?.[1];
   const stock = text.match(/В наличии:\s*([\d.,]+)\s*(кг|шт)\./);
   if (!stock || stock[2]!==unit || !(Number(stock[1].replace(',','.'))>0)) return;
-  const row = {shop:5,k,cost,label,age,u:shopUrl+path};
+  const row = {shop:5,k,cost,label,age,u:productUrl(product)};
+  if (expectedSize!==undefined) {
+    const kg=text.match(/Вес единицы:\s*([\d.,]+)\s*кг(?:\s|$)/)?.[1];
+    if (!kg || Number(kg.replace(',','.'))*1000!==(expectedSize||1000)) return;
+    if (expectedSize ? unit!=='шт' : unit!=='кг' || !html.includes('ДАННЫЙ ТОВАР ПРОДАЁТСЯ НА ВЕС')) return;
+    return {...row,size:expectedSize};
+  }
   if (unit==='кг') {
     if (!['k','w','u','a'].includes(k)) return;
     const min = label.match(/от\s*(\d+)\s*кг/i);
@@ -56,7 +81,7 @@ export async function specialPrices(read) {
   const rows = [];
   for (let i=0;i<products.length;i+=3) {
     const results = await Promise.allSettled(products.slice(i,i+3).map(async product=>
-      extract(await read(shopUrl+product[2]),product)));
+      extract(await read(productUrl(product)),product)));
     for (const result of results) if (result.status==='fulfilled' && result.value) rows.push(result.value);
   }
   return rows;

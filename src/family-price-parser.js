@@ -39,7 +39,7 @@ const extraPatterns = {
   beans:/^фасоль (?=.*(?:белая|красная))(?=.*(?:консервирован|в собственном соку|\(без доб\. сахара\)))(?!.*(?:томат|барбекю|чили|приправ|соус|овощ))/,
   peas:/^горошек (?=.*зелен)(?=.*замор)(?!.*(?:смесь|соус))/,
   beef:/^(?=.*говя)(?:мякоть|бедро|говядина мякоть)(?!.*(?:фарш|маринад|запеч|на кости))/,
-  pork:/^эскалоп (?:из )?свин(?!.*(?:маринад|панир|соус|копчен))/,
+  pork:/^(?:эскалоп (?:из )?свин(?!.*(?:маринад|панир|соус|копчен))|стейк сочный свиной мираторг охлажденный 400 г$)/,
   broccoli:/^(?:капуста )?брокколи(?=.*зам(?:ор|\.))(?!.*(?:смесь|соус|цветн|сливк))/,
   cauliflower:/^(?:капуста цветная|цветная капуста)(?=.*замор)(?!.*(?:смесь|соус|брокколи|сливк))/,
   pepper:/^перец (?=.*(?:сладк|болгарск|рамиро))(?!.*(?:остр|жгуч|чили|консерв|фаршир|молот|сушен))/,
@@ -109,8 +109,10 @@ export function parseCenza(html,k,u) {
 
 export function parseHistory(html, k, u) {
   const name = clean(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1]);
-  const source = clean(html).match(/Магазин:\s*(ВкусВилл vkusvill\.ru|Азбука вкуса av\.ru), Москва(?:\s|$)/i)?.[1];
+  const source = clean(html).match(/Магазин:\s*(ВкусВилл vkusvill\.ru|Азбука вкуса av\.ru|Дикси dixy\.ru), Москва(?:\s|$)/i)?.[1];
   if (!source || !matches(k, name)) return [];
+  const dixy=/dixy/i.test(source);
+  if (dixy && (k!=='u'||u!=='https://inflationindex.ru/product/418'||!/^Лук репчатый 1\s*кг$/i.test(name))) return [];
   const size = packSize(k, name);
   if (!size) return [];
   const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)]
@@ -118,7 +120,7 @@ export function parseHistory(html, k, u) {
     .filter(Boolean).sort((a,b)=>b[1].localeCompare(a[1]));
   if (!rows.length) return [];
   const [,day,price] = rows[0];
-  return [{shop:/vkusvill/i.test(source) ? 9 : 10,k,label:name,size,cost:money(price),age:day.split('-').reverse().join('.'),u}];
+  return [{shop:dixy ? 3 : /vkusvill/i.test(source) ? 9 : 10,k,label:name,size,cost:money(price),age:day.split('-').reverse().join('.'),u}];
 }
 
 export function parseLavka(html, keys, age) {
