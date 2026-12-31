@@ -38,13 +38,13 @@ button,a,summary,select{touch-action:manipulation;-webkit-tap-highlight-color:tr
 svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .symbols{position:absolute;width:0;height:0;overflow:hidden}
 img{display:block;max-width:100%}
-html{scroll-padding-top:24px}
+html{scroll-padding-top:118px}
 :root{--green:#256246;--mint:#e7f3e9;--soft:#f4eef5;--paper:#fdfbfd;--muted:#675e6a}
 .wrap{width:min(1160px,90%);margin:auto}
-header{background:#fff;border-bottom:1px solid var(--line)}
+.berry-bar{position:sticky;top:0;z-index:8;background:#fffdfefa;border-bottom:1px solid var(--line);box-shadow:0 2px 12px #441c3706}
 .bar,.brand,nav,.actions,.receipt-line,.section-top,.price-row,.cta,footer,.chain,.eyebrow,.route{display:flex;align-items:center;gap:12px}
 .bar,.section-top,.receipt-line,.price-row,.cta,footer{justify-content:space-between}
-.bar{min-height:84px}
+.bar{min-height:74px}
 .brand{font:30px Lobster,Georgia,serif;letter-spacing:-.03em;color:var(--berry);gap:10px}
 .brand img{border-radius:50%}
 nav{gap:34px;font-weight:600;font-size:15px}
@@ -53,27 +53,33 @@ nav a:hover,.subtle:hover,.edit:hover{text-decoration:underline;text-underline-o
 .btn{padding:18px 26px;background:var(--berry);color:white;box-shadow:0 6px 16px #83244316;font-size:17px}
 .btn:hover{background:var(--deep);transform:translateY(-1px)}
 .btn.mini{font-size:15px;padding:13px 20px;border-radius:14px}
-.hero{display:grid;grid-template-columns:1fr .95fr;align-items:center;gap:6%;padding-block:clamp(52px,6vw,86px) clamp(76px,8vw,112px)}
+.hero{display:grid;grid-template-columns:1fr .95fr;align-items:center;gap:30px 3%;padding-block:clamp(34px,5vw,74px) clamp(40px,5vw,72px)}
+.berry-bar .btn,.hero .btn,.berry-closing .btn{border-radius:999px}
+.hero .eyebrow,.berry-week .eyebrow{display:inline-flex;background:var(--pink);border-radius:999px;padding:6px 15px;font-size:14px}
+.berry-caption{margin-top:16px;font-size:13px;color:var(--muted)}
+.hero #resume-order,.hero #recover-purchase{margin:12px 12px 0 0;font-size:14px}
+.berry-receipt{grid-column:1/-1;background:white;border-radius:22px;border:1px solid var(--line);padding:22px 26px;display:grid;grid-template-columns:1.25fr repeat(4,1fr);align-items:center;gap:18px}
+.berry-receipt .ticket-title{font-size:23px}
+.berry-receipt .receipt-line{display:grid;gap:4px;margin:0;font-size:14px}
+.berry-receipt .receipt-line strong{font-size:19px}
+.berry-receipt .fine{grid-column:1/-1;margin:0}
 h1,h2,.ticket-title{font:700 clamp(38px,4vw,54px)/1.1 Bitter,Georgia,serif;letter-spacing:-.044em;text-wrap:balance}
 h1{font-size:clamp(43px,5vw,71px);line-height:1.05;margin:22px 0}
 h1 em{color:var(--berry);font-style:normal}
 h3{font-size:22px;letter-spacing:-.03em;line-height:1.25}
-.lede{font-size:clamp(17px,1.42vw,20px);color:var(--muted);max-width:49ch;line-height:1.55;letter-spacing:-.01em}
+.lede{font-size:clamp(17px,1.42vw,20px);color:var(--muted);max-width:39ch;line-height:1.55;letter-spacing:-.01em}
 .eyebrow{font-size:15px;font-weight:650;color:var(--berry);gap:7px;letter-spacing:-.01em}
 .actions{gap:22px;margin-top:30px;flex-wrap:wrap}
 .subtle,.edit{color:var(--deep);font-weight:600}
 .fine,small{font-size:14px;line-height:1.48;color:var(--muted)}
 .fine{margin-top:16px}
-.visual{isolation:isolate;position:relative;align-self:stretch;min-height:435px}
-.hero-food{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:36px 36px 120px 36px}
-.paper{position:absolute;bottom:-22px;left:-32px;width:min(78%,340px);background:#fff;filter:drop-shadow(0 10px 24px #38192523);padding:24px 23px 20px;transform:rotate(-3deg);border-radius:12px 12px 0 0}
-.paper:after{content:'';position:absolute;top:calc(100% - 1px);left:0;width:100%;height:10px;background:linear-gradient(-45deg,transparent 50%,white 50%) 0 0/16px 16px,linear-gradient(45deg,transparent 50%,white 50%) 0 0/16px 16px}
-.ticket-title{font-size:25px;margin-bottom:14px}
+.visual{isolation:isolate;position:relative;align-self:center;aspect-ratio:1}
+.visual:before,.visual:after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(closest-side,#f8dfeb 5%,transparent)}
+.visual:after{inset:82% 9% 1%;background:radial-gradient(closest-side,#70385445,transparent);filter:blur(6px)}
+.hero-food{width:100%;height:auto;object-fit:contain}
 .receipt-line{margin-top:8px;font-size:16px;font-variant-numeric:tabular-nums}
 .receipt-line strong,.price-row b{white-space:nowrap;letter-spacing:-.02em}
-.perforation{margin:15px 0;border-top:2px dashed #ded4df}
 .positive{color:var(--green)}
-.paper .positive{font-size:20px}
 #compare{background:var(--soft);padding:68px 0}
 .section-top{gap:16px;flex-wrap:wrap}
 .section-top h2{margin-top:10px;font-size:clamp(33px,3.8vw,48px)}
@@ -157,9 +163,10 @@ footer .brand{font-size:23px}
 @media(max-width:980px){
   .layout{gap:22px}
   .wrap{width:92%}
-  .hero{gap:5%}
+  .hero{column-gap:5%}
+  .berry-receipt{grid-template-columns:repeat(4,1fr)}
+  .berry-receipt .ticket-title{grid-column:1/-1}
   .actions{gap:14px}
-  .paper{width:90%;left:-12px}
   .neighbours{gap:7px}
   .pick{font-size:13px}
   .caption{font-size:18px}
@@ -179,7 +186,21 @@ footer .brand{font-size:23px}
   .brand img{width:35px;height:35px}
   .btn.mini{font-size:14px;padding:11px 13px}
   .hero,.layout,.days,.faq,.lists{grid-template-columns:1fr}
-  .hero{gap:32px;padding:37px 0 70px}
+  .hero{display:flex;flex-direction:column;align-items:stretch;text-align:center;gap:0;padding:24px 0 38px}
+  .hero .lead{display:contents}
+  .hero .eyebrow{order:-4;align-self:center;font-size:13px}
+  .hero h1{order:-3;font-size:clamp(34px,10.6vw,50px);margin:14px 0 8px}
+  .hero .lede{font-size:16px;line-height:1.4;margin:auto}
+  .hero .actions{gap:6px;margin-top:16px}
+  .hero .btn{padding:15px 20px}
+  .hero .measure-hero{justify-content:center}
+  .berry-caption{margin-top:10px;font-size:12px}
+  .berry-receipt{display:block;padding:18px;margin-top:26px;text-align:left}
+  .berry-receipt .receipt-line{display:flex;margin-top:8px;gap:12px}
+  .berry-receipt .receipt-line strong{font-size:16px}
+  .berry-receipt .fine{margin-top:12px}
+  .berry-bar .btn.mini{font-size:13px;min-height:42px}
+  .berry-bar .bar{min-height:62px;gap:5px}
   .hero:has(.hero-shop:not([hidden])){padding-top:22px}
   .hero-shop{max-width:none;margin-top:17px}
   .hero-shop .caption{font-size:16px}
@@ -189,14 +210,9 @@ footer .brand{font-size:23px}
   .actions{margin-top:23px}
   .actions .btn,.actions a{width:100%;text-align:center}
   .actions a{padding:4px}
-  /* Both children are absolute. WebKit needs a definite width that can shrink on rotation. */
-  .visual{width:100%;min-width:0;min-height:0;aspect-ratio:1.2;max-height:390px}
-  .hero-food{border-radius:23px 23px 66px 23px}
-  .paper{left:10px;width:min(83%,320px);padding:16px;bottom:-21px}
-  .ticket-title{font-size:21px;margin-bottom:9px}
+  /* Reserve space for the square poster in WebKit. */
+  .visual{width:100%;min-width:0;aspect-ratio:1;max-width:min(94%,41svh,380px);margin:0 auto 13px;order:-2}
   .receipt-line{font-size:14px;margin-top:5px}
-  .paper .positive{font-size:17px}
-  .perforation{margin:10px 0}
   #compare{padding:39px 0}
   #context{margin:12px 0}
   .section-top h2{margin-top:7px}
@@ -224,7 +240,7 @@ footer .brand{font-size:23px}
   .btn.mini{font-size:13px;padding:10px}.bar{gap:5px}
   .pick,#family-quiz .pick{font-size:12px;overflow-wrap:anywhere}
   .estimate{padding:15px}.chain{font-size:14px}.price-row{font-size:15px}
-  .paper{width:94%;left:0}.pick>svg{top:4px;right:3px}
+  .pick>svg{top:4px;right:3px}
   .by-week{font-size:11px}.by-week>:nth-child(-n+4){font-size:11px}
   .grocery{gap:5px;font-size:14px}.grocery input{margin-inline:0}
 }
@@ -350,3 +366,46 @@ footer .brand{font-size:23px}
 #family-quiz[data-step=result] .fq-bottom:has(.fq-tariff){padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 #family-quiz[data-step=result] .fq-tariff{margin-bottom:7px}
 #family-quiz[data-step=result] .fq-bottom .fq-consent{margin-bottom:8px}
+
+/* The public page shares the installed store, quiz and payment handlers. */
+.berry-week{background:linear-gradient(130deg,#f9eaf0,#f6eff9)}
+.berry-week .wrap,.berry-closing .wrap{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:6%;padding-block:clamp(48px,6vw,90px)}
+.berry-week .eyebrow{background:#fffc}
+.berry-week h2{margin:17px 0 23px}
+.berry-week em,.berry-closing em{font-style:normal;color:var(--berry)}
+.berry-week dl{margin:0;background:#fffc;box-shadow:0 12px 22px #88365308;border-radius:24px;padding:4px 22px}
+.berry-week dt{font-size:14px;color:var(--muted);padding-top:15px}
+.berry-week dd{margin:0;padding:3px 0 14px;font-size:18px;font-weight:600;line-height:1.3}
+.berry-week dd+dt{border-top:1px solid var(--line)}
+.berry-dishes{position:relative;aspect-ratio:1.19}
+.berry-dishes img{position:absolute;width:50%;aspect-ratio:1;object-fit:cover;border:clamp(7px,1.4vw,16px) solid #fffaf6;box-shadow:0 4px 3px #58495136,0 18px 32px #52213438;border-radius:50%}
+.berry-dishes img:first-child{top:0;right:0}
+.berry-dishes img:nth-child(2){left:1%;top:20%}
+.berry-dishes img:last-child{left:28%;bottom:0;width:58%}
+.berry-closing .cta{grid-template-columns:40% auto;margin:auto;border:0}
+.berry-closing img{width:100%;height:auto;max-height:420px;object-fit:contain}
+.berry-closing .demo{display:block;text-align:left;margin-top:22px}
+.berry-closing .measure-bottom{justify-content:flex-start}
+.berry-closing+.faq{border-top:1px solid var(--line)}
+@media(max-width:840px){.berry-bar nav{display:none}}
+@media(max-width:760px){
+  .berry-week .wrap,.berry-closing .wrap{grid-template-columns:1fr;gap:26px;padding-block:38px;text-align:center}
+  .berry-week dl{text-align:left;padding-inline:16px}
+  .berry-week dd{font-size:16px}
+  .berry-dishes{width:min(90%,375px);margin:auto}
+  .berry-closing img{width:min(62%,260px);margin:auto}
+  .berry-closing .demo{text-align:center}
+  .berry-closing .btn{width:100%}
+  .berry-closing .measure-bottom{justify-content:center}
+}
+@media(max-width:365px){
+  .hero .btn,.berry-closing .btn{font-size:15px;padding-inline:12px}
+  .berry-bar .btn.mini{font-size:12px;padding:9px}
+  .berry-bar .brand{font-size:19px}
+  .berry-bar .brand img{width:27px;height:27px}
+}
+@media(max-height:700px) and (max-width:760px){
+  .hero .visual{max-width:min(82%,35svh)}
+  .hero h1{font-size:34px;margin:9px 0 4px}
+  .hero .lede{font-size:15px}
+}
