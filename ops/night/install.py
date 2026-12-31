@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -57,7 +58,22 @@ def main():
     day = plan["date"]
     start = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=TZ, hour=3)
     check(datetime.now(TZ) < start - timedelta(minutes=10), "too late to arm")
-    check(D == Path("/var/lib/recipeboibot-night") / day / role, "wrong folder")
+    slot = plan.get("slot", day)
+    if "slot" in plan:
+        trial = plan["trialOnly"]
+        suffix = "-auto" if day == "2026-12-28" else ""
+        check(type(trial) is bool and re.fullmatch(day + (r"-trial-[a-f0-9]{12}" if trial else suffix), slot),
+              "invalid automatic slot")
+        check(not trial or sys.argv[1] == "rehearse", "simulation cannot arm")
+        check(plan["authorization"]["pr"] > 7 and plan["authorization"]["revision"] == plan["revision"]
+              and plan["authorization"]["date"] == day, "authorization mismatch")
+        if not trial and suffix:
+            legacy = D.parent.parent / day / role
+            old = "recipeboibot-night-" + role + "-" + day.replace("-", "") + ".timer"
+            check(not legacy.exists() or (legacy / "cancelled").exists(), "manual slot occupied")
+            for verb in ("is-active", "is-enabled"):
+                check(subprocess.run(["systemctl", verb, "--quiet", old]).returncode != 0, "manual timer exists")
+    check(D == Path("/var/lib/recipeboibot-night") / slot / role, "wrong folder")
     for path in [D, D.parent, D.parent.parent]:
         check(path.stat().st_uid == 0 and not path.stat().st_mode & 0o077, "unsafe folder")
     for name in plan["files"]:
@@ -66,7 +82,7 @@ def main():
     mode = "rehearse" if sys.argv[1] == "rehearse" else role
     if mode != "rehearse":
         check((D / "rehearsed").read_text().strip() == fingerprint, "not rehearsed")
-    stem = "recipeboibot-night-" + role + "-" + day.replace("-", "")
+    stem = "recipeboibot-night-" + role + "-" + slot.replace("-", "")
     if mode == "rehearse":
         check(not (UNITS / (stem + ".timer")).exists(), "timer already armed")
         stem += "-trial"

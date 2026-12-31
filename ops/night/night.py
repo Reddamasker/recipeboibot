@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -90,7 +91,7 @@ def command(*args, data=None, limit=45, extra=None, label=None, output=None):
 
 
 def at_rest():
-    require(HOME == Path("/var/lib/recipeboibot-night") / PLAN["date"] / PLAN["kind"], "wrong slot")
+    require(HOME == Path("/var/lib/recipeboibot-night") / PLAN.get("slot", PLAN["date"]) / PLAN["kind"], "wrong slot")
     require(HOME.stat().st_uid == 0 and not HOME.stat().st_mode & 0o077, "unsafe slot")
     require(re.fullmatch(r"[a-f0-9]{40}", PLAN["revision"]), "bad revision")
     require(PLAN["kind"] in ("watch", "release"), "bad role")
@@ -106,8 +107,12 @@ def qualified(now=None):
     current = time.time() if now is None else now
     require(0 <= current - PLAN["testAt"] < 86400, "expired validation")
     c = PLAN["checks"]
-    require(all(c.get(k) is True for k in ("approved", "support", "monitoring", "drafts", "fulfillment",
-                                          "recipient", "browserProfiles", "preflight")), "incomplete clearance")
+    keys = ("support", "monitoring", "drafts", "fulfillment", "recipient", "preflight")
+    if not PLAN.get("trialOnly"):
+        keys += ("approved", "browserProfiles")
+    require(all(c.get(k) is True for k in keys), "incomplete clearance")
+    if "authorization" in PLAN:
+        require(digest(HOME / "full.log") == PLAN["report"], "test report changed")
     require(c["revision"] == PLAN["revision"] and c["base"] == PLAN["base"] and
             c["date"] == PLAN["date"] and c["expectedTests"] == PLAN["passed"] and
             c["archiveSHA256"] == PLAN["checksum"] and c["sourceSHA256"] == PLAN["expectedSource"],
@@ -190,10 +195,15 @@ def verify_base(done):
     require(ids[done*2:] == previous_images[done*2:], "running image changed")
     if done:
         require(len(set(ids[:done*2])) == 1, "image mismatch")
+        if "candidate" in PLAN:
+            require(ids[0] == PLAN["candidate"], "promoted unexpected image")
     return ids
 
 
 def verify_origin():
+    if "authorization" in PLAN:
+        command("python3", "-I", "-B", "approval.py", data=json.dumps(PLAN).encode(),
+                label="authorization revoked or unavailable", limit=55)
     result = command("git", "ls-remote", GITHUB, "refs/heads/main", limit=20)
     require(result.split() == [PLAN["base"].encode(), b"refs/heads/main"], "origin/main changed")
 
@@ -215,6 +225,12 @@ def guard_script(label):
     require(re.fullmatch("[0-9]{8}", day), "invalid day")
     extra = '  case "$(TZ=Europe/Moscow date +%Y%m%d%H%M)" in\n'
     extra += "    " + day + "03[0-5][0-9]|" + day + "04[0-1][0-9]) ;; *) return 1 ;; esac\n"
+    if label == "test" and "candidate" in PLAN:
+        image = PLAN["candidate"]
+        build = "docker compose -f compose.test.yaml build app\n"
+        require(re.fullmatch("sha256:[a-f0-9]{64}", image) and body.count(build) == 1, "invalid image hook")
+        # Previous image already backed up. The standard isolated suite still executes before stop.
+        body = body.replace(build, "docker tag " + image + " recipeboibot-test-app:latest\n")
     path = HOME / ("guarded-" + f)
     save(path, body.replace(hook, hook + extra).encode())
     command("sh" if label == "production" else "bash", "-n", path)
@@ -286,6 +302,9 @@ def preflight():
     verify_clock()
     verify_origin()
     verify_base(0)
+    if "candidate" in PLAN:
+        require(command("docker", "image", "inspect", "-f", "{{.Id}}", PLAN["candidate"]).decode()
+                == PLAN["candidate"], "candidate no longer available")
     require(PLAN["live"] != PLAN["revision"], "already deployed")
     check_space(0, HOME / "release.tgz", uploading=True)
     command("flock", "-w", "90", DLOCK, "true", limit=100)
@@ -343,6 +362,8 @@ def switch(index, archive):
     env = {"MAX_SUPPORT_EXPECTED": PLAN["receipt"]} if index == 2 else {}
     require(in_window(label), "insufficient rollback time " + label)
     log("starting " + label)
+    if "authorization" in PLAN:
+        runpy.run_path(str(HOME / "recovery.py"))["checkpoint"](HOME, PLAN, index)
     with (HOME / (label + ".log")).open("xb") as private:
         command(*calls[index], extra=env, limit=None, label="switch " + label, output=private)
     verify_base(index + 1)
@@ -417,6 +438,7 @@ def routes_twice(remote):
 
 
 def deploy():
+    require(not PLAN.get("trialOnly"), "rehearsal has no deploy path")
     require(PLAN["kind"] == "release" and in_window("begin"), "not the approved start time")
     require((HOME / "rehearsed").is_file(), "missing rehearsal")
     claim(HOME / "started")
@@ -437,12 +459,24 @@ def deploy():
         log("all switches done, waiting for two distinct healthy monitoring cycles")
         status = "complete" if routes_twice(False) else "attention"
         audit()
+        if "authorization" in PLAN:
+            require(status == "complete", "post-release monitoring failed")
         save(HOME / "result", (status + "\n").encode())
         mark(status)
         log(status)
         return status == "complete"
     except Exception:
         try:
+            if "authorization" in PLAN:
+                try:
+                    require(digest(HOME / "recovery.py") == PLAN["files"]["recovery.py"], "recovery tool changed")
+                    runpy.run_path(str(HOME / "recovery.py"))["restore"](HOME, PLAN)
+                    verify_base(0)
+                    log("previous versions verified")
+                except Exception:
+                    log("rollback could not be confirmed; operator required")
+            if "authorization" in PLAN:
+                save(HOME / "result", b"failed\n")
             mark("failed")
         finally:
             try:
@@ -458,6 +492,8 @@ def deploy():
 # The second server only receives opaque event receipts and the route checker.
 # No SSH key, application credentials, archive or deployment action on that host.
 ALERTS = {
+    "started": "Второй сервер подтвердил старт ночного выпуска.",
+    "complete": "Выпуск завершён. Оба сервера подтвердили два цикла проверок.",
     "missing": "К 03:03 мск второй сервер не увидел подтверждения запуска. Проверьте ночной выпуск.",
     "transport": "Второй сервер не смог прочитать подтверждение запуска. Состояние выпуска неизвестно.",
     "failed": "Ночной выпуск остановлен. Нужна проверка версий и состояния сервисов.",
@@ -476,6 +512,8 @@ def alert(kind):
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     require(re.fullmatch(r"[1-9]\d+", chat) and token, "missing existing operator channel")
     msg = "Твои рецепты · " + PLAN["date"] + "\n" + ALERTS[kind]
+    if "authorization" in PLAN:
+        msg += " PR #" + str(PLAN["authorization"]["pr"]) + " · " + PLAN["revision"][:12]
     req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage",
                                  data=json.dumps({"chat_id":chat, "text":msg}).encode(),
                                  headers={"Content-Type":"application/json"})
@@ -517,6 +555,8 @@ def watch():
                     break
             time.sleep(6)
         log("independent state " + state)
+        if "authorization" in PLAN and state not in ("missing", "transport"):
+            alert("started")
         if state in ("missing", "transport", "failed", "late"):
             alert(state)
             if state == "failed":
@@ -536,8 +576,10 @@ def watch():
             if state == "routes":
                 save(HOME / "result", b"attention\n")
                 return
-            if list(HOME.glob("notified-*")):
+            if any(p.name != "notified-started" for p in HOME.glob("notified-*")):
                 alert("recovered")
+            elif "authorization" in PLAN:
+                alert("complete")
             save(HOME / "result", b"complete\n")
             log("independently verified")
     except Exception:
@@ -570,6 +612,7 @@ def main():
     PLAN = json.loads((HOME / "plan.json").read_bytes())
     at_rest()
     mode = sys.argv[1]
+    require(not PLAN.get("trialOnly") or mode == "rehearse", "simulation cannot run")
     require(mode in ("rehearse", PLAN["kind"]) or mode == "audit" and PLAN["kind"] == "release", "wrong role")
     with (HOME.parent.parent / ("lock-" + PLAN["kind"])).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
