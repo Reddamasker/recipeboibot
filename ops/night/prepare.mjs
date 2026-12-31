@@ -44,7 +44,20 @@ const primary=join(out,'release'), watch=join(out,'watch');
 for(const folder of [primary,watch]) fs.mkdirSync(folder,{mode:0o700});
 const {presentation}=await import(pathToFileURL(resolve('scripts/deploy-family-landing.mjs')));
 const archive=join(primary,'release.tgz');
-const {checksum,expectedSource}=createBundle(rev,archive);
+assert([undefined,'family-live'].includes(gate.scope),'unknown scope');
+const website=gate.scope==='family-live';
+let before;
+if(website){
+  assert.equal(gate.metrika,true);
+  const prior=resolve(process.argv[4]);
+  assert.equal(git('-C',prior,'status','--porcelain'),'');
+  assert.equal(git('-C',prior,'diff','--name-only',main,'HEAD','--','scripts','src','public','deploy'),'');
+  const changes=git('diff','--name-only',gate.live,rev,'--','src','public','Dockerfile','package.json').split('\n');
+  for(const name of changes)assert(/^(src\/family-web\/|src\/family-(site|link-stats)\.js$|public\/(privacy\.html|dashboard\.js|assets\/family-berry\/))/.test(name),'non-site change: '+name);
+  const old=await import(pathToFileURL(join(prior,'scripts/deploy-family-landing.mjs')));
+  before=old.presentation('live');
+}
+const {checksum,expectedSource}=website?await (await import('./site-bundle.mjs')).siteBundle(rev,archive):createBundle(rev,archive);
 assert.equal(checksum,gate.archiveSHA256);
 assert.equal(expectedSource,gate.sourceSHA256);
 const beacon=Object.fromEntries(['trial','started','monitor','failed','complete','attention'].map(k=>[k,[randomBytes(24).toString('hex'),randomBytes(32).toString('hex')]]));
@@ -63,6 +76,14 @@ for(const [folder,kind] of [[primary,'release'],[watch,'watch']]){
     put('check-max-domain.mjs',committed('scripts/check-max-domain.mjs'));
     put('family-landing.py',committed('deploy/family-landing.py'));
     fields.landing=gate.landing;
+    if(website){
+      fields.scope='family-live';
+      // Compare the installed export, including the archive's platform line endings.
+      const sender=execFileSync('git',['archive','--format=tar.gz',rev,'deploy/metrika-starts']);
+      const tar=process.platform==='win32'?join(process.env.SystemRoot,'System32','tar.exe'):'tar';
+      fields.senderSHA256=sha(execFileSync(tar,['-xOzf','-','deploy/metrika-starts/starts.py'],{input:sender}));
+      put('live-before.json',Buffer.from(JSON.stringify({mode:'live',apply:false,rollback:false,revision:main,...before})));
+    }
     for(const mode of ['test','live']){
       assert.match(gate.landing[mode],/^[a-f0-9]{24}$/);
       put(mode+'.json',Buffer.from(JSON.stringify({mode,apply:false,rollback:false,revision:rev,...presentation(mode)})));

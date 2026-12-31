@@ -154,6 +154,53 @@ class Night(unittest.TestCase):
         self.assertEqual(apps,["test.sh","production.sh","max.sh"])
         self.assertEqual(events,[call("started"),call("monitor"),call("complete")])
 
+    def test_family_scope_switches_production_once(self):
+        n.PLAN["scope"]="family-live"
+        apps,events=self.simulate()
+        self.assertEqual(apps,["production.sh"])
+        callargs=next(c.args for c in self.cmd.call_args_list if c.args[0]=="sh")
+        self.assertEqual(callargs[3],self.home/("recipeboibot-release-"+n.PLAN["revision"]+".tgz"))
+        self.assertEqual(len(callargs),6)
+        self.assertEqual(events,[call("started"),call("monitor"),call("complete")])
+
+    def test_family_failure_never_changes_other_targets(self):
+        n.PLAN["scope"]="family-live"
+        apps,events=self.simulate("production.sh")
+        self.assertEqual(apps,["production.sh"])
+        self.assertEqual(events[-1],call("failed"))
+
+    def test_family_scope_rejects_bad_target_and_image_drift(self):
+        n.PLAN["scope"]="unknown"
+        with self.assertRaises(RuntimeError): n.website_only()
+        n.PLAN["scope"]="family-live"
+        for i in [0,2]:
+            with self.assertRaises(RuntimeError): n.switch(i,self.home/"release.tgz")
+        self.cmd.assert_not_called()
+        snap=self.mock("snapshot",return_value=[n.PLAN["live"]]*3)
+        images=self.mock("images",return_value=[n.PLAN["image"]]*6)
+        n.verify_base(0)
+        n.verify_base(1)
+        with self.assertRaises(RuntimeError): n.verify_base(2)
+        snap.return_value[1]=n.PLAN["revision"]
+        images.return_value[2:4]=["new"]*2
+        n.verify_base(2)
+        n.verify_base(3)
+        for index in [0,1,2,3,4,5]:
+            saved=images.return_value[index]
+            images.return_value[index]="unexpected"
+            with self.assertRaises(RuntimeError): n.verify_base(3)
+            images.return_value[index]=saved
+
+    def test_family_preflight_uses_old_shell_and_new_shell_after_switch(self):
+        n.PLAN.update(scope="family-live",landing={"live":"a"*24})
+        self.mock("in_window",return_value=True)
+        self.cmd.return_value=b'{"release":"aaaaaaaaaaaaaaaaaaaaaaaa"}'
+        with patch.object(Path,"read_text",return_value="include /var/www/dishfinder-family/live/releases/"+"a"*24+"/route.conf;"):
+            n.landing("live")
+            self.assertEqual(self.cmd.call_args.args[-2:],("live-before","check"))
+            n.landing("live",True)
+            self.assertEqual([x.args[-2:] for x in self.cmd.call_args_list[-2:]],[("live","check"),("live","apply")])
+
     def test_production_failure_blocks_max(self):
         apps,events=self.simulate("production.sh")
         self.assertEqual(apps,["test.sh","production.sh"])

@@ -106,6 +106,10 @@ def qualified(now=None):
     current = time.time() if now is None else now
     require(0 <= current - PLAN["testAt"] < 86400, "expired validation")
     c = PLAN["checks"]
+    require(c.get("scope") == PLAN.get("scope"), "scope mismatch")
+    if website_only():
+        require(c.get("metrika") is True and digest(Path("/opt/recipeboibot-metrika/starts.py")) == PLAN["senderSHA256"], "payment sender changed")
+        command("systemctl", "is-active", "--quiet", "recipeboibot-metrika.timer")
     require(all(c.get(k) is True for k in ("approved", "support", "monitoring", "drafts", "fulfillment",
                                           "recipient", "browserProfiles", "preflight")), "incomplete clearance")
     require(c["revision"] == PLAN["revision"] and c["base"] == PLAN["base"] and
@@ -181,8 +185,24 @@ def images():
     return [row.split()[0] for row in rows]
 
 
+def website_only():
+    scope = PLAN.get("scope")
+    require(scope in (None, "family-live"), "invalid scope")
+    return scope == "family-live"
+
+
 def verify_base(done):
     previous = [PLAN.get("testLive", PLAN["live"]), PLAN["live"], PLAN["live"]]
+    if website_only():
+        # Stage 1 is the only allowed switch. Test and MAX must stay on the original release.
+        ids = images()
+        original = [PLAN.get("testImage", PLAN["image"])] * 2 + [PLAN["image"]] * 4
+        if done >= 2:
+            previous[1] = PLAN["revision"]
+            require(ids[2] == ids[3] and ids[2] != PLAN["image"], "production worker mismatch")
+            original[2:4] = ids[2:4]
+        require(snapshot() == previous and ids == original, "site release drift")
+        return ids
     expected = [PLAN["revision"]] * done + previous[done:]
     require(snapshot() == expected, "running release changed")
     ids = images()
@@ -244,8 +264,9 @@ data=json.loads(Path(sys.argv[1]+'.json').read_bytes())
 data['apply']=sys.argv[2]=='apply'
 publish(data)
 """
+    source = "live-before" if website_only() and mode == "live" and not publish else mode
     def invoke(action):
-        raw = command("python3", "-I", "-B", "-c", call, mode, action, limit=120, label="landing " + mode + " " + action)
+        raw = command("python3", "-I", "-B", "-c", call, source, action, limit=120, label="landing " + mode + " " + action)
         return json.loads(raw)["release"]
     # Another timer can take a nonblocking lock while the staging worker starts.
     # Retry only a read-only check, never an apply.
@@ -311,9 +332,21 @@ def preflight():
 
 def audit():
     ids = verify_base(3)
-    for name in ROOTS:
-        command("bash", "verified-image.sh", name, PLAN["revision"], PLAN["checksum"],
-                PLAN["expectedSource"], ids[0], limit=120, label="runtime parity " + name)
+    if website_only():
+        for name in (ROOTS[1], ROOTS[1] + "-media"):
+            actual = command("docker", "exec", "-i", name, "node", "--input-type=module",
+                             data=(HOME / "release-source-hash.js").read_bytes(), limit=120)
+            require(actual.decode() == PLAN["expectedSource"], "production source mismatch")
+        page = command("curl", "-fsS", "--max-time", "15", "https://dishfinder.ru/family-menu/")
+        require(b"family-direct-20261231-v1" in page and b"measure-label" not in page and
+                b"data-no-measure" not in page and b"familyFunnelControl" in page, "wrong family script")
+        policy = command("curl", "-fsS", "--max-time", "15", "https://dishfinder.ru/privacy.html")
+        require(b"family-direct-20261231-v1" in policy, "policy mismatch")
+        landing("test")
+    else:
+        for name in ROOTS:
+            command("bash", "verified-image.sh", name, PLAN["revision"], PLAN["checksum"],
+                    PLAN["expectedSource"], ids[0], limit=120, label="runtime parity " + name)
     max_check()
     command("docker", "exec", ROOTS[2], "node", "-e",
             "if(!process.env.MAX_FEEDBACK_USER_ID)process.exit(1)", label="recipient not active")
@@ -324,6 +357,7 @@ def audit():
 
 
 def switch(index, archive):
+    require(not website_only() or index == 1, "wrong site target")
     label = LABELS[index]
     log("checking " + label)
     at_rest()
@@ -340,6 +374,9 @@ def switch(index, archive):
     calls = [("bash", script, sha, src, rev),
              ("sh", script, rev, archive, "https://dishfinder.ru", src, sha),
              ("bash", script, "--apply", rev, sha, src, "--shared")]
+    if website_only():
+        require(archive == UPLOAD / ("recipeboibot-release-" + rev + ".tgz"), "wrong production archive")
+        calls[1] = ("sh", script, rev, archive, "https://dishfinder.ru", src)
     env = {"MAX_SUPPORT_EXPECTED": PLAN["receipt"]} if index == 2 else {}
     require(in_window(label), "insufficient rollback time " + label)
     log("starting " + label)
@@ -424,14 +461,15 @@ def deploy():
         mark("started")
         log("start receipt issued")
         preflight()
-        archive = UPLOAD / ("recipeboibot-test-release-" + PLAN["checksum"] + ".tgz")
+        name = "recipeboibot-release-" + PLAN["revision"] if website_only() else "recipeboibot-test-release-" + PLAN["checksum"]
+        archive = UPLOAD / (name + ".tgz")
         require(not archive.exists() and not archive.is_symlink(), "upload already exists")
         with archive.open("xb") as dest, (HOME / "release.tgz").open("rb") as source:
             shutil.copyfileobj(source, dest)
         require(in_window("test"), "late preflight")
         upgrade_monitor()
         mark("monitor")
-        for i in range(3):
+        for i in ((1,) if website_only() else range(3)):
             switch(i, archive)
         audit()
         log("all switches done, waiting for two distinct healthy monitoring cycles")
