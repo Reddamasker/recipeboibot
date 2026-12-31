@@ -114,6 +114,12 @@ export function familyDetailsReport(db,params,now=Date.now()){
       depth25:count('depth_25'),depth50:count('depth_50'),depth75:count('depth_75'),
       details:count('products','stores','month'),faq:count('faq_0','faq_1','faq_2','faq_3','faq_4','faq_5'),
       price:count('faq_5'),bottom:count('depth_95'),errors:count('sample_error')};
+    const examples=sets.filter(s=>s.has('berry'));
+    if(examples.length){
+      const distinct=key=>examples.filter(s=>s.has(key)).length;
+      landing.berry={visits:examples.length,week:distinct('seen_week'),day:distinct('berry_day'),
+        recipe:distinct('berry_recipe'),portions:distinct('berry_portions'),stock:distinct('berry_stock'),list:distinct('berry_list')};
+    }
   }
   return {...base,visits,total:eligible.length,landing};
 }

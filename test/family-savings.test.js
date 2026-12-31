@@ -12,9 +12,9 @@ const S=FamilySavings(prices,now),E=S.engine;
 const state={...E.fresh(),store:6,shops:[6,7]};
 const plans=S.planWeeks(state);
 const sum=(items,get)=>items.reduce((s,x)=>s+get(x),0);
-test('online page retains the actual checkout and has no demo unlock, recipes or net-access caption in the markup',()=>{
+test('classic online page retains the actual checkout and has no demo unlock, recipes or net-access caption in the markup',()=>{
   for(const mode of ['live','preview','test']){
-    const html=build({online:true,mode,ads:mode==='live'});
+    const html=build({online:true,mode,ads:mode==='live',berry:false});
     const markup=html.split('<script>')[0];
     assert.ok(markup.includes('<h1>Меню на троих<br>на всю неделю<br><em>за 4 744 ₽</em></h1>'));
     const lead=markup.match(/<p class="lede">([^<]+)<\/p>/)?.[1];
@@ -29,7 +29,7 @@ test('online page retains the actual checkout and has no demo unlock, recipes or
   }
 });
 test('mobile hero reserves the photo width for its absolutely positioned receipt in WebKit',()=>{
-  const html=build({online:true,mode:'live'});
+  const html=build({online:true,mode:'live',berry:false});
   const mobile=html.split('@media(max-width:760px){')[1].split('@media')[0];
   const visual=mobile.match(/\.visual\s*\{([^}]+)\}/)?.[1];
   assert.match(visual,/(?:^|;)\s*width:\s*100%\s*(?:;|$)/);

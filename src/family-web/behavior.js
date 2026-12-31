@@ -5,6 +5,9 @@ function observeFamilyLanding(push,flush,visible) {
   const sections=[['offer','.hero'],['comparison','#compare'],['questions','#faq'],['footer','footer']]
     .map(([code,selector])=>[code,document.querySelector(selector)]);
   if(sections.some(([,el])=>!el))return;
+  const berry=sections[0][1].classList?.contains('berry-hero');
+  if(berry)sections.push(...[['week','#week'],['dish','.berry-recipe'],['pantry','#pantry']]
+    .map(([code,selector])=>[code,document.querySelector(selector)]).filter(([,el])=>el));
   const seen=new Set(), active=new Map();
   let tick=null,last=null,stopped=false,pending=false,count=0;
   const shown=()=>visible()&&!document.querySelector('dialog[open]');
@@ -32,6 +35,7 @@ function observeFamilyLanding(push,flush,visible) {
       const height=Math.min(innerHeight,r.bottom)-Math.max(0,r.top);
       if(height>=Math.min(100,r.height/2,innerHeight/4)&&height>0){
         mark('seen_'+code);
+        if(berry&&code==='offer')mark('berry');
         const test=el.dataset?.shopTest;
         if(code==='offer'&&(test==='shop_picker'||test==='shop_control'))mark(test);
       }
@@ -73,6 +77,14 @@ function observeFamilyLanding(push,flush,visible) {
     }
     if(el.matches('#resume-order')){stop();return;}
     save();
+    if(berry){
+      if(el.matches('[data-berry-day]'))mark('berry_day');
+      if(el.matches('[data-meal]'))mark('berry_recipe');
+      if(el.matches('[data-pack]'))mark('berry_stock');
+      if(el.matches('[data-portion]'))mark('berry_portions');
+      if(el.matches('.berry-list summary')&&!el.parentElement.open){mark('berry_list');return;}
+      if(el.matches('.berry-list summary'))return;
+    }
     if(el.matches('a[href="#compare"]'))emit('compare');
     if(el.matches('a[href="#faq"]'))emit('faq');
     if(el.matches('a[href="#top"]'))emit('top');

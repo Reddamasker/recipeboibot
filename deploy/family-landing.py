@@ -106,8 +106,11 @@ def assemble(mode, template, backend, headers):
     require(headers['content-security-policy'] == csp, 'Unexpected script, CSP or advertising configuration')
     shell = original[:match.start()] + SLOT + original[match.end():]
     require(Contract(template).items == Contract(shell).items, 'Interactive markup changed. Use the full release.')
+    comparison = ('shops', 'result', 'compare', 'berry-pot', 'berry-stock', 'berry-count', 'berry-days',
+                  'berry-meals', 'berry-ingredients', 'week', 'pantry') if 'id="berry-pot"' in shell else ('ex-both',)
+    require(all(f'id="{key}"' in template for key in comparison), 'Missing comparison controls')
     require('<h1>' in template and 'id="payment"' in template and 'id="resume-order"' in template
-            and 'data-start-quiz' in template and 'id="ex-both"' in template, 'Missing quiz, comparison or checkout')
+            and 'data-start-quiz' in template, 'Missing quiz or checkout')
     return template.replace(SLOT, match[0]).encode(), csp
 
 

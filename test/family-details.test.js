@@ -63,6 +63,27 @@ test('pre-quiz filter counts measured visits once, including visits without adve
   db.prepare("DELETE FROM product_analytics_metadata WHERE key='family_landing_since'").run();
   assert.equal(read(db,'landing').landing,null);
 });
+test('berry actions stay in the public report and never imply a quiz, an experiment assignment or a personal quote',t=>{
+  const db=fixture(t);
+  addEvent(db,'view');
+  const landing=(seq,value)=>({...ev(seq,0,'landing',value),ms:value.startsWith('time_')?700:0});
+  const codes=['berry','berry_day','berry_recipe','berry_stock','berry_portions','berry_list',
+    'seen_week','time_week','seen_dish','time_dish','seen_pantry','time_pantry'];
+  for(let i=0;i<codes.length;i+=6){
+    const part=batch(...codes.slice(i,i+6).map((code,j)=>landing(i+j+1,code)));
+    assert.equal(recordFamilyDetails(db,part,now),true);
+    assert.equal(recordFamilyDetails(db,{...part,attempt:2},now),true);
+  }
+  assert.equal(recordFamilyDetails(db,batch(landing(13,'berry_stock=q')),now),false);
+  const report=read(db,'landing');
+  assert.equal(report.total,1);
+  assert.equal(report.visits[0].steps.length,codes.length);
+  assert.deepEqual(report.landing.berry,{visits:1,week:1,day:1,recipe:1,portions:1,stock:1,list:1});
+  assert.equal(read(db,'quiz').total,0);
+  assert.equal(read(db,'landing','&edition=budget').total,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM family_web_events WHERE action!='view'").get().n,0);
+});
+
 test('store split uses a visible hero, deduplicates choices and follows each visit for ten full minutes across midnight',t=>{
   const db=fixture(t);
   const entry=Date.parse('2026-12-19T20:59:30.000Z');

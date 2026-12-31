@@ -160,8 +160,11 @@ const insights=(()=>{
   const steps=['Магазины','Семья','Расписание','Бюджет','Вкусы и техника','Исключения','Запасы','Расчёт','Оплата'];
   const choices={price:'Дорого',menu:'Не подошло меню',shop:'Нет магазина',app:'Не хочу в бот',technical:'Ошибка на сайте',
     later:'Решу позже',exploring:'Просто смотрю',long:'Долго заполнять',payment:'Не смогли оплатить',other:'Другое'};
-  const sections={offer:'Предложение',comparison:'Сравнение магазинов',questions:'Перед покупкой',footer:'Низ страницы'};
-  const landingLabels={compare:'Нажали «Сравнить цены»',faq:'Нажали «Вопросы»',top:'Вернулись наверх',
+  const sections={offer:'Предложение',comparison:'Сравнение магазинов',questions:'Перед покупкой',footer:'Низ страницы',week:'Пример недели',dish:'Пример рецепта',pantry:'Запасы в примере'};
+  const landingLabels={
+    berry:'Версия с кастрюлей',berry_day:'Выбрали день в примере',berry_recipe:'Открыли блюдо из примера',
+    berry_stock:'Изменили запасы в примере',berry_portions:'Изменили число порций в примере',
+    berry_list:'Открыли список покупок в примере',compare:'Перешли к сравнению цен',faq:'Нажали «Вопросы»',top:'Вернулись наверх',
     terms:'Открыли условия доступа',privacy:'Открыли политику',month:'Развернули расчёт за четыре недели',
     products:'Посмотрели выгоду по продуктам',stores:'Развернули цены по магазинам',
     faq_0:'Открыли пояснение о цене недели',faq_1:'Открыли вопрос о сравнении цен',faq_2:'Открыли вопрос о числе закупок',
@@ -436,11 +439,21 @@ const insights=(()=>{
         if(group?.measured){
           const panel=$('#fi-landing');panel.hidden=false;
           panel.append(node('h4','','Действия до анкеты · визитов с замерами '+number(group.measured)+' из '+number(total)));
-          for(const [key,label] of [['comparison','Видели блок сравнения'],['compare','Нажали «Сравнить цены»'],['sample','Меняли магазины'],
+          for(const [key,label] of [['comparison','Видели блок сравнения'],['compare','Перешли к сравнению цен'],['sample','Меняли магазины'],
             ['details','Раскрывали расчёт'],['faq','Открывали вопросы'],['price','Открывали вопрос о цене доступа'],['errors','Возникла ошибка сравнения'],
             ['depth25','Видели 25% страницы'],['depth50','Видели 50% страницы'],['depth75','Видели 75% страницы'],['bottom','Видели 95% страницы']]){
             const row=node('div'),bar=node('progress');bar.max=group.measured;bar.value=group[key];bar.setAttribute('aria-label',label);
             row.append(node('span','',label),bar,node('strong','',number(group[key])));panel.append(row);
+          }
+          if(group.berry?.visits){
+            const sample=group.berry;
+            panel.append(node('h4','','Версия с кастрюлей · '+number(sample.visits)+' визитов без старта анкеты'));
+            for(const [key,label] of [['week','Видели пример недели'],['day','Меняли день'],['recipe','Открывали рецепт'],
+              ['portions','Меняли число порций'],['stock','Отмечали запасы'],['list','Открывали список покупок']]){
+              const row=node('div'),bar=node('progress');
+              bar.max=sample.visits;bar.value=sample[key];bar.setAttribute('aria-label',label);
+              row.append(node('span','',label),bar,node('strong','',number(sample[key])));panel.append(row);
+            }
           }
         }
       }

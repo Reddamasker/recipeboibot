@@ -23,9 +23,10 @@ const validStep=[
 const payment=['created','returned','failed_return','no_key','expired','timeout','paid_screen','storage_error',
   'checkout_rejected','checkout_network','checkout_unavailable','checkout_limit','checkout_invalid','retry_pay','resume','checkout_timeout'];
 const reasons=['price','menu','shop','app','technical','later','exploring','long','payment','other'];
-const sections=['offer','comparison','questions','footer'];
+const sections=['offer','comparison','questions','footer','week','dish','pantry'];
 const landingCodes=new Set([...sections.flatMap(key=>['seen_'+key,'time_'+key]),
   'shop_control','shop_picker','shop_choice',
+  'berry','berry_day','berry_recipe','berry_stock','berry_portions','berry_list',
   'depth_25','depth_50','depth_75','depth_95','compare','faq','top','terms','privacy',
   'faq_0','faq_1','faq_2','faq_3','faq_4','faq_5','month','products','stores',
   'sample_ready','sample_error','start_header','start_offer','start_bottom','start_edit',
