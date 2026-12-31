@@ -1,25 +1,25 @@
 // Advertising is separate from the optional public recorder. The original form
 // and checkout listeners run synchronously, independently of acknowledgement.
 (() => {
-  const permission=window.familyFunnelPermission, params=new URLSearchParams(location.search);
-  if(!permission || permission.blocked() || params.has('return') || params.has('failed') ||
+  const control=window.familyFunnelControl, params=new URLSearchParams(location.search);
+  if(!control || control.blocked() || params.has('return') || params.has('failed') ||
     location.origin!=='https://dishfinder.ru' || window.top!==window.self || window.__miniLaunch)return;
   const target='https://www.dishfinder.ru', goals=['quiz','calculated','checkout'];
   const edition=familyEdition(params);
   const tags=familyClick(params);
   const click=tags?.campaign_id===familySearchId && (!tags.ad_id||Object.values(familyEditions).includes(tags.ad_id))?tags:null;
-  const source=!edition?undefined:click?'valid':params.has('yclid')?'invalid':'missing';
+  const source=click?'valid':params.has('yclid')?'invalid':'missing';
   const visible=()=>document.visibilityState==='visible';
-  const actions=new Set(),controls=new Map();
-  let grant,frame,confirmed=false,ready=false,started=false,client,failed=false,stopped=false,timeout;
-  const enabled=()=>!!grant&&!stopped&&!permission.blocked();
+  const actions=new Set();
+  let measurement,frame,confirmed=false,ready=false,started=false,client,failed=false,stopped=false,timeout;
+  const enabled=()=>!!measurement&&!stopped&&!control.blocked();
   const post=async state=>{
     for(let i=0;i<3 && enabled();i++){
       try{
         const response=await fetch('/api/family-menu/attribution',{method:'POST',credentials:'omit',
           keepalive:true,referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4200),
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({funnel:{...grant,state,
-            source:state==='accepted'?source:undefined}})});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({funnel:{...measurement,state,
+            source:state==='started'?source:undefined}})});
         if(response.ok)return true;
         if(response.status===400||response.status===403)break;
       }catch{}
@@ -38,20 +38,20 @@
   function progress(row){
     pending=row;
     deliverFamilySignal('attribution',row.at,attempt=>{
-      if(pending!==row||stopped||!permission.owns(row.key))return;
+      if(pending!==row||stopped||!control.owns(row.key))return;
       row.attempt=attempt;
       try{sessionStorage.setItem(pendingKey,JSON.stringify(row));}catch{}
       const {key,entry,version,edition,signals}=row;
       return {funnel:{key,entry,version,edition,signals,state:'progress'}};
     },()=>{if(pending===row)clearProgress();},row.attempt);
   }
-  // Recover only an unacknowledged first-party report for a still active grant.
-  // This path cannot start the counter or grant permission.
+  // Recover only an unacknowledged first-party report for an active measurement.
+  // Replaying a diagnostic cannot start the counter.
   try{
     const row=JSON.parse(sessionStorage.getItem(pendingKey));
-    if(row&&edition&&row.edition===edition&&row.version===familyFunnelVersion&&
+    if(row&&edition&&row.edition===edition&&[familyFunnelVersion,familyDirectVersion].includes(row.version)&&
        (window.familyResumeQuiz||performance.getEntriesByType?.('navigation')?.[0]?.type==='reload')&&
-       permission.owns(row.key)&&['nav','hero','example','bottom'].includes(row.entry)&&
+       control.owns(row.key)&&['nav','hero','example','bottom'].includes(row.entry)&&
        Number.isSafeInteger(row.at)&&row.at<=Date.now()&&Date.now()-row.at<600000&&
        Number.isSafeInteger(row.attempt)&&row.attempt>=1&&row.attempt<18&&
        Array.isArray(row.signals)&&row.signals.length>0&&row.signals.length<=4&&
@@ -66,17 +66,11 @@
     if(state==='hit')signals.add('tagged');
     if(state==='goal')signals.add('result');
     signals.add(state);
-    progress({...grant,at:Date.now(),attempt:1,signals:[...signals]});
+    progress({...measurement,at:Date.now(),attempt:1,signals:[...signals]});
   }
-  const clean=()=>{
-    for(const [button,control] of controls){
-      control.label.remove();control.line.hidden=true;
-      button.removeAttribute('aria-describedby');
-    }
-  };
   function stop(){
     clearProgress();
-    stopped=true;clearTimeout(timeout);frame?.remove();frame=null;grant=null;client=null;actions.clear();clean();
+    stopped=true;clearTimeout(timeout);frame?.remove();frame=null;measurement=null;client=null;actions.clear();
   }
   function miss(){
     if(!enabled()||client||failed)return;
@@ -113,19 +107,19 @@
     client=e.data.client;clearTimeout(timeout);void post('ready');
   });
   document.addEventListener('visibilitychange',()=>{if(visible()){mount();flush();}});
-  window.addEventListener('pageshow',()=>{if(permission.blocked())stop();});
+  window.addEventListener('pageshow',()=>{if(control.blocked())stop();});
   const track=action=>{
     if(enabled()&&visible()&&goals.includes(action)){actions.add(action);flush();}
   };
   window.familyFunnel={track,stop,enabled:()=>confirmed&&enabled(),
-    handoff:()=>enabled()?grant:undefined,
-    client:()=>enabled()&&client&&visible()?{key:grant.key,client}:undefined};
-  async function accept(entry,restored){
-    if(!visible()||stopped||grant)return;
-    const key=permission.accept(restored);
+    handoff:()=>enabled()?measurement:undefined,
+    client:()=>enabled()&&client&&visible()?{key:measurement.key,client}:undefined};
+  async function start(entry,restored){
+    if(!visible()||stopped||measurement)return;
+    const key=control.open(restored);
     if(!key)return;
-    grant={key,entry,version:familyFunnelVersion,edition};
-    const saved=await post('accepted');
+    measurement={key,entry,version:familyDirectVersion,edition};
+    const saved=await post('started');
     if(!enabled())return;
     if(!saved){stop();return;}
     confirmed=true;mount();flush();
@@ -133,47 +127,20 @@
   const continued=window.familyResumeQuiz;
   if(continued){
     const previous=continued.measurement;
-    if(previous?.version===familyFunnelVersion && previous.key && previous.edition===edition &&
-      ['nav','hero','example','bottom'].includes(previous.entry))void accept(previous.entry,previous.key);
+    if(edition && previous?.version===familyDirectVersion && previous.key && previous.edition===edition &&
+      ['nav','hero','example','bottom'].includes(previous.entry))void start(previous.entry,previous.key);
     return;
   }
-  for(const button of document.querySelectorAll('button[data-start-quiz]')){
-    const entry=button.closest('header')?'nav':button.closest('.hero')?'hero':button.closest('.demo')?'bottom':'example';
-    const label=document.createElement('span');
-    label.className='measure-label';label.textContent='с аналитикой Яндекса';
-    const line=document.createElement('span');line.className='measure-options measure-'+entry;
-    line.id='measure-'+entry;
-    const terms=document.createElement('a');
-    terms.href='/privacy.html#family-order-click';terms.target='_blank';terms.rel='noopener noreferrer';
-    terms.textContent='Условия согласия';
-    const without=document.createElement('button');
-    without.type='button';without.dataset.startQuiz='';without.dataset.noMeasure='';without.textContent='Без аналитики';
-    line.append(terms,without);
-    const parent=button.parentElement;
-    if(entry==='nav'){line.classList.add('wrap');parent.after(line);}
-    else if(entry==='example'||entry==='hero')parent.after(line);
-    else button.after(line);
-    if(entry==='hero'||entry==='bottom'){
-      const hint=document.createElement('span');
-      hint.textContent='С вашего согласия Яндекс свяжет переход, этапы расчёта и оплату с рекламой.';
-      line.prepend(hint);
-    }
-    button.append(label);button.setAttribute('aria-describedby',line.id);
-    controls.set(button,{entry,label,line});
-  }
+  // Only a tagged campaign entrance qualifies. No tag on load, direct visits or payment returns.
+  // Start is a measurement event, separate from the optional public recorder.
+  if(!edition)return;
   document.addEventListener('click',e=>{
-    const button=e.target.closest?.('[data-start-quiz]');
-    if(!button||!e.isTrusted||!visible()||stopped)return;
-    if(button.hasAttribute('data-no-measure')){
-      if(grant)void permission.withdraw();
-      stop();
-      return;
-    }
-    const selected=controls.get(button);
-    if(!selected||!selected.label.getClientRects().length||!selected.line.getClientRects().length)return;
-    const bounds=selected.label.getBoundingClientRect();
-    if(bounds.bottom<=0||bounds.top>=innerHeight||getComputedStyle(selected.label).visibility!=='visible')return;
-    if(!grant)void accept(selected.entry);
+    const button=e.target.closest?.('button[data-start-quiz]');
+    if(!button||button.disabled||!e.isTrusted||!visible()||stopped||control.blocked())return;
+    const bounds=button.getBoundingClientRect();
+    if(!bounds.width||!bounds.height||bounds.bottom<=0||bounds.top>=innerHeight||bounds.right<=0||bounds.left>=innerWidth||getComputedStyle(button).visibility!=='visible')return;
+    const entry=button.closest('header')?'nav':button.closest('.hero')?'hero':button.closest('.demo')?'bottom':'example';
+    if(!measurement)void start(entry);
     track('quiz');
   },true);
 })();

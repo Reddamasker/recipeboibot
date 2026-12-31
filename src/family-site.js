@@ -9,7 +9,7 @@ import {redeemFamilyMail,recoverFamilyOrder,recordFamilyRedirect,createFamilyChe
 import {existsSync} from 'node:fs';
 import pathModule from 'node:path';
 import {recordFamilyWebEvent,setFamilyAdvertisingConsent} from './family-web-analytics.js';
-import {withdrawOrderClicks,recordFunnelGrant} from './family-web/order-clicks.mjs';
+import {withdrawOrderClicks,recordFunnelStart} from './family-web/order-clicks.mjs';
 import {familyCounter} from './family-web/direct.mjs';
 import {recordFamilyDetails} from './family-details.js';
 import {familyWidgetScript,recordFamilyWidget} from './family-widget.js';
@@ -269,7 +269,7 @@ export async function familySiteRoute(req,res,url,{json,bodyJson,limit}) {
   if(api==='attribution') {
     if(mode!=='live' || (!ads && data.allow!==false && data.orderOptOut===undefined))return reply(404,{error:'Не найдено'});
     if(data.funnel!==undefined){
-      const ok=Object.keys(data).length===1 && recordFunnelGrant(db,data.funnel);
+      const ok=Object.keys(data).length===1 && recordFunnelStart(db,data.funnel);
       return reply(ok?200:400,{ok});
     }
     const ok=data.orderOptOut!==undefined

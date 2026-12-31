@@ -42,9 +42,8 @@ export function build({online=false,mode=online?'test':'offline',ads=false}={}) 
     .replace('<html lang="ru">',paywall?'<html lang="ru" data-family-paywall="v1">':'<html lang="ru">')
     .replace('{{price-note}}',live?'Расчёт бесплатно. Меню и список покупок на 30 дней за 200 ₽. Пример цен на 18.12.2026 без доставки.':'Подбор на сайте бесплатно. Пример цен на 18.12.2026 без доставки.')
     .replace('{{payment-note}}',live?'Платёж разовый. Доступ закрепляется за одним аккаунтом в выбранном мессенджере.':'Сейчас оплата тестовая, деньги с карты не списываются.')
-    .replace('{{ads}}',ads?text('consent.html'):'')
     .replace('{{legal}}',online?'<a href="/family-menu/terms">Условия доступа</a><a href="/privacy.html">Конфиденциальность</a>'+
-      (ads?text('recording.html')+'<button type="button" class="link" hidden id="family-ads-off">Отключить аналитику страницы</button><span id="family-ads-note" role="status"></span>':''):'')
+      (ads?'<details class="privacy-settings"><summary>Управление данными</summary>'+text('consent.html')+text('recording.html')+'<button type="button" class="link" hidden id="family-ads-off">Отключить запись страницы</button><span id="family-ads-note" role="status"></span></details>':''):'')
     .replace(/\{\{asset:([\w-]+)\}\}/g,(_,name)=>asset(files[name]||'assets/'+name+'.webp'));
   const scripts=[text('../../public/family-menu-data.js'),text('../../public/family-menu-engine.js'),
     'const familyPageMode='+json(mode)+', snapshot='+json(snapshot)+', pictures='+json(images)+';','globalThis.FamilyIngredientAssets='+json(ingredients)+';',text('../../public/family-menu-options.js'),

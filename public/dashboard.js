@@ -605,7 +605,9 @@ function drawFamilyReport(data) {
     ' Данные о привязке покупок к клику за этот период недоступны.';
   const grant=f.funnel?.[edition];
   if(grant)$('#family-coverage').textContent+=' С '+stamp(f.funnel.since)+' МСК по выбранным ссылкам открыли анкету с аналитикой '+
-    number(grant.grants)+' раз. Счётчик вернул ClientID в '+number(grant.ready)+' случаях, ошибок и тайм-аутов без восстановления — '+
+    number(grant.grants)+' раз по выбору посетителя. '+
+    (f.funnel.directSince?'Запусков по рекламной ссылке без запроса с '+stamp(f.funnel.directSince)+' МСК — '+number(grant.direct)+'. ':'')+
+    'Счётчик вернул ClientID в '+number(grant.ready)+' случаях, ошибок и тайм-аутов без восстановления — '+
     number(grant.failed)+'. Заказов с ClientID — '+number(grant.clients)+', из них оплачено — '+number(grant.paid)+
     '. Заказы с двумя идентификаторами входят в оба подсчёта. Отозванные и истёкшие связи исключены.';
   for(const [key,label] of [['view','Визиты'],['quiz','Начали анкету'],['calculated','Получили расчёт'],

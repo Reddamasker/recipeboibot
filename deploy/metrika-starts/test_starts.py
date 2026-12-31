@@ -363,6 +363,10 @@ class FamilyPayment(unittest.TestCase):
         self.db.execute("INSERT INTO tg.family_order_clicks VALUES('local-order-id',?,'717740041','1930174373516323420',?,?)",
                         (self.yclid, s.ORDER_SOURCE, s.iso(NOW-1600)))
         both = select()
+        self.db.execute("UPDATE tg.family_funnel_grants SET version='family-direct-20261231-v1'")
+        self.assertEqual(select(), both)
+        self.db.execute("UPDATE tg.family_funnel_grants SET version='unknown'")
+        self.assertEqual(list(select().values()), [(self.yclid,NOW-900,None,34900)])
         self.assertEqual(set(alone), set(both))
         self.assertEqual(list(both.values()), [(self.yclid,NOW-900,cid,34900)])
         text = s.multipart(list(both.values()), family=True)[0].decode()

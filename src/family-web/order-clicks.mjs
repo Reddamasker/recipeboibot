@@ -1,7 +1,7 @@
 // A paid-order source is distinct from a visitor's permission to record a session.
 // Do not attach this record to a visit, a profile or the questionnaire log.
 import {createHash} from 'node:crypto';
-import {familyEditions,familySearchId,familyFunnelVersion} from './direct.mjs';
+import {familyEditions,familySearchId,familyFunnelVersion,familyDirectVersion} from './direct.mjs';
 
 export const orderClickBasis='family-order-interest-20261220-v1';
 const day=86400000;
@@ -88,18 +88,22 @@ export function withdrawOrderClicks(db,key,at=new Date()) {
 }
 
 // A random withdrawal key is independent of the site's anonymous analytics.
-// Never accept an identifier as permission. Confirm the visible start action first.
-export function recordFunnelGrant(db,data,at=new Date()) {
+// The historical table name stays for older clients. Only v1 records an explicit choice.
+export function recordFunnelStart(db,data,at=new Date()) {
+  const direct=data?.version===familyDirectVersion,initial=direct?'started':'accepted';
   if(!data || typeof data!=='object' || Array.isArray(data) ||
      Object.keys(data).some(k=>!['key','version','entry','edition','state','source','signals'].includes(k)) ||
-     !validKey(data.key) || data.version!==familyFunnelVersion ||
+     !validKey(data.key) || (!direct && data.version!==familyFunnelVersion) ||
+     (direct && (!data.edition || (data.state===initial && !data.source))) ||
      !['hero','nav','example','bottom'].includes(data.entry) ||
-     !['accepted','ready','failed','progress'].includes(data.state) ||
-     (data.source!==undefined&&(data.state!=='accepted'||!data.edition||!['valid','missing','invalid'].includes(data.source))) ||
+     ![initial,'ready','failed','progress'].includes(data.state) ||
+     (data.source!==undefined&&(data.state!==initial||!data.edition||!['valid','missing','invalid'].includes(data.source))) ||
      (data.signals!==undefined&&data.state!=='progress') ||
      (data.edition!==undefined&&!['campaign',...Object.keys(familyEditions)].includes(data.edition)))return false;
   const hash=digest(data.key);
-  // Only consented, tagged starts have diagnostics. No visit, click or client ID.
+  // A delivery receipt can't create a start. No visit, click or client ID.
+  if(direct && data.state!==initial && !db.prepare('SELECT 1 FROM family_funnel_grants WHERE removal_hash=? AND version=? AND entry=? AND edition=?')
+    .get(hash,data.version,data.entry,data.edition))return false;
   if(data.state==='progress'){
     const flags=['tagged','hit','result','goal'],signals=data.signals;
     if(!data.edition||!Array.isArray(signals)||!signals.length||signals.length>flags.length||
@@ -120,6 +124,8 @@ export function recordFunnelGrant(db,data,at=new Date()) {
     .run(hash,data.version,data.entry,data.edition??null,at.toISOString(),+(data.state==='ready'),+(data.state==='failed'),hash).changes===1;
   if(saved&&data.source)db.prepare('INSERT OR IGNORE INTO family_funnel_delivery(removal_hash,source) VALUES(?,?)')
     .run(hash,data.source);
+  if(saved&&direct&&data.state===initial)db.prepare('INSERT OR IGNORE INTO product_analytics_metadata VALUES(?,?)')
+    .run('family_direct_starts_since',at.toISOString());
   return saved;
 }
 export function linkFunnelClient(db,orderId,grant,edition,at) {
@@ -129,9 +135,9 @@ export function linkFunnelClient(db,orderId,grant,edition,at) {
   const hash=digest(grant.key);
   return db.prepare(`INSERT OR IGNORE INTO family_order_clients(order_id,removal_hash,client_id,created_at)
     SELECT o.id,g.removal_hash,?,o.created_at FROM family_web_orders o JOIN family_funnel_grants g ON g.removal_hash=?
-    WHERE o.id=? AND o.mode='live' AND o.paid_at IS NULL AND o.created_at=? AND g.version=?
+    WHERE o.id=? AND o.mode='live' AND o.paid_at IS NULL AND o.created_at=? AND g.version IN (?,?)
       AND g.created_at BETWEEN ? AND o.created_at AND g.edition IS ?
       AND NOT EXISTS(SELECT 1 FROM family_order_click_blocks WHERE digest=?)
       AND NOT EXISTS(SELECT 1 FROM family_order_clicks c WHERE c.order_id=o.id AND c.removal_hash!=g.removal_hash)`)
-    .run(grant.client,hash,orderId,at.toISOString(),familyFunnelVersion,new Date(+at-30*60000).toISOString(),edition??null,hash).changes===1;
+    .run(grant.client,hash,orderId,at.toISOString(),familyFunnelVersion,familyDirectVersion,new Date(+at-30*60000).toISOString(),edition??null,hash).changes===1;
 }

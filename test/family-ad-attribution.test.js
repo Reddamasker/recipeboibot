@@ -22,7 +22,7 @@ test('reload can deliver a pending diagnostic once without replaying the counter
   for(const [changes,owns,reload,want] of [[{},true,true,1],[{},false,true,0],[{},true,false,0],
     [{at:Date.now()-600001},true,true,0],[{attempt:18},true,true,0],[{signals:['yclid']},true,true,0]]){
     let saved=JSON.stringify({...row,...changes,untrusted:'extra'});
-    const requests=[],window={addEventListener(){},familyFunnelPermission:{blocked:()=>false,owns:k=>owns&&key===k}};
+    const requests=[],window={addEventListener(){},familyFunnelControl:{blocked:()=>false,owns:k=>owns&&key===k}};
     window.self=window.top=window;
     runInNewContext(code,{URLSearchParams,window,AbortSignal,location:{origin,search:'?'+new URLSearchParams({
       ...familyCampaign,campaign_id:familySearchId,ad_id:familyEditions.budget,yclid:'123456789'})},
@@ -242,4 +242,33 @@ test('isolated www tag queues the ID lookup and all goals and only replies to th
   assert.ok(replies.every(r=>r.target===origin));
   assert.deepEqual(replies.map(r=>r.data.state),['tagged','result','ready','hit','goal']);
   assert.equal(replies.find(r=>r.data.state==='ready').data.client,'8456789012345678901');
+});
+
+test('campaign measurement starts on a visible trusted action, with no consent event or extra quiz entry',async()=>{
+  const html=build({mode:'live',online:true,ads:true});
+  assert.equal((html.split('<script>')[0].match(/data-start-quiz/g)||[]).length,4);
+  assert.doesNotMatch(html,/с аналитикой Яндекса|Без аналитики|С вашего согласия Яндекс|measure-options|data-no-measure/);
+  assert.match(html,/<footer[\s\S]*?<details class="privacy-settings"><summary>Управление данными<\/summary>[\s\S]*?id="family-order-off"/);
+  const code=familyAdsConstants()+readFileSync(new URL('../src/family-web/funnel.js',import.meta.url),'utf8');
+  const url='?'+new URLSearchParams({...familyCampaign,campaign_id:familySearchId,ad_id:familyEditions.list,yclid:'114411'});
+  for(const kind of ['campaign','declined','hidden','offscreen','return','organic','synthetic','foreign','unavailable']){
+    const events={},requests=[],frames=[],key=randomUUID();
+    const search=kind==='organic'?'':kind==='return'?url+'&failed=1':kind==='foreign'?url.replace(familySearchId,'12345'):url;
+    const window={addEventListener(){},familyFunnelControl:{blocked:()=>kind==='declined',open:()=>key}};
+    window.self=window.top=window;
+    const location={origin,search};
+    const document={visibilityState:kind==='hidden'?'hidden':'visible',addEventListener:(k,fn)=>events[k]=fn,
+      createElement:()=>({setAttribute(){},addEventListener(){}}),body:{append:f=>frames.push(f)}};
+    runInNewContext(code,{URLSearchParams,window,AbortSignal,location,familySearchId,familyEditions,familyEdition,document,
+      innerHeight:800,innerWidth:390,getComputedStyle:()=>({visibility:'visible'}),setTimeout(){},clearTimeout(){},
+      fetch:async(path,o)=>{requests.push(JSON.parse(o.body));return {ok:kind!=='unavailable',status:kind==='unavailable'?403:200};}});
+    assert.equal(requests.length,0);
+    const button={closest:s=>s==='.hero',getBoundingClientRect:()=>({width:200,height:45,top:15,bottom:60,left:kind==='offscreen'?500:20,right:kind==='offscreen'?700:220})};
+    for(let i=0;i<2;i++)events.click?.({isTrusted:kind!=='synthetic',target:{closest:()=>button}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(frames.length,kind==='campaign'?1:0,kind);
+    if(kind==='campaign'||kind==='unavailable'){
+      assert.deepEqual(requests,[{funnel:{key,entry:'hero',version:'family-direct-20261231-v1',edition:'list',state:'started',source:'valid'}}]);
+    }else assert.equal(requests.length,0,kind);
+  }
 });

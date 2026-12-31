@@ -156,7 +156,7 @@ def select_family(db, excluded, campaign, now):
             AND NOT EXISTS (SELECT 1 FROM tg.family_order_attribution old WHERE old.order_id=c.order_id)
         """
         args.append(ORDER_SOURCE)
-    # Only current, unrevoked, first-party grants can supply a second identifier.
+    # Allow only the legacy choice and campaign-only starts. Opt-out covers both.
     # Older databases and links continue using the original click-only path.
     has_clients = campaign == "717740041" and has_orders and db.execute(
         "SELECT COUNT(*) FROM tg.sqlite_master WHERE type='table' AND name IN "
@@ -166,7 +166,7 @@ def select_family(db, excluded, campaign, now):
         client_links = """
           SELECT f.order_id,f.client_id,f.created_at
           FROM tg.family_order_clients f JOIN tg.family_funnel_grants g ON g.removal_hash=f.removal_hash
-          WHERE g.version='family-funnel-20261221-v1' AND f.created_at>=g.created_at
+          WHERE g.version IN ('family-funnel-20261221-v1','family-direct-20261231-v1') AND f.created_at>=g.created_at
             AND NOT EXISTS (SELECT 1 FROM tg.family_order_click_blocks b WHERE b.digest=f.removal_hash)
         """
         extra += """

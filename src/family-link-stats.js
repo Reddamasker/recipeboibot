@@ -2,7 +2,7 @@
 import {setupFamilyPriceTest,purgeFamilyPriceTest,familyPriceReport} from './family-price-experiment.js';
 import { analyticsExcludedIds, analyticsUserCondition } from './analytics-exclusions.js';
 import { orderClickBasis } from './family-web/order-clicks.mjs';
-import { familyEditions, familySearchId } from './family-web/direct.mjs';
+import { familyEditions, familySearchId, familyDirectVersion, familyFunnelVersion } from './family-web/direct.mjs';
 
 export const editions=[...Object.keys(familyEditions),'campaign'];
 const actions=['view','quiz','calculated','checkout','cancel','error'];
@@ -230,15 +230,17 @@ export function familyLinkReport(db,params,now=Date.now()) {
   const funnelSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_funnel_since'").get()?.value;
   let funnel=null;
   if(funnelSince && funnelSince<=end){
-    const summary=()=>({grants:0,ready:0,failed:0,clients:0,paid:0});
-    funnel={since:funnelSince,...Object.fromEntries(['site','all',...editions].map(k=>[k,summary()]))};
+    const directSince=db.prepare("SELECT value FROM product_analytics_metadata WHERE key='family_direct_starts_since'").get()?.value;
+    const hasDirect=directSince&&directSince<=end;
+    const summary=()=>({grants:0,ready:0,failed:0,clients:0,paid:0,...(hasDirect?{direct:0}:{})});
+    funnel={since:funnelSince,...(hasDirect?{directSince}:{}),...Object.fromEntries(['site','all',...editions].map(k=>[k,summary()]))};
     const add=(r,keys)=>{
       for(const row of [funnel.site,...(editions.includes(r.edition)?[funnel.all,funnel[r.edition]]:[])])
         for(const k of keys)row[k]+=r[k];
     };
-    for(const r of db.prepare(`SELECT edition,COUNT(*) grants,SUM(ready) ready,
+    for(const r of db.prepare(`SELECT edition,SUM(version=?) grants,SUM(version=?) direct,SUM(ready) ready,
       SUM(CASE WHEN failed=1 AND ready=0 THEN 1 ELSE 0 END) failed FROM family_funnel_grants
-      WHERE created_at BETWEEN ? AND ? GROUP BY edition`).all(start,end))add(r,['grants','ready','failed']);
+      WHERE created_at BETWEEN ? AND ? GROUP BY edition`).all(familyFunnelVersion,familyDirectVersion,start,end))add(r,['grants','ready','failed',...(funnel.directSince?['direct']:[])]);
     for(const r of db.prepare(`SELECT g.edition,COUNT(*) clients,
       COUNT(CASE WHEN o.paid_at BETWEEN o.created_at AND ? THEN 1 END) paid
       FROM family_order_clients c JOIN family_funnel_grants g ON c.removal_hash=g.removal_hash

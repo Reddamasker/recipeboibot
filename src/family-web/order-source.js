@@ -8,7 +8,7 @@
   const stop=document.querySelector('#family-order-off');
   const status=document.querySelector('#family-order-status');
   const query=new URLSearchParams(location.search);
-  const source=familyClick(query);
+  const source=familyClick(query),edition=familyEdition(query);
   const expiry=21*86400000;
   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   let disabled=false,current;
@@ -32,10 +32,10 @@
     else localStorage.setItem(keys,JSON.stringify(old));
   }catch{return;}
   if(blocked()&&localStorage.getItem(off)!=='1')return;
-  notice.hidden=!old.length;
+  notice.hidden=!old.length && blocked();
   const render=()=>{
-    notice.querySelector('[data-order-info]').hidden=blocked()||!current;
-    stop.textContent=blocked()?'Повторить отключение':'Отключить аналитику расчёта и покупки';
+    notice.querySelector('[data-order-info]').hidden=blocked()||!edition;
+    stop.textContent=blocked()?'Повторить отключение':'Отключить рекламный учёт';
   };
   render();
   const withdraw=async()=>{
@@ -60,7 +60,7 @@
     }catch{ok=false;}
     render();
     stop.hidden=ok;stop.disabled=false;
-    status.textContent=ok?'Аналитика расчёта и покупки отключена.':'Повторите отключение при доступном интернете или напишите нам по адресу из политики.';
+    status.textContent=ok?'Рекламный учёт отключён.':'Повторите отключение при доступном интернете или напишите нам по адресу из политики.';
   };
   stop.addEventListener('click',e=>{
     if(e.isTrusted&&!stop.disabled&&document.visibilityState==='visible')void withdraw();
@@ -69,12 +69,12 @@
     if(e.key===off&&e.newValue==='1'){disabled=true;notice.hidden=true;window.familyFunnel?.stop();}
   });
   if(blocked()&&old.length){void withdraw();return;}
-  window.familyFunnelPermission={
+  window.familyFunnelControl={
     blocked,withdraw,
     owns(key){
       try{return !blocked()&&stored().some(r=>r.id===key);}catch{return false;}
     },
-    accept(restored){
+    open(restored){
       if(blocked()||document.visibilityState!=='visible')return;
       try{
         const list=stored();

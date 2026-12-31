@@ -638,3 +638,34 @@ test('paywall v1 uses independent balanced blocks and reports one mature payment
   assert.equal(report().priceTest.rows.reduce((n,r)=>n+r.seen,0),seen);
   assert.ok(!JSON.stringify(wall).includes(receipt));
 });
+
+test('campaign starts have a separate count, no acceptance and a revocable order link',async()=>{
+  const {familyLinkReport}=await import('../src/family-link-stats.js');
+  const {familyDirectVersion,familyFunnelVersion}=await import('../src/family-web/direct.mjs');
+  const key=randomUUID(),url='/api/family-menu/attribution';
+  const base={key,version:familyDirectVersion,entry:'nav',edition:'budget'};
+  const post=update=>route(url,{funnel:{...base,...update}});
+  const report=()=>familyLinkReport(db,'today',Date.now()+1000);
+  const old=report().funnel.budget;
+  for(const invalid of [{state:'accepted'},{state:'ready'},{state:'started'},{state:'started',edition:undefined,source:'valid'},
+    {state:'started',source:'valid',version:familyFunnelVersion},{state:'started',source:'valid',yclid:'123'}])
+    assert.equal((await post(invalid)).status,400);
+  for(const update of [{state:'started',source:'valid'},{state:'started',source:'valid'},{state:'ready'},
+    {state:'progress',signals:['tagged','hit','result','goal']}])assert.equal((await post(update)).status,200);
+  assert.equal((await post({version:familyFunnelVersion,state:'accepted'})).status,400);
+  assert.equal(report().funnel.budget.direct,1);
+  assert.equal(report().funnel.budget.grants,old.grants);
+  assert.equal(report().funnel.budget.ready,old.ready+1);
+  assert.ok(report().funnel.directSince);
+  const E=FamilyMenuEngine.withPrices((await route('/api/family-menu/catalog')).data),state=E.generate(E.fresh());
+  const order={state,adults:2,kids:1,consent:true,offerRub:200,checkoutMode:'live',edition:'budget',
+    basketCost:E.basket(state).cost,measurement:{key,client:'10023456789012345678'},checkoutKey:randomBytes(32).toString('hex')};
+  const created=await route('/api/family-menu/checkout',order);
+  assert.ok(created.data.id);
+  assert.equal(report().funnel.budget.clients,old.clients+1);
+  assert.equal((await route(url,{orderOptOut:key})).status,200);
+  assert.equal((await post({state:'started',source:'valid'})).status,400);
+  assert.equal((await post({state:'ready'})).status,400);
+  assert.equal(report().funnel.budget.clients,old.clients);
+  assert.equal(report().funnel.budget.direct,0);
+});

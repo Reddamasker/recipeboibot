@@ -34,7 +34,7 @@ test('the public offer, privacy policy and terms do not disclose a mobile number
 test('shared terms and policy keep both messenger destinations and navigable public sections', () => {
   for (const file of ['offer.html', 'privacy.html']) {
     const raw = fs.readFileSync('public/' + file, 'utf8');
-    assert.match(raw, /Редакция от 27 декабря 2026 года/);
+    assert.match(raw, file === 'privacy.html' ? /Редакция от 31 декабря 2026 года/ : /Редакция от 27 декабря 2026 года/);
     assert.doesNotMatch(raw, /Проект редакции|<script\b/i);
     assert.match(raw, /href="https:\/\/t\.me\/Recipeboibot">Telegram<\/a>/);
     assert.match(raw, /href="https:\/\/max\.ru\/id500912857935_bot">MAX<\/a>/);
@@ -52,19 +52,19 @@ test('shared terms and policy keep both messenger destinations and navigable pub
   }
 });
 
-test('privacy distinguishes the first-party visit log, optional Yandex analytics and confirmed payment', () => {
+test('privacy distinguishes the first-party visit log, campaign goals, optional recording and confirmed payment', () => {
   const page = fs.readFileSync('public/privacy.html', 'utf8');
   const section = page.split('id="family-analytics"')[1].split('</section>')[0];
   assert.match(section, /В этих итогах нет номеров визитов и рекламных кликов/);
   assert.match(section, /href="#family-steps">журнал действий на сайте<\/a> работают и без Метрики/);
-  assert.match(section, /Если вы ничего не выбрали, браузерный счётчик Метрики на этой странице не запускается/);
-  assert.match(section, /отдельное согласие[\s\S]*поручить их обработку ООО «ЯНДЕКС»/);
+  assert.match(section, /Без отдельного разрешения Вебвизор и карты не включаются/);
+  assert.match(section, /по рекламной ссылке[\s\S]*автоматически запускается счётчик[\s\S]*ООО «ЯНДЕКС»[\s\S]*не регистрируются как согласие/);
   assert.match(section, /id="family-order-click"[\s\S]*После подтверждения платежа сервер[\s\S]*Возврат на сайт сам по себе не подтверждает оплату/);
-  assert.match(section, /с аналитикой Яндекса[\s\S]*Без аналитики[\s\S]*ClientID[\s\S]*через сутки[\s\S]*через 21 день/);
-  assert.match(section, /family-funnel-20261221-v1[\s\S]*Отключить аналитику расчёта и покупки/);
+  assert.match(section, /Отключить рекламный учёт[\s\S]*до открытия анкеты[\s\S]*ClientID[\s\S]*через сутки[\s\S]*через 21 день/);
+  assert.match(section, /family-direct-20261231-v1[\s\S]*family-funnel-20261221-v1[\s\S]*Отключить рекламный учёт/);
   assert.doesNotMatch(section, /законный интерес оператора/);
   assert.match(section, /прежней версии страницы[\s\S]*30 минут после согласия/);
-  assert.match(section, /Как отозвать согласие[\s\S]*Отключить аналитику[\s\S]*mailto:/);
+  assert.match(section, /Как отозвать согласие[\s\S]*Отключить рекламный учёт[\s\S]*mailto:/);
   assert.match(page, /href="\/my-recipes\/"[\s\S]*автоматически загружаться Яндекс Метрика с Вебвизором[\s\S]*Metricool/);
   assert.doesNotMatch(page, /<(?:script|iframe|img)\b|mc\.yandex\./i);
 });
@@ -83,6 +83,6 @@ test('one-off family contract is separate from auto-renewal and optional campaig
   assert.ok(privacy.includes(String(familyCounter)));
   assert.match(privacy, /yclid[\s\S]*Только после нажатия «Разрешить»[\s\S]*Вебвизор, карты кликов[\s\S]*на странице возврата Вебвизор отключён/);
   assert.match(privacy, /до 30 суток с момента согласия или до его отзыва/);
-  assert.match(privacy, /Отключить аналитику[\s\S]*mailto:support@dishfinder\.ru/);
+  assert.match(privacy, /Отключить рекламный учёт[\s\S]*mailto:support@dishfinder\.ru/);
   assert.match(privacy, /\/delete_data CONFIRM/);
 });
